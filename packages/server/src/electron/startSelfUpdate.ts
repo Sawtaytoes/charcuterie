@@ -63,16 +63,18 @@
  * In each case `getState()` says why, and nothing is fetched.
  */
 
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import {
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   rm,
   stat,
+  writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import {
   findNewestRelease,
@@ -191,9 +193,11 @@ export type SelfUpdateOptions = {
    * default, and ten minutes on Squirrel's first run.
    */
   firstCheckDelayMs?: number
+  /** Injected for tests. */
+  getIsProcessAlive?: (processId: number) => boolean
   /**
-   * The versions Squirrel holds for this install. By default, the
-   * `app-<version>` folders beside the running version's folder.
+   * The versions Squirrel has finished installing; see
+   * `readInstalledVersions`, the default.
    */
   getInstalledVersions?: () => readonly string[]
   /**
@@ -255,6 +259,13 @@ export const RESTART_RETRY_DELAY_MS = 10 * ONE_MINUTE_MS
 export const ABANDONED_DOWNLOAD_AGE_MS =
   24 * 60 * ONE_MINUTE_MS
 
+/**
+ * A lock older than this is taken over even when its process id is in
+ * use, because Windows reuses process ids. Longer than a download's
+ * one-hour deadline.
+ */
+export const STALE_LOCK_AGE_MS = 2 * 60 * ONE_MINUTE_MS
+
 /** Releases per page of the API's list, its maximum being 100. */
 const RELEASES_PER_PAGE = 30
 
@@ -271,18 +282,52 @@ const SQUIRREL_ASSETS: readonly RequiredAsset[] = [
 
 const gitHubNamePattern = /^[A-Za-z0-9_.-]+$/
 
-const installedVersionPattern = /^app-(\d+\.\d+\.\d+)$/
+const installedPackagePattern =
+  /^[0-9A-Fa-f]{40}\s+([A-Za-z0-9._-]+)-(\d+\.\d+\.\d+)-full\.nupkg\s+\d+$/
 
-/** Squirrel keeps each version in `app-<version>` beside `Update.exe`. */
-const readInstalledVersions = (): readonly string[] => {
+/**
+ * The versions Squirrel has finished installing. Squirrel creates
+ * `app-<version>` BEFORE it extracts the package and records the
+ * package in `packages/RELEASES` only AFTER, so a folder alone may be
+ * an install that Windows cut off. A version counts only when both
+ * hold: `packages/RELEASES` lists its full package (with this app's
+ * id, when given), and `app-<version>` holds the executable.
+ */
+export const readInstalledVersions = ({
+  executableName,
+  installDirectory,
+  packageId,
+}: {
+  /** The running executable's file name, such as `CastKit.exe`. */
+  executableName: string
+  /** The folder holding `Update.exe`, `packages`, and `app-*`. */
+  installDirectory: string
+  packageId?: string
+}): readonly string[] => {
   try {
-    return readdirSync(
-      join(dirname(process.execPath), ".."),
+    return readFileSync(
+      join(installDirectory, "packages", "RELEASES"),
+      "utf8",
     )
-      .map(
-        (name) => installedVersionPattern.exec(name)?.[1],
-      )
-      .filter((version) => version !== undefined)
+      .replace(/^\uFEFF/, "")
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        const [, id, version] =
+          installedPackagePattern.exec(line.trim()) ?? []
+
+        return id !== undefined &&
+          version !== undefined &&
+          (packageId === undefined || id === packageId) &&
+          existsSync(
+            join(
+              installDirectory,
+              `app-${version}`,
+              executableName,
+            ),
+          )
+          ? [version]
+          : []
+      })
   } catch {
     return []
   }
@@ -292,6 +337,23 @@ const getHasSquirrelInstallBesideExecutable = (): boolean =>
   existsSync(
     join(dirname(process.execPath), "..", "Update.exe"),
   )
+
+/** `kill(pid, 0)` sends nothing; it only asks whether the process exists. */
+const getIsProcessRunning = (
+  processId: number,
+): boolean => {
+  try {
+    process.kill(processId, 0)
+
+    return true
+  } catch (error) {
+    return (
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "EPERM"
+    )
+  }
+}
 
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
@@ -337,7 +399,8 @@ export const startSelfUpdate = ({
   fetch = globalThis.fetch,
   firstCheckDelayMs,
   getHasSquirrelInstall = getHasSquirrelInstallBesideExecutable,
-  getInstalledVersions = readInstalledVersions,
+  getInstalledVersions: chosenGetInstalledVersions,
+  getIsProcessAlive = getIsProcessRunning,
   getIsReadyToRestart,
   log = (message) => {
     console.info(`[self-update] ${message}`)
@@ -368,6 +431,18 @@ export const startSelfUpdate = ({
       `"${squirrelPackageId}" is not a Squirrel package id.`,
     )
   }
+
+  const getInstalledVersions =
+    chosenGetInstalledVersions ??
+    (() =>
+      readInstalledVersions({
+        executableName: basename(process.execPath),
+        installDirectory: join(
+          dirname(process.execPath),
+          "..",
+        ),
+        packageId: squirrelPackageId,
+      }))
 
   const downloadParentDirectory =
     chosenDownloadParentDirectory ??
@@ -573,93 +648,197 @@ export const startSelfUpdate = ({
         }),
     )
 
+  const lockPath = join(
+    downloadParentDirectory,
+    "update.lock",
+  )
+  let isHoldingLock = false
+
   /**
-   * Read pages until the newest eligible release has been seen —
-   * the list is newest first, so a later page holds only older
-   * releases — or the page budget runs out. A release whose files
-   * are wrong is skipped, and the next-newest is tried.
+   * Take the per-install update lock, so only one process of the app
+   * downloads and installs at a time. False when another live process
+   * holds it. A lock whose process has ended, or older than
+   * `STALE_LOCK_AGE_MS`, is taken over.
+   */
+  const acquireLock = async (): Promise<boolean> => {
+    await mkdir(downloadParentDirectory, {
+      recursive: true,
+    })
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await writeFile(
+          lockPath,
+          JSON.stringify({ atMs: now(), pid: process.pid }),
+          { flag: "wx" },
+        )
+        isHoldingLock = true
+
+        return true
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          !("code" in error) ||
+          error.code !== "EEXIST"
+        ) {
+          throw error
+        }
+      }
+
+      const holder = await readLockHolder()
+
+      if (
+        holder !== null &&
+        holder.atMs > now() - STALE_LOCK_AGE_MS &&
+        getIsProcessAlive(holder.pid)
+      ) {
+        return false
+      }
+
+      await rm(lockPath, { force: true })
+    }
+
+    return false
+  }
+
+  const readLockHolder = async (): Promise<{
+    atMs: number
+    pid: number
+  } | null> => {
+    try {
+      const holder: unknown = JSON.parse(
+        await readFile(lockPath, "utf8"),
+      )
+
+      return typeof holder === "object" &&
+        holder !== null &&
+        "atMs" in holder &&
+        "pid" in holder &&
+        typeof holder.atMs === "number" &&
+        typeof holder.pid === "number"
+        ? { atMs: holder.atMs, pid: holder.pid }
+        : null
+    } catch {
+      return null
+    }
+  }
+
+  const releaseLock = () => {
+    if (isHoldingLock) {
+      isHoldingLock = false
+      void rm(lockPath, { force: true }).catch(
+        () => undefined,
+      )
+    }
+  }
+
+  /**
+   * The release list, newest first by creation date. Every page up to
+   * `MAX_RELEASE_PAGES` is read, because the list is not in version
+   * order: a backport published after `2.0.0` comes before it. A
+   * short page is the end of the list.
+   */
+  const fetchReleases = async (): Promise<
+    readonly GitHubRelease[] | null
+  > => {
+    const releases: GitHubRelease[] = []
+
+    for (
+      let page = 1;
+      page <= MAX_RELEASE_PAGES && !getIsStopped();
+      page += 1
+    ) {
+      const pageReleases = await fetchReleasePage(page)
+
+      if (pageReleases === null) {
+        // A later page that fails leaves the pages already read.
+        return page === 1 ? null : releases
+      }
+
+      releases.push(...pageReleases)
+
+      if (pageReleases.length < RELEASES_PER_PAGE) {
+        break
+      }
+    }
+
+    return releases
+  }
+
+  const becomeReadyElsewhere = (version: string) => {
+    log(
+      `Version ${version} is already installed and runs from the next start.`,
+    )
+    state = { kind: "ready", version }
+  }
+
+  /**
+   * Pick the newest eligible release; when it is newer, download and
+   * install it under the lock. A release whose files are wrong is
+   * skipped, and the next-newest is tried.
    */
   const runCheck = async (): Promise<SelfUpdateState> => {
     state = { kind: "checking" }
 
-    const releases: GitHubRelease[] = []
-
     try {
-      for (
-        let page = 1;
-        page <= MAX_RELEASE_PAGES && !getIsStopped();
-        page += 1
-      ) {
-        const pageReleases = await fetchReleasePage(page)
+      const releases = await fetchReleases()
 
-        if (pageReleases === null) {
-          break
-        }
+      while (releases !== null && !getIsStopped()) {
+        const newest = findNewestRelease({
+          releases,
+          requiredAssets: SQUIRREL_ASSETS,
+          skippedTags: brokenTags,
+          tagPrefix,
+        })
 
-        releases.push(...pageReleases)
-
-        for (;;) {
-          if (getIsStopped()) {
-            return state
-          }
-
-          const newest = findNewestRelease({
-            releases,
-            requiredAssets: SQUIRREL_ASSETS,
-            skippedTags: brokenTags,
-            tagPrefix,
+        if (
+          newest === null ||
+          !getIsNewerVersion({
+            currentVersion: app.getVersion(),
+            version: newest.version,
           })
-
-          if (newest === null) {
-            // Nothing usable yet; an older page may hold it.
-            break
-          }
-
-          if (
-            !getIsNewerVersion({
-              currentVersion: app.getVersion(),
-              version: newest.version,
-            })
-          ) {
-            state = { kind: "idle" }
-
-            return state
-          }
-
-          if (getIsInstalledAlready(newest.version)) {
-            log(
-              `Version ${newest.version} is already installed and runs from the next start.`,
-            )
-            state = {
-              kind: "ready",
-              version: newest.version,
-            }
-
-            return state
-          }
-
-          const outcome = await download(newest)
-
-          if (outcome === "installing") {
-            return state
-          }
-
-          if (outcome === "failed") {
-            if (!getIsStopped()) {
-              state = { kind: "idle" }
-            }
-
-            return state
-          }
-
-          brokenTags.add(newest.tag)
-        }
-
-        if (pageReleases.length < RELEASES_PER_PAGE) {
+        ) {
           break
         }
+
+        if (getIsInstalledAlready(newest.version)) {
+          becomeReadyElsewhere(newest.version)
+
+          return state
+        }
+
+        if (!(await acquireLock())) {
+          log(
+            "Another copy of this app is updating it; checking again later.",
+          )
+
+          break
+        }
+
+        // The other copy may have finished while this one waited.
+        if (getIsInstalledAlready(newest.version)) {
+          releaseLock()
+          becomeReadyElsewhere(newest.version)
+
+          return state
+        }
+
+        const outcome = await download(newest)
+
+        if (outcome === "installing") {
+          return state
+        }
+
+        releaseLock()
+
+        if (outcome === "failed") {
+          break
+        }
+
+        brokenTags.add(newest.tag)
       }
     } catch (error) {
+      releaseLock()
       log(
         `The update check failed: ${describeError(error)}`,
       )
@@ -795,6 +974,7 @@ export const startSelfUpdate = ({
   const returnToIdle = () => {
     if (state.kind === "installing") {
       removeFeedDirectory()
+      releaseLock()
       state = { kind: "idle" }
       schedule(checkOnSchedule, checkIntervalMs)
     }
@@ -819,6 +999,7 @@ export const startSelfUpdate = ({
     }
 
     removeFeedDirectory()
+    releaseLock()
     detachListeners()
 
     return true
@@ -861,6 +1042,7 @@ export const startSelfUpdate = ({
     }
 
     removeFeedDirectory()
+    releaseLock()
     hasInstalledHere = true
     state = { kind: "ready", version: state.version }
 
@@ -903,6 +1085,7 @@ export const startSelfUpdate = ({
 
       if (!isSquirrelBusy) {
         removeFeedDirectory()
+        releaseLock()
         detachListeners()
       }
     },

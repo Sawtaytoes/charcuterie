@@ -8,6 +8,7 @@ import {
   readFile,
   rm,
   utimes,
+  writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -29,8 +30,10 @@ import {
   FIRST_RUN_CHECK_DELAY_MS,
   MAX_RELEASE_PAGES,
   RESTART_RETRY_DELAY_MS,
+  readInstalledVersions,
   type SelfUpdate,
   type SelfUpdateOptions,
+  STALE_LOCK_AGE_MS,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
 
@@ -229,6 +232,7 @@ const start = (
     downloadParentDirectory,
     getHasSquirrelInstall: () => true,
     getInstalledVersions: () => ["1.0.0"],
+    getIsProcessAlive: () => false,
     log: () => undefined,
     now: clock.now,
     owner: OWNER,
@@ -250,7 +254,9 @@ const settle = async (updater: SelfUpdate) => {
 }
 
 const listDownloads = async () =>
-  readdir(downloadParentDirectory)
+  (await readdir(downloadParentDirectory)).filter((name) =>
+    name.startsWith("download-"),
+  )
 
 describe("startSelfUpdate", () => {
   beforeEach(async () => {
@@ -758,18 +764,42 @@ describe("startSelfUpdate", () => {
     })
   })
 
-  test("asks for one page when the app is already current", async () => {
+  test("asks for one page when the list ends on it", async () => {
     const autoUpdater = createFakeAutoUpdater()
     const clock = createClock()
     const fetch = createGitHub({
-      releases: Array.from({ length: 90 }, (_, index) =>
-        release(`v0.${90 - index}.0`),
+      releases: Array.from({ length: 20 }, (_, index) =>
+        release(`v0.${20 - index}.0`),
       ),
     })
 
     await start({ autoUpdater, clock, fetch }).checkNow()
 
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  test("a backport published last does not hide a higher version on a later page", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const pageOne = [
+      release("v1.0.0"),
+      ...Array.from({ length: 29 }, (_, index) =>
+        release(`server-v${index}.0.0`),
+      ),
+    ]
+    const fetch = createGitHub({
+      files: releaseFiles("v2.0.0"),
+      releases: [...pageOne, release("v2.0.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "2.0.0",
+    })
   })
 
   test("downloads nothing when another process already installed the version", async () => {
@@ -928,11 +958,99 @@ describe("startSelfUpdate", () => {
     })
 
     await vi.waitFor(async () => {
-      expect((await listDownloads()).sort()).toEqual([
-        "download-new",
-        "keep-me",
-      ])
+      expect(
+        (await readdir(downloadParentDirectory)).sort(),
+      ).toEqual(["download-new", "keep-me"])
     })
+  })
+
+  test("waits while another live process holds the update lock", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    await writeFile(
+      join(downloadParentDirectory, "update.lock"),
+      JSON.stringify({ atMs: 0, pid: 4242 }),
+    )
+
+    const updater = start({
+      autoUpdater,
+      clock,
+      fetch,
+      getIsProcessAlive: (processId) => processId === 4242,
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    // A lock older than the stale age is taken over.
+    clock.advance(STALE_LOCK_AGE_MS)
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+  })
+
+  test("takes over a lock whose process has ended, and frees it when Squirrel finishes", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+    const lockPath = join(
+      downloadParentDirectory,
+      "update.lock",
+    )
+
+    await writeFile(
+      lockPath,
+      JSON.stringify({ atMs: 0, pid: 4242 }),
+    )
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState().kind).toBe("installing")
+    expect(
+      JSON.parse(await readFile(lockPath, "utf8")),
+    ).toMatchObject({ pid: process.pid })
+
+    autoUpdater.emit("update-downloaded")
+
+    await vi.waitFor(() => {
+      expect(existsSync(lockPath)).toBe(false)
+    })
+  })
+
+  test("frees the lock after a failed download", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    await vi.waitFor(() => {
+      expect(
+        existsSync(
+          join(downloadParentDirectory, "update.lock"),
+        ),
+      ).toBe(false)
+    })
+    expect(await listDownloads()).toEqual([])
   })
 
   test.each([
@@ -992,5 +1110,102 @@ describe("startSelfUpdate", () => {
         repo: "app/../../evil",
       }),
     ).toThrow(/not a GitHub repository name/)
+  })
+})
+
+describe("readInstalledVersions", () => {
+  const writeInstall = async ({
+    appFolders,
+    releasesText,
+  }: {
+    appFolders: Record<string, boolean>
+    releasesText: string
+  }) => {
+    const installDirectory = await mkdtemp(
+      join(tmpdir(), "squirrel-install-"),
+    )
+
+    await mkdir(join(installDirectory, "packages"))
+    await writeFile(
+      join(installDirectory, "packages", "RELEASES"),
+      releasesText,
+    )
+    await Promise.all(
+      Object.entries(appFolders).map(
+        async ([version, hasExecutable]) => {
+          const folder = join(
+            installDirectory,
+            `app-${version}`,
+          )
+
+          await mkdir(folder)
+
+          if (hasExecutable) {
+            await writeFile(join(folder, "App.exe"), "")
+          }
+        },
+      ),
+    )
+
+    return installDirectory
+  }
+
+  const SHA1 = "ED2D87225DAF74FD4E7DD53AADEFB6F082383189"
+
+  test("counts a version only when RELEASES lists it and its folder holds the executable", async () => {
+    const installDirectory = await writeInstall({
+      appFolders: {
+        "1.0.0": true,
+        "2.0.0": true,
+        "3.0.0": false,
+      },
+      releasesText: [
+        `\uFEFF${SHA1} app-1.0.0-full.nupkg 10`,
+        `${SHA1} app-3.0.0-full.nupkg 10`,
+      ].join("\r\n"),
+    })
+
+    // 2.0.0 has a folder but no RELEASES line: an install cut off
+    // part way. 3.0.0 is listed but its folder has no executable.
+    expect(
+      readInstalledVersions({
+        executableName: "App.exe",
+        installDirectory,
+      }),
+    ).toEqual(["1.0.0"])
+
+    await rm(installDirectory, {
+      force: true,
+      recursive: true,
+    })
+  })
+
+  test("with a package id, ignores another app's package", async () => {
+    const installDirectory = await writeInstall({
+      appFolders: { "1.0.0": true },
+      releasesText: `${SHA1} other-1.0.0-full.nupkg 10`,
+    })
+
+    expect(
+      readInstalledVersions({
+        executableName: "App.exe",
+        installDirectory,
+        packageId: "app",
+      }),
+    ).toEqual([])
+
+    await rm(installDirectory, {
+      force: true,
+      recursive: true,
+    })
+  })
+
+  test("is empty when Squirrel's RELEASES is missing", () => {
+    expect(
+      readInstalledVersions({
+        executableName: "App.exe",
+        installDirectory: join(tmpdir(), "no-such-install"),
+      }),
+    ).toEqual([])
   })
 })

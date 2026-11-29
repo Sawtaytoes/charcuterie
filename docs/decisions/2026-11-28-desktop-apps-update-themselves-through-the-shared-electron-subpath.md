@@ -20,8 +20,8 @@
 3. **It uses Electron's own `autoUpdater` and GitHub, with nothing in between.** The app
    hands in Electron's `app` and `autoUpdater`, so the package has no Electron
    dependency and adds no updater library. A check is an anonymous
-   `GET https://api.github.com/repos/<owner>/<repo>/releases`, with up to two more pages
-   only while no release so far has the app's tag prefix. No update service such as
+   `GET https://api.github.com/repos/<owner>/<repo>/releases`, up to three pages, because
+   the list is in creation order and a backport can come before a higher version. No update service such as
    `update.electronjs.org` sees the request.
 4. **The module downloads the release's files; Squirrel installs from a local folder.**
    The module fetches `RELEASES` and the full package with plain requests, checks the
@@ -104,3 +104,9 @@ release did not.
   ten minutes. It also confirmed, from Electron 42 to 44 and Squirrel `2.0.1+eef37460ae`
   source, that Squirrel accepts a local folder feed and a `RELEASES` file without a
   byte-order mark.
+- The third round, of `e443bf7`, found that a leftover `app-<version>` folder from a cut-off
+  install read as installed, that a backport on page one could hide a higher version on
+  page two, and that two processes could download at once. Now a version counts as
+  installed only when Squirrel's `packages/RELEASES` lists it and its folder holds the
+  executable, every page up to three is read, and one process at a time holds an update
+  lock.

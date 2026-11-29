@@ -306,8 +306,9 @@ one is tried.
   and the app restarts into the update the first time it answers true. A restart that fails
   is tried again ten minutes later.
 - **What it sends.** Plain `GET` requests to GitHub, with no token, cookie, or identifier:
-  the release list (a second or third page only while no release so far has the tag
-  prefix), then the release's `RELEASES` and package. Squirrel reads the local folder and
+  up to three pages of the release list (a page short of 30 ends it; the list is in
+  creation order, so a backport can come before a higher version), then the release's
+  `RELEASES` and package. Squirrel reads the local folder and
   makes no request, so it never sends the app's package id, version, and processor
   architecture as it would to a web feed. No update service sits in between.
 - **Where it does nothing.** A development run, macOS (Squirrel.Mac installs only into an app
@@ -316,10 +317,12 @@ one is tried.
   fetched.
 - **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
   until then, because `Update.exe` is still finishing the install.
-- **Several processes of one app.** Each download gets its own folder under
-  `<temp>/<repo>-self-update`. A process that finds the version already in an `app-<version>`
-  folder downloads nothing: another process installed it, and it runs from the next start.
-  Folders there older than a day, left by a process that ended mid-download, are removed at
+- **Several processes of one app.** One process at a time downloads and installs, holding
+  `<temp>/<repo>-self-update/update.lock`; another checks again later. A version Squirrel
+  has finished installing — listed in its `packages/RELEASES` and present as
+  `app-<version>` with the executable — is not downloaded again; it runs from the next
+  start. A lock whose process has ended, or older than two hours, is taken over. Download
+  folders older than a day, left by a process that ended mid-download, are removed at
   start.
 
 [Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
