@@ -270,6 +270,47 @@ Naming is settled — `fetchedAt` / `expiresAt` / `etag`, no `Ms` suffix on a `*
 `Ms` kept on every duration
 ([decision](../../docs/decisions/2026-08-25-an-outbound-http-cache-names-its-fields-fetchedat-and-expiresat.md)).
 
+## Self-update for Electron desktop apps
+
+`@charcuterie/server/electron` makes a desktop app installed by its Squirrel `Setup.exe`
+update itself from its own GitHub releases. Call it once in the main process:
+
+```ts
+import { startSelfUpdate } from "@charcuterie/server/electron"
+import { app, autoUpdater } from "electron"
+
+void app.whenReady().then(() => {
+  startSelfUpdate({
+    app,
+    autoUpdater,
+    owner: "your-account",
+    repo: "your-app",
+    // The part of the tag before the version: `v2.16.0`.
+    tagPrefix: "v",
+  })
+})
+```
+
+A minute after start, and every four hours after that, it asks
+`https://api.github.com/repos/<owner>/<repo>/releases` for the newest stable release whose
+tag has `tagPrefix` and which carries Squirrel's `RELEASES` file. When that release is newer,
+Electron's `autoUpdater` downloads it straight from the release. The release must upload
+`RELEASES` and the `*-full.nupkg` beside the `Setup.exe`.
+
+- **When the new version starts.** At the next start, by default. An app that runs for days
+  passes `getIsReadyToRestart: () => boolean`; it is asked once a minute after the download,
+  and the app restarts into the update the first time it answers true.
+- **What it sends.** One anonymous request to the GitHub API per check: no token, cookie, or
+  identifier. When a release is newer, Squirrel fetches `RELEASES` and the `.nupkg` from
+  `github.com`, adding the app's package id, current version, and processor architecture to
+  the `RELEASES` request. No update service sits in between.
+- **Where it does nothing.** A development run, macOS (Squirrel.Mac installs only into an app
+  signed with an Apple Developer ID), Linux (Electron has no updater there), and the Windows
+  `.zip` (no `Update.exe`). `getState()` returns `{ kind: "off", reason }` and nothing is
+  fetched.
+
+[Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
+
 ## What you get
 
 | | |
@@ -441,7 +482,9 @@ app's next handler, and the app's 404 for a missing hashed asset goes out as `im
 
 ## Peer dependencies
 
-`hono` and `@hono/node-server` are required peers — the app owns the versions. **Vite is
+`hono` and `@hono/node-server` are peers — the app owns the versions. They are marked
+optional only so that a desktop app importing nothing but `/electron` installs no Hono;
+every entry point that serves HTTP needs both. **Vite is
 not a dependency of any kind**, not even an optional peer. The `/vite` entry point writes
 out the slice of Vite's `Plugin` it fills in, instead of importing it, and the app's
 `vite.config.ts` checks it against the real one. An optional peer was not enough: pnpm links
@@ -450,4 +493,5 @@ an optional peer to the workspace's own Vite and records it in the lockfile, so 
 binaries, 25 to 30 MB the server never loads. A test fails if `vite` returns to
 `package.json` or to a non-test import. `mqtt` is an **optional** peer needed only by the
 `/mqtt` entry point, so a static-only app never resolves a broker client. The `/http`
-entry point has **no dependencies at all** — not even Hono.
+entry point has **no dependencies at all** — not even Hono. Neither has the `/electron`
+entry point: the app hands in Electron's own `app` and `autoUpdater`.

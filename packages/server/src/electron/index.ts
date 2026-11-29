@@ -1,0 +1,31 @@
+/**
+ * `@charcuterie/server/electron` — Node-side helpers for the
+ * fleet's Electron desktop apps. The main process is a Node
+ * process, so this kit is its home rather than a new package.
+ *
+ * Today it holds one thing: a desktop app that updates itself from
+ * its own GitHub releases (`startSelfUpdate`). It imports nothing
+ * from Electron; the app hands in Electron's `app` and
+ * `autoUpdater`, so the package declares no Electron dependency.
+ */
+
+export {
+  compareVersions,
+  findNewerRelease,
+  type GitHubRelease,
+  type NewerRelease,
+  parseGitHubReleases,
+  parseStableVersion,
+  type ReleaseVersion,
+} from "./findNewerRelease.ts"
+export {
+  type AppLike,
+  type AutoUpdaterLike,
+  DEFAULT_CHECK_INTERVAL_MS,
+  DEFAULT_FIRST_CHECK_DELAY_MS,
+  FIRST_RUN_CHECK_DELAY_MS,
+  type SelfUpdate,
+  type SelfUpdateOptions,
+  type SelfUpdateState,
+  startSelfUpdate,
+} from "./startSelfUpdate.ts"

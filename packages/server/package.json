@@ -1,7 +1,7 @@
 {
   "name": "@charcuterie/server",
   "version": "0.9.0",
-  "description": "The fleet's Node server kit — Hono static-asset handler, outbound HTTP cache policy, and MQTT cmd/resp.",
+  "description": "The fleet's Node kit — Hono static-asset handler, outbound HTTP cache policy, MQTT cmd/resp, and self-update for Electron desktop apps.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -37,6 +37,11 @@
       "types": "./dist/mqtt/index.d.ts",
       "default": "./dist/mqtt/index.js"
     },
+    "./electron": {
+      "source": "./src/electron/index.ts",
+      "types": "./dist/electron/index.d.ts",
+      "default": "./dist/electron/index.js"
+    },
     "./src/*": "./src/*"
   },
   "files": [
@@ -55,6 +60,12 @@
     "mqtt": ">=5"
   },
   "peerDependenciesMeta": {
+    "@hono/node-server": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    },
     "mqtt": {
       "optional": true
     }
