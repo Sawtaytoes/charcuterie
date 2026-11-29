@@ -128,3 +128,8 @@ release did not.
   hand-off frees it too, and the pipe name is the hash of the install folder. The round
   also noted that other local accounts can open the pipe; that is accepted, because they
   can learn only that an update is running.
+- The seventh round, of `a533165`, found that an app calling `stop` from Electron's
+  `checking-for-update` event, which fires during the hand-off, freed the lock while
+  Squirrel was still installing. Now the lock is held exactly while a Squirrel feed is
+  active, whatever the public state says, and a failed hand-off after such a `stop`
+  finishes the stop.

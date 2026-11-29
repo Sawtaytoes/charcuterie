@@ -1038,6 +1038,72 @@ describe("startSelfUpdate", () => {
     await otherProcess.release()
   })
 
+  test("a stop during the Squirrel hand-off keeps the lock until Squirrel settles", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    // Electron emits `checking-for-update` inside `checkForUpdates`,
+    // and an app's listener may stop the updater there.
+    const updater = start({ autoUpdater, clock, fetch })
+
+    autoUpdater.checkForUpdates = vi.fn(() => {
+      updater.stop()
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "stopped" })
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    expect(await otherProcess.acquire()).toBe(false)
+
+    autoUpdater.emit("update-downloaded")
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+    expect(autoUpdater.listenerCount()).toBe(0)
+  })
+
+  test("a stop during a Squirrel hand-off that throws frees the lock", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    autoUpdater.checkForUpdates = vi.fn(() => {
+      updater.stop()
+
+      throw new Error("bad feed")
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "stopped" })
+    expect(autoUpdater.listenerCount()).toBe(0)
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+  })
+
   test("a Squirrel hand-off that throws frees the lock", async () => {
     const autoUpdater = createFakeAutoUpdater()
     const clock = createClock()

@@ -514,6 +514,14 @@ export const startSelfUpdate = ({
     }
   }
 
+  /**
+   * True while Squirrel is installing from a local feed. The lock is
+   * held for exactly that long, whatever the public state says: an
+   * app may call `stop` while Squirrel is still working.
+   */
+  const getIsSquirrelBusy = (): boolean =>
+    feedDirectory !== null
+
   const removeFeedDirectory = () => {
     void removeDirectory(feedDirectory)
     feedDirectory = null
@@ -610,10 +618,14 @@ export const startSelfUpdate = ({
       log(
         `Squirrel did not start the install: ${describeError(error)}`,
       )
-      removeFeedDirectory()
-      state = {
-        kind: "downloading",
-        version: newer.version,
+      // An app's `checking-for-update` listener may have stopped the
+      // updater during the hand-off; then stop it the rest of the way.
+      if (!settleAfterStop()) {
+        removeFeedDirectory()
+        state = {
+          kind: "downloading",
+          version: newer.version,
+        }
       }
 
       return "failed"
@@ -769,8 +781,9 @@ export const startSelfUpdate = ({
       )
     } finally {
       // Only a Squirrel install in progress keeps the lock; it is
-      // released when Squirrel finishes. Every other ending frees it.
-      if (getStateKind() !== "installing") {
+      // released when Squirrel finishes, even after a `stop`. Every
+      // other ending frees it.
+      if (!getIsSquirrelBusy()) {
         releaseLock()
       }
     }
@@ -1010,7 +1023,7 @@ export const startSelfUpdate = ({
         return
       }
 
-      const isSquirrelBusy = state.kind === "installing"
+      const isSquirrelBusy = getIsSquirrelBusy()
 
       if (pendingTimer !== null) {
         clearTimer(pendingTimer)
