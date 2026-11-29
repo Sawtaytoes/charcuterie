@@ -1,5 +1,11 @@
 # @charcuterie/server
 
+## 0.10.0
+
+### Minor Changes
+
+- e20ea5e: Add `@charcuterie/server/electron` with `startSelfUpdate`: an Electron desktop app installed by its Squirrel `Setup.exe` updates itself from its own GitHub releases. It reads the release list anonymously, downloads and hash-checks the release's `RELEASES` and full package, and points Electron's built-in `autoUpdater` at the local folder, so no update service sits in between and Squirrel sends nothing of its own.
+
 ## 0.9.0
 
 ### Minor Changes
