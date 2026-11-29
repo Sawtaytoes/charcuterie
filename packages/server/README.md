@@ -317,13 +317,13 @@ one is tried.
   fetched.
 - **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
   until then, because `Update.exe` is still finishing the install.
-- **Several processes of one app.** One process at a time downloads and installs, holding
-  `<temp>/<repo>-self-update/update.lock`; another checks again later. A version Squirrel
+- **Several processes of one app.** One process at a time downloads and installs, holding a
+  named pipe (`\\.\pipe\<repo>-self-update-<hash>`) that Windows lets only one process
+  create and removes when that process ends; another checks again later. A version Squirrel
   has finished installing — listed in its `packages/RELEASES` and present as
   `app-<version>` with the executable — is not downloaded again; it runs from the next
-  start. A lock whose process has ended, or older than two hours, is taken over. Download
-  folders older than a day, left by a process that ended mid-download, are removed at
-  start.
+  start. Download folders older than a day, left by a process that ended mid-download,
+  are removed at start.
 
 [Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
 

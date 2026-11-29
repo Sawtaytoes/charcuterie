@@ -1,152 +1,104 @@
-import { existsSync } from "node:fs"
-import {
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  utimes,
-  writeFile,
-} from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { once } from "node:events"
+
+import { describe, expect, test } from "vitest"
 
 import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "vitest"
+  createUpdateLock,
+  getUpdateLockPipePath,
+} from "./updateLock.ts"
 
-import { createUpdateLock } from "./updateLock.ts"
-
-const STALE_AGE_MS = 2 * 60 * 60 * 1000
-
-let directory = ""
-
-/** A lock for one simulated process. Only process 4242 has ended. */
-const lockFor = (processId: number) =>
-  createUpdateLock({
-    directory,
-    getIsProcessAlive: (id) => id !== 4242,
-    now: () => Date.now(),
-    processId,
-    staleAgeMs: STALE_AGE_MS,
-  })
-
-const writeDeadLock = () =>
-  writeFile(
-    join(directory, "update.lock"),
-    JSON.stringify({ atMs: Date.now(), pid: 4242 }),
-  )
+/**
+ * A Linux abstract socket: like a Windows named pipe, it exists only
+ * while a process listens on it, and vanishes when that process ends.
+ */
+const newLockPath = () =>
+  `\0update-lock-test-${randomUUID()}`
 
 describe("createUpdateLock", () => {
-  beforeEach(async () => {
-    directory = await mkdtemp(
-      join(tmpdir(), "update-lock-"),
-    )
-  })
-
-  afterEach(async () => {
-    await rm(directory, { force: true, recursive: true })
-  })
-
-  test("one process holds it; another waits until it is released", async () => {
-    const first = lockFor(1)
-    const second = lockFor(2)
+  test("one process holds it; another gets it once it is released", async () => {
+    const path = newLockPath()
+    const first = createUpdateLock({ path })
+    const second = createUpdateLock({ path })
 
     expect(await first.acquire()).toBe(true)
     expect(await second.acquire()).toBe(false)
+    // Asking again while holding it keeps it.
+    expect(await first.acquire()).toBe(true)
 
     await first.release()
 
     expect(await second.acquire()).toBe(true)
+    await second.release()
   })
 
-  test("many processes taking over one dead lock at once: exactly one wins", async () => {
+  test("many contenders at once: exactly one wins", async () => {
     for (let round = 0; round < 25; round += 1) {
-      await writeDeadLock()
-
-      const contenders = Array.from(
-        { length: 8 },
-        (_, index) => lockFor(100 + index),
+      const path = newLockPath()
+      const contenders = Array.from({ length: 8 }, () =>
+        createUpdateLock({ path }),
       )
       const results = await Promise.all(
         contenders.map((contender) => contender.acquire()),
       )
 
       expect(results.filter(Boolean)).toHaveLength(1)
-      // No takeover marker is left behind.
-      expect(await readdir(directory)).toEqual([
-        "update.lock",
-      ])
-
-      const winner = contenders[results.indexOf(true)]
-
-      await winner?.release()
-      expect(await readdir(directory)).toEqual([])
+      await Promise.all(
+        contenders.map((contender) => contender.release()),
+      )
     }
   })
 
-  test("a lock older than the stale age is taken over even when its process id is in use", async () => {
-    await writeFile(
-      join(directory, "update.lock"),
-      JSON.stringify({
-        atMs: Date.now() - STALE_AGE_MS,
-        pid: 1,
-      }),
+  test("a holder that is killed frees the lock with no clean-up", async () => {
+    const path = newLockPath()
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `require("node:net").createServer().listen(${JSON.stringify(path)}, () => console.log("held"))`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
     )
 
-    expect(await lockFor(2).acquire()).toBe(true)
+    await once(holder.stdout, "data")
+
+    const lock = createUpdateLock({ path })
+
+    expect(await lock.acquire()).toBe(false)
+
+    holder.kill("SIGKILL")
+    await once(holder, "exit")
+
+    expect(await lock.acquire()).toBe(true)
+    await lock.release()
   })
+})
 
-  test("release never removes a lock another process took over", async () => {
-    const first = lockFor(1)
-
-    expect(await first.acquire()).toBe(true)
-
-    const takenOver = JSON.stringify({
-      atMs: Date.now(),
-      pid: 7,
+describe("getUpdateLockPipePath", () => {
+  test("names a Windows pipe per app and per install, ignoring case", () => {
+    const path = getUpdateLockPipePath({
+      appName: "image-viewer",
+      scope:
+        "C:\\Users\\someone\\AppData\\Local\\Temp\\image-viewer-self-update",
     })
 
-    await writeFile(
-      join(directory, "update.lock"),
-      takenOver,
+    expect(path).toMatch(
+      /^\\\\\.\\pipe\\image-viewer-self-update-[0-9a-f]{32}$/,
     )
-    await first.release()
-
     expect(
-      await readFile(
-        join(directory, "update.lock"),
-        "utf8",
-      ),
-    ).toBe(takenOver)
-  })
-
-  test("a takeover marker abandoned by a crashed process is cleared", async () => {
-    await writeDeadLock()
-
-    const deadText = await readFile(
-      join(directory, "update.lock"),
-      "utf8",
-    )
-    const { createHash } = await import("node:crypto")
-    const markerPath = join(
-      directory,
-      `update.lock.takeover-${createHash("sha1").update(deadText).digest("hex")}`,
-    )
-
-    await writeFile(markerPath, "4242")
-
-    const old = new Date(Date.now() - STALE_AGE_MS - 60_000)
-
-    await utimes(markerPath, old, old)
-
-    // The first attempt finds the marker, clears it, and gives up.
-    expect(await lockFor(2).acquire()).toBe(false)
-    expect(existsSync(markerPath)).toBe(false)
-    // The next attempt takes the dead lock over.
-    expect(await lockFor(2).acquire()).toBe(true)
+      getUpdateLockPipePath({
+        appName: "image-viewer",
+        scope:
+          "c:\\users\\someone\\appdata\\local\\temp\\image-viewer-self-update",
+      }),
+    ).toBe(path)
+    expect(
+      getUpdateLockPipePath({
+        appName: "image-viewer",
+        scope:
+          "C:\\Users\\other\\AppData\\Local\\Temp\\image-viewer-self-update",
+      }),
+    ).not.toBe(path)
   })
 })

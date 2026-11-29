@@ -83,7 +83,10 @@ import {
   type RequiredAsset,
 } from "./findNewerRelease.ts"
 import { downloadSquirrelFeed } from "./squirrelFeed.ts"
-import { createUpdateLock } from "./updateLock.ts"
+import {
+  createUpdateLock,
+  getUpdateLockPipePath,
+} from "./updateLock.ts"
 
 type Listener = (...details: unknown[]) => void
 
@@ -192,8 +195,6 @@ export type SelfUpdateOptions = {
    * default, and ten minutes on Squirrel's first run.
    */
   firstCheckDelayMs?: number
-  /** Injected for tests. */
-  getIsProcessAlive?: (processId: number) => boolean
   /**
    * The versions Squirrel has finished installing; see
    * `readInstalledVersions`, the default.
@@ -228,6 +229,11 @@ export type SelfUpdateOptions = {
   /** Injected for tests. */
   setTimer?: (run: () => void, delayMs: number) => unknown
   /**
+   * Where the update lock listens. A named pipe for this install by
+   * default; see `updateLock.ts`. Injected for tests.
+   */
+  updateLockPath?: string
+  /**
    * Squirrel's package id: the `name` given to Forge's
    * `MakerSquirrel`, such as `castkit`. When given, a release whose
    * package has another id is never installed.
@@ -257,13 +263,6 @@ export const RESTART_RETRY_DELAY_MS = 10 * ONE_MINUTE_MS
 /** A download folder older than this was abandoned by its process. */
 export const ABANDONED_DOWNLOAD_AGE_MS =
   24 * 60 * ONE_MINUTE_MS
-
-/**
- * A lock older than this is taken over even when its process id is in
- * use, because Windows reuses process ids. Longer than a download's
- * one-hour deadline.
- */
-export const STALE_LOCK_AGE_MS = 2 * 60 * ONE_MINUTE_MS
 
 /** Releases per page of the API's list, its maximum being 100. */
 const RELEASES_PER_PAGE = 30
@@ -337,23 +336,6 @@ const getHasSquirrelInstallBesideExecutable = (): boolean =>
     join(dirname(process.execPath), "..", "Update.exe"),
   )
 
-/** `kill(pid, 0)` sends nothing; it only asks whether the process exists. */
-const getIsProcessRunning = (
-  processId: number,
-): boolean => {
-  try {
-    process.kill(processId, 0)
-
-    return true
-  } catch (error) {
-    return (
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "EPERM"
-    )
-  }
-}
-
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
@@ -399,7 +381,6 @@ export const startSelfUpdate = ({
   firstCheckDelayMs,
   getHasSquirrelInstall = getHasSquirrelInstallBesideExecutable,
   getInstalledVersions: chosenGetInstalledVersions,
-  getIsProcessAlive = getIsProcessRunning,
   getIsReadyToRestart,
   log = (message) => {
     console.info(`[self-update] ${message}`)
@@ -412,6 +393,7 @@ export const startSelfUpdate = ({
   setTimer = (run, delayMs) => setTimeout(run, delayMs),
   squirrelPackageId,
   tagPrefix,
+  updateLockPath,
 }: SelfUpdateOptions): SelfUpdate => {
   if (
     !gitHubNamePattern.test(owner) ||
@@ -648,10 +630,12 @@ export const startSelfUpdate = ({
     )
 
   const updateLock = createUpdateLock({
-    directory: downloadParentDirectory,
-    getIsProcessAlive,
-    now,
-    staleAgeMs: STALE_LOCK_AGE_MS,
+    path:
+      updateLockPath ??
+      getUpdateLockPipePath({
+        appName: repo,
+        scope: downloadParentDirectory,
+      }),
   })
 
   const releaseLock = () => {
@@ -705,7 +689,8 @@ export const startSelfUpdate = ({
   /**
    * Pick the newest eligible release; when it is newer, download and
    * install it under the lock. A release whose files are wrong is
-   * skipped, and the next-newest is tried.
+   * skipped, and the next-newest is tried without letting the lock
+   * go.
    */
   const runCheck = async (): Promise<SelfUpdateState> => {
     state = { kind: "checking" }
@@ -765,14 +750,15 @@ export const startSelfUpdate = ({
           return state
         }
 
-        releaseLock()
-
         if (outcome === "failed") {
           break
         }
 
+        // Keep the lock while the next-newest release is tried.
         brokenTags.add(newest.tag)
       }
+
+      releaseLock()
     } catch (error) {
       releaseLock()
       log(

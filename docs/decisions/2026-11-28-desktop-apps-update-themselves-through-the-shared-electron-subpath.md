@@ -115,3 +115,9 @@ release did not.
   Now the right to remove a stale lock is claimed with its own exclusive create, named
   after that exact lock, and the lock is removed only if it is still the one judged
   stale (`updateLock.ts`; a test runs eight contenders 25 times).
+- The fifth round, of `443577e`, showed that no file lock is safe: a fresh lock can be read
+  empty before its owner writes it, and cleaning up an abandoned takeover marker can
+  delete a replacement. It also found that releasing the lock between a broken release
+  and its fallback let the same check lose its own lock. The lock is now a Windows named
+  pipe, which only one process can create and which the system removes when its process
+  ends, so nothing is ever judged stale; and the lock is held across fallbacks.

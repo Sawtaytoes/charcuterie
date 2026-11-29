@@ -40,10 +40,10 @@ export {
   type SelfUpdate,
   type SelfUpdateOptions,
   type SelfUpdateState,
-  STALE_LOCK_AGE_MS,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
 export {
   createUpdateLock,
+  getUpdateLockPipePath,
   type UpdateLock,
 } from "./updateLock.ts"

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { existsSync } from "node:fs"
 import {
@@ -33,9 +33,9 @@ import {
   readInstalledVersions,
   type SelfUpdate,
   type SelfUpdateOptions,
-  STALE_LOCK_AGE_MS,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
+import { createUpdateLock } from "./updateLock.ts"
 
 const OWNER = "example"
 const REPO = "desktop-app"
@@ -216,6 +216,7 @@ const createGitHub = ({
   })
 
 let downloadParentDirectory = ""
+let lockPath = ""
 
 const start = (
   overrides: Partial<SelfUpdateOptions> & {
@@ -232,7 +233,7 @@ const start = (
     downloadParentDirectory,
     getHasSquirrelInstall: () => true,
     getInstalledVersions: () => ["1.0.0"],
-    getIsProcessAlive: () => false,
+    updateLockPath: lockPath,
     log: () => undefined,
     now: clock.now,
     owner: OWNER,
@@ -263,6 +264,8 @@ describe("startSelfUpdate", () => {
     downloadParentDirectory = await mkdtemp(
       join(tmpdir(), "self-update-test-"),
     )
+    // A Linux abstract socket stands in for the Windows named pipe.
+    lockPath = `\0self-update-test-${randomUUID()}`
   })
 
   afterEach(async () => {
@@ -964,72 +967,38 @@ describe("startSelfUpdate", () => {
     })
   })
 
-  test("waits while another live process holds the update lock", async () => {
+  test("waits while another process holds the update lock, and frees it when Squirrel finishes", async () => {
     const autoUpdater = createFakeAutoUpdater()
     const clock = createClock()
     const fetch = createGitHub({
       files: releaseFiles("v1.1.0"),
       releases: [release("v1.1.0")],
     })
-
-    await writeFile(
-      join(downloadParentDirectory, "update.lock"),
-      JSON.stringify({ atMs: 0, pid: 4242 }),
-    )
-
-    const updater = start({
-      autoUpdater,
-      clock,
-      fetch,
-      getIsProcessAlive: (processId) => processId === 4242,
+    const otherProcess = createUpdateLock({
+      path: lockPath,
     })
+
+    expect(await otherProcess.acquire()).toBe(true)
+
+    const updater = start({ autoUpdater, clock, fetch })
 
     await updater.checkNow()
 
     expect(updater.getState()).toEqual({ kind: "idle" })
     expect(fetch).toHaveBeenCalledTimes(1)
 
-    // A lock older than the stale age is taken over.
-    clock.advance(STALE_LOCK_AGE_MS)
-    await updater.checkNow()
-
-    expect(updater.getState()).toEqual({
-      kind: "installing",
-      version: "1.1.0",
-    })
-  })
-
-  test("takes over a lock whose process has ended, and frees it when Squirrel finishes", async () => {
-    const autoUpdater = createFakeAutoUpdater()
-    const clock = createClock()
-    const fetch = createGitHub({
-      files: releaseFiles("v1.1.0"),
-      releases: [release("v1.1.0")],
-    })
-    const lockPath = join(
-      downloadParentDirectory,
-      "update.lock",
-    )
-
-    await writeFile(
-      lockPath,
-      JSON.stringify({ atMs: 0, pid: 4242 }),
-    )
-
-    const updater = start({ autoUpdater, clock, fetch })
-
+    await otherProcess.release()
     await updater.checkNow()
 
     expect(updater.getState().kind).toBe("installing")
-    expect(
-      JSON.parse(await readFile(lockPath, "utf8")),
-    ).toMatchObject({ pid: process.pid })
+    expect(await otherProcess.acquire()).toBe(false)
 
     autoUpdater.emit("update-downloaded")
 
-    await vi.waitFor(() => {
-      expect(existsSync(lockPath)).toBe(false)
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
     })
+    await otherProcess.release()
   })
 
   test("frees the lock after a failed download", async () => {
@@ -1043,13 +1012,14 @@ describe("startSelfUpdate", () => {
 
     await updater.checkNow()
 
-    await vi.waitFor(() => {
-      expect(
-        existsSync(
-          join(downloadParentDirectory, "update.lock"),
-        ),
-      ).toBe(false)
+    const otherProcess = createUpdateLock({
+      path: lockPath,
     })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
     expect(await listDownloads()).toEqual([])
   })
 
