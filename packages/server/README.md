@@ -270,6 +270,66 @@ Naming is settled — `fetchedAt` / `expiresAt` / `etag`, no `Ms` suffix on a `*
 `Ms` kept on every duration
 ([decision](../../docs/decisions/2026-08-25-an-outbound-http-cache-names-its-fields-fetchedat-and-expiresat.md)).
 
+## Self-update for Electron desktop apps
+
+`@charcuterie/server/electron` makes a desktop app installed by its Squirrel `Setup.exe`
+update itself from its own GitHub releases. Call it once in the main process:
+
+```ts
+import { startSelfUpdate } from "@charcuterie/server/electron"
+import { app, autoUpdater } from "electron"
+
+void app.whenReady().then(() => {
+  startSelfUpdate({
+    app,
+    autoUpdater,
+    owner: "your-account",
+    repo: "your-app",
+    // Forge's `MakerSquirrel` `name`; another id's package is refused.
+    squirrelPackageId: "your_app",
+    // The part of the tag before the version: `v2.16.0`.
+    tagPrefix: "v",
+  })
+})
+```
+
+A minute after start, and every four hours after that, it asks
+`https://api.github.com/repos/<owner>/<repo>/releases` for the newest stable release whose
+tag has `tagPrefix` and which carries Squirrel's `RELEASES` file and a `*-full.nupkg`. When
+that release is newer, it downloads both files into a new temporary folder, checks the
+package's size and SHA-1 against `RELEASES`, and points Electron's `autoUpdater` at the
+folder. A release whose files are wrong is skipped for the session, and the next-newest
+one is tried.
+
+- **When the new version starts.** At the next start, by default. An app that runs for days
+  passes `getIsReadyToRestart: () => boolean`; it is asked once a minute after the install,
+  and the app restarts into the update the first time it answers true. A restart that fails
+  is tried again ten minutes later.
+- **What it sends.** Plain `GET` requests to GitHub, with no token, cookie, or identifier:
+  up to three pages of the release list (a page short of 30 ends it; the list is in
+  creation order, so a backport can come before a higher version), then the release's
+  `RELEASES` and package. Squirrel reads the local folder and
+  makes no request, so it never sends the app's package id, version, and processor
+  architecture as it would to a web feed. No update service sits in between.
+- **Where it does nothing.** A development run, macOS (Squirrel.Mac installs only into an app
+  signed with an Apple Developer ID), Linux (Electron has no updater there), and the Windows
+  `.zip` (no `Update.exe`). `getState()` returns `{ kind: "off", reason }` and nothing is
+  fetched.
+- **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
+  until then, because `Update.exe` is still finishing the install.
+- **Several processes of one app.** One process at a time downloads and installs, holding a
+  named pipe (`\\.\pipe\<repo>-self-update-<hash>`, the hash of the install folder) that
+  Windows lets only one process create and removes when that process ends; another checks
+  again later. Any ending but a Squirrel install in progress frees it at once. Other
+  accounts on the computer can see the pipe, and could hold its name to delay updates; they
+  can learn nothing else. A version Squirrel
+  has finished installing — listed in its `packages/RELEASES` and present as
+  `app-<version>` with the executable — is not downloaded again; it runs from the next
+  start. Download folders older than a day, left by a process that ended mid-download,
+  are removed at start.
+
+[Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
+
 ## What you get
 
 | | |
@@ -441,7 +501,9 @@ app's next handler, and the app's 404 for a missing hashed asset goes out as `im
 
 ## Peer dependencies
 
-`hono` and `@hono/node-server` are required peers — the app owns the versions. **Vite is
+`hono` and `@hono/node-server` are required peers — the app owns the versions. A desktop
+app that imports only `/electron` still gets them listed, because a package manager
+installs required peers; none of Hono reaches its bundle. **Vite is
 not a dependency of any kind**, not even an optional peer. The `/vite` entry point writes
 out the slice of Vite's `Plugin` it fills in, instead of importing it, and the app's
 `vite.config.ts` checks it against the real one. An optional peer was not enough: pnpm links
@@ -450,4 +512,5 @@ an optional peer to the workspace's own Vite and records it in the lockfile, so 
 binaries, 25 to 30 MB the server never loads. A test fails if `vite` returns to
 `package.json` or to a non-test import. `mqtt` is an **optional** peer needed only by the
 `/mqtt` entry point, so a static-only app never resolves a broker client. The `/http`
-entry point has **no dependencies at all** — not even Hono.
+entry point has **no dependencies at all** — not even Hono. The `/electron` entry point
+imports only Node built-ins: the app hands in Electron's own `app` and `autoUpdater`.
