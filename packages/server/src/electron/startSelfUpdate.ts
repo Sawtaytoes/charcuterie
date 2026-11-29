@@ -7,36 +7,46 @@
  *
  * 1. waits a minute after start, so the check never slows the
  *    first window (ten minutes on Squirrel's first run, when its
- *    `Update.exe` is still finishing the install);
+ *    `Update.exe` is still finishing the install — a `checkNow`
+ *    inside that time does nothing either);
  * 2. asks the GitHub API for the repository's releases, and picks
  *    the newest stable one whose tag has the app's prefix and which
- *    carries Squirrel's `RELEASES` index (`findNewerRelease.ts`);
- * 3. when that release is newer than the running app, points
- *    Electron's built-in `autoUpdater` (Squirrel.Windows) at that
- *    one release's download folder, and Squirrel downloads and
- *    installs it beside the running version;
- * 4. leaves the new version for the next start — or, when the app
+ *    carries Squirrel's `RELEASES` file and a full package
+ *    (`findNewerRelease.ts`);
+ * 3. when that release is newer than the running app, downloads
+ *    `RELEASES` and the full package into a new temporary folder and
+ *    checks the package's size and SHA-1 (`squirrelFeed.ts`);
+ * 4. points Electron's built-in `autoUpdater` (Squirrel.Windows) at
+ *    that folder, and Squirrel installs the package beside the
+ *    running version;
+ * 5. leaves the new version for the next start — or, when the app
  *    passes `getIsReadyToRestart`, restarts into it the first time
  *    that answers true;
- * 5. checks again every four hours until an update is ready.
+ * 6. checks again every four hours until an update is ready.
+ *
+ * A release whose files are wrong (a missing package, a size or
+ * hash that does not match) is skipped for the rest of the session,
+ * and the next-newest release is tried at once.
  *
  * ## What it sends, and to whom
  *
- * Nothing but the requests that fetch the release, and only to
- * GitHub, which already serves the download:
+ * Only the requests that fetch the release, and only to GitHub,
+ * which already serves the download. None carries a token, cookie,
+ * or identifier:
  *
- * - one `GET https://api.github.com/repos/<owner>/<repo>/releases`
- *   per check, with no token, cookie, or identifier;
- * - when a newer release exists, Squirrel's own requests for that
- *   release's `RELEASES` file and `.nupkg`. Squirrel adds the app's
- *   package id, its current version, and the processor
- *   architecture to the `RELEASES` request as a query string. It
- *   needs those to choose a package; GitHub ignores them.
+ * - per check, `GET https://api.github.com/repos/<owner>/<repo>/releases`,
+ *   and up to two more pages when the first holds no release with
+ *   the app's tag prefix;
+ * - when a newer release exists, `GET` of that release's `RELEASES`
+ *   file and full package from `github.com`.
  *
- * No update service sits between the app and GitHub, so no third
- * party learns which computers run the app. The anonymous API
- * allows 60 requests an hour from one address; a check every four
- * hours is a few requests a day per app, per computer.
+ * Squirrel itself makes no request: it reads the local folder. Given
+ * a web address instead, it would add the app's package id, its
+ * installed version, and the processor architecture to the
+ * `RELEASES` request, which GitHub does not need. No update service
+ * sits between the app and GitHub. The anonymous API allows 60
+ * requests an hour from one address; a check every four hours is a
+ * few requests a day per app, per computer.
  *
  * ## Where it does nothing
  *
@@ -54,13 +64,20 @@
  */
 
 import { existsSync } from "node:fs"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
 import {
   findNewerRelease,
   type GitHubRelease,
+  type NewerRelease,
   parseGitHubReleases,
+  type RequiredAsset,
 } from "./findNewerRelease.ts"
+import { downloadSquirrelFeed } from "./squirrelFeed.ts"
+
+type Listener = (...details: unknown[]) => void
 
 /**
  * The part of Electron's `autoUpdater` this module uses. Written
@@ -75,13 +92,25 @@ export type AutoUpdaterLike = {
   ): unknown
   on(
     event: "update-downloaded",
-    listener: (...details: unknown[]) => void,
+    listener: Listener,
   ): unknown
   on(
     event: "update-not-available",
-    listener: (...details: unknown[]) => void,
+    listener: Listener,
   ): unknown
   quitAndInstall(): void
+  removeListener(
+    event: "error",
+    listener: (error: Error) => void,
+  ): unknown
+  removeListener(
+    event: "update-downloaded",
+    listener: Listener,
+  ): unknown
+  removeListener(
+    event: "update-not-available",
+    listener: Listener,
+  ): unknown
   setFeedURL(options: { url: string }): void
 }
 
@@ -100,7 +129,13 @@ export type SelfUpdateState =
   | { readonly kind: "idle" }
   | { readonly kind: "checking" }
   | {
+      /** The release's files are being downloaded. */
       readonly kind: "downloading"
+      readonly version: string
+    }
+  | {
+      /** Squirrel is installing the downloaded package. */
+      readonly kind: "installing"
       readonly version: string
     }
   | {
@@ -114,10 +149,14 @@ export type SelfUpdate = {
   /**
    * Check now, outside the schedule. Resolves to the state after
    * the check; a check already running is joined, not repeated.
+   * Does nothing during Squirrel's first-run wait.
    */
   readonly checkNow: () => Promise<SelfUpdateState>
   readonly getState: () => SelfUpdateState
-  /** Cancel every timer. A download already running is not cancelled. */
+  /**
+   * Cancel every timer and any download. An install Squirrel has
+   * already started finishes; it then runs from the next start.
+   */
   readonly stop: () => void
 }
 
@@ -132,6 +171,11 @@ export type SelfUpdateOptions = {
   checkIntervalMs?: number
   /** Injected for tests. */
   clearTimer?: (timer: unknown) => void
+  /**
+   * Where each download gets its own new folder. The system's
+   * temporary folder by default.
+   */
+  downloadParentDirectory?: string
   /** Injected for tests. */
   fetch?: typeof globalThis.fetch
   /**
@@ -155,6 +199,8 @@ export type SelfUpdateOptions = {
   getIsReadyToRestart?: () => boolean
   /** Where progress and failures are written. `console.info` by default. */
   log?: (message: string) => void
+  /** Injected for tests. */
+  now?: () => number
   /** The GitHub account or organization that owns the repository. */
   owner: string
   /** Injected for tests. */
@@ -183,10 +229,22 @@ export const DEFAULT_FIRST_CHECK_DELAY_MS = ONE_MINUTE_MS
 /** Squirrel's `Update.exe` is still finishing the install on first run. */
 export const FIRST_RUN_CHECK_DELAY_MS = 10 * ONE_MINUTE_MS
 
-const REQUEST_TIMEOUT_MS = 30_000
+/** How long to wait before trying a restart again after one failed. */
+export const RESTART_RETRY_DELAY_MS = 10 * ONE_MINUTE_MS
 
-/** Squirrel.Windows' index of a release's packages. */
-const SQUIRREL_INDEX_NAME = "RELEASES"
+/** Releases per page of the API's list, its maximum being 100. */
+const RELEASES_PER_PAGE = 30
+
+/** At most this many pages per check. */
+export const MAX_RELEASE_PAGES = 3
+
+const LIST_TIMEOUT_MS = 30_000
+
+/** What a Windows release must carry for Squirrel. */
+const SQUIRREL_ASSETS: readonly RequiredAsset[] = [
+  "RELEASES",
+  /-full\.nupkg$/,
+]
 
 const gitHubNamePattern = /^[A-Za-z0-9_.-]+$/
 
@@ -235,6 +293,7 @@ export const startSelfUpdate = ({
   clearTimer = (timer) => {
     clearTimeout(timer as ReturnType<typeof setTimeout>)
   },
+  downloadParentDirectory = tmpdir(),
   fetch = globalThis.fetch,
   firstCheckDelayMs,
   getHasSquirrelInstall = getHasSquirrelInstallBesideExecutable,
@@ -242,6 +301,7 @@ export const startSelfUpdate = ({
   log = (message) => {
     console.info(`[self-update] ${message}`)
   },
+  now = () => Date.now(),
   owner,
   platform = process.platform,
   repo,
@@ -279,9 +339,26 @@ export const startSelfUpdate = ({
     }
   }
 
+  const isFirstRun = argv.includes("--squirrel-firstrun")
+  const firstDelayMs =
+    firstCheckDelayMs ??
+    (isFirstRun
+      ? FIRST_RUN_CHECK_DELAY_MS
+      : DEFAULT_FIRST_CHECK_DELAY_MS)
+  /** No check of any kind before this, on Squirrel's first run. */
+  const earliestCheckAtMs = isFirstRun
+    ? now() + firstDelayMs
+    : Number.NEGATIVE_INFINITY
+
+  /** Releases whose files were wrong; never offered again this session. */
+  const brokenTags = new Set<string>()
+  const stopController = new AbortController()
+
   let state: SelfUpdateState = { kind: "idle" }
   let pendingTimer: unknown = null
   let runningCheck: Promise<SelfUpdateState> | null = null
+  /** The folder Squirrel is installing from, removed when it is done. */
+  let feedDirectory: string | null = null
 
   const getIsStopped = (): boolean =>
     state.kind === "stopped"
@@ -301,39 +378,132 @@ export const startSelfUpdate = ({
     }, delayMs)
   }
 
+  const removeDirectory = async (
+    directory: string | null,
+  ): Promise<void> => {
+    if (directory === null) {
+      return
+    }
+
+    try {
+      await rm(directory, { force: true, recursive: true })
+    } catch (error) {
+      log(
+        `Could not remove ${directory}: ${describeError(error)}`,
+      )
+    }
+  }
+
+  const removeFeedDirectory = () => {
+    void removeDirectory(feedDirectory)
+    feedDirectory = null
+  }
+
+  /**
+   * The release list, newest first. Follows the next page only while
+   * no release so far has the app's tag prefix, so a repository that
+   * publishes other releases cannot push the app's own off page one.
+   */
   const fetchReleases = async (): Promise<
     readonly GitHubRelease[] | null
   > => {
-    const response = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/releases?per_page=30`,
-      {
-        headers: {
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
+    const releases: GitHubRelease[] = []
+
+    for (
+      let page = 1;
+      page <= MAX_RELEASE_PAGES;
+      page += 1
+    ) {
+      const response = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+        {
+          headers: {
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+          },
+          signal: AbortSignal.any([
+            stopController.signal,
+            AbortSignal.timeout(LIST_TIMEOUT_MS),
+          ]),
         },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      },
-    )
-
-    if (!response.ok) {
-      log(
-        `GitHub answered ${response.status} for the release list; trying again later.`,
       )
 
-      return null
-    }
+      if (!response.ok) {
+        log(
+          `GitHub answered ${response.status} for the release list; trying again later.`,
+        )
 
-    const releases = parseGitHubReleases(
-      await response.json(),
-    )
+        return null
+      }
 
-    if (releases === null) {
-      log(
-        "GitHub's release list was not a list; trying again later.",
+      const pageReleases = parseGitHubReleases(
+        await response.json(),
       )
+
+      if (pageReleases === null) {
+        log(
+          "GitHub's release list was not a list; trying again later.",
+        )
+
+        return null
+      }
+
+      releases.push(...pageReleases)
+
+      if (
+        pageReleases.length < RELEASES_PER_PAGE ||
+        releases.some((release) =>
+          release.tag.startsWith(tagPrefix),
+        )
+      ) {
+        break
+      }
     }
 
     return releases
+  }
+
+  /** Download one release into a new folder, then hand it to Squirrel. */
+  const download = async (
+    newer: NewerRelease,
+  ): Promise<"broken" | "failed" | "installing"> => {
+    state = { kind: "downloading", version: newer.version }
+
+    log(
+      `Version ${newer.version} is out (running ${app.getVersion()}); downloading it.`,
+    )
+
+    const directory = await mkdtemp(
+      join(downloadParentDirectory, `${repo}-self-update-`),
+    )
+
+    const result = await downloadSquirrelFeed({
+      baseUrl: `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(newer.tag)}`,
+      directory,
+      fetch,
+      signal: stopController.signal,
+      version: newer.version,
+    })
+
+    if (getIsStopped() || result.kind !== "ready") {
+      await removeDirectory(directory)
+
+      if (result.kind !== "ready") {
+        log(
+          `Could not download ${newer.version}: ${result.reason}`,
+        )
+      }
+
+      return result.kind === "broken" ? "broken" : "failed"
+    }
+
+    state = { kind: "installing", version: newer.version }
+    feedDirectory = directory
+
+    autoUpdater.setFeedURL({ url: directory })
+    autoUpdater.checkForUpdates()
+
+    return "installing"
   }
 
   const runCheck = async (): Promise<SelfUpdateState> => {
@@ -342,63 +512,54 @@ export const startSelfUpdate = ({
     try {
       const releases = await fetchReleases()
 
-      if (getIsStopped()) {
-        return state
+      while (!getIsStopped() && releases !== null) {
+        const newer = findNewerRelease({
+          currentVersion: app.getVersion(),
+          releases,
+          requiredAssets: SQUIRREL_ASSETS,
+          skippedTags: brokenTags,
+          tagPrefix,
+        })
+
+        if (newer === null) {
+          break
+        }
+
+        const outcome = await download(newer)
+
+        if (outcome !== "broken") {
+          if (outcome === "failed" && !getIsStopped()) {
+            state = { kind: "idle" }
+          }
+
+          return state
+        }
+
+        // The release is wrong; try the next-newest one now.
+        brokenTags.add(newer.tag)
       }
-
-      if (releases === null) {
-        state = { kind: "idle" }
-
-        return state
-      }
-
-      const newer = findNewerRelease({
-        currentVersion: app.getVersion(),
-        releases,
-        requiredAssetNames: [SQUIRREL_INDEX_NAME],
-        tagPrefix,
-      })
-
-      if (newer === null) {
-        state = { kind: "idle" }
-
-        return state
-      }
-
-      log(
-        `Version ${newer.version} is out (running ${app.getVersion()}); downloading it.`,
-      )
-
-      state = {
-        kind: "downloading",
-        version: newer.version,
-      }
-
-      autoUpdater.setFeedURL({
-        url: `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(newer.tag)}`,
-      })
-      autoUpdater.checkForUpdates()
-
-      return state
     } catch (error) {
       log(
         `The update check failed: ${describeError(error)}`,
       )
-
-      if (!getIsStopped()) {
-        state = { kind: "idle" }
-      }
-
-      return state
     }
+
+    if (!getIsStopped()) {
+      state = { kind: "idle" }
+    }
+
+    return state
   }
 
   const checkNow = (): Promise<SelfUpdateState> => {
     if (
-      state.kind === "downloading" ||
-      state.kind === "ready" ||
-      state.kind === "stopped"
+      state.kind !== "idle" &&
+      state.kind !== "checking"
     ) {
+      return Promise.resolve(state)
+    }
+
+    if (now() < earliestCheckAtMs) {
       return Promise.resolve(state)
     }
 
@@ -419,52 +580,114 @@ export const startSelfUpdate = ({
     })
   }
 
+  const getIsReadyNow = (): boolean => {
+    try {
+      return getIsReadyToRestart?.() === true
+    } catch (error) {
+      log(
+        `Could not tell whether the app may restart: ${describeError(error)}`,
+      )
+
+      return false
+    }
+  }
+
   const waitForRestart = () => {
     if (
-      getIsStopped() ||
+      state.kind !== "ready" ||
       getIsReadyToRestart === undefined
     ) {
       return
     }
 
-    if (getIsReadyToRestart()) {
-      log("Restarting into the new version.")
-      autoUpdater.quitAndInstall()
+    if (!getIsReadyNow()) {
+      schedule(waitForRestart, restartPollIntervalMs)
 
       return
     }
 
-    schedule(waitForRestart, restartPollIntervalMs)
+    log("Restarting into the new version.")
+
+    try {
+      autoUpdater.quitAndInstall()
+    } catch (error) {
+      log(`The restart failed: ${describeError(error)}`)
+    }
+
+    // A restart that works ends this process, and this timer with it.
+    schedule(waitForRestart, RESTART_RETRY_DELAY_MS)
   }
 
   /** Squirrel gave up on this release; the next check tries again. */
   const returnToIdle = () => {
-    if (state.kind === "downloading") {
+    if (state.kind === "installing") {
+      removeFeedDirectory()
       state = { kind: "idle" }
       schedule(checkOnSchedule, checkIntervalMs)
     }
   }
 
-  autoUpdater.on("error", (error) => {
-    log(`The updater failed: ${describeError(error)}`)
-    returnToIdle()
-  })
+  const detachListeners = () => {
+    autoUpdater.removeListener("error", onError)
+    autoUpdater.removeListener(
+      "update-not-available",
+      onUpdateNotAvailable,
+    )
+    autoUpdater.removeListener(
+      "update-downloaded",
+      onUpdateDownloaded,
+    )
+  }
 
-  autoUpdater.on("update-not-available", () => {
-    if (state.kind === "downloading") {
+  /** After `stop`, the listeners stay only until Squirrel finishes. */
+  const settleAfterStop = (): boolean => {
+    if (!getIsStopped()) {
+      return false
+    }
+
+    removeFeedDirectory()
+    detachListeners()
+
+    return true
+  }
+
+  function onError(error: Error) {
+    log(`The updater failed: ${describeError(error)}`)
+
+    if (settleAfterStop()) {
+      return
+    }
+
+    if (state.kind === "ready") {
+      // `quitAndInstall` failed; try the restart again later.
+      schedule(waitForRestart, RESTART_RETRY_DELAY_MS)
+
+      return
+    }
+
+    returnToIdle()
+  }
+
+  function onUpdateNotAvailable() {
+    if (settleAfterStop()) {
+      return
+    }
+
+    if (state.kind === "installing") {
       log(
         `Squirrel found nothing newer to install in ${state.version}.`,
       )
     }
 
     returnToIdle()
-  })
+  }
 
-  autoUpdater.on("update-downloaded", () => {
-    if (state.kind !== "downloading") {
+  function onUpdateDownloaded() {
+    if (settleAfterStop() || state.kind !== "installing") {
       return
     }
 
+    removeFeedDirectory()
     state = { kind: "ready", version: state.version }
 
     log(
@@ -474,28 +697,39 @@ export const startSelfUpdate = ({
     )
 
     waitForRestart()
-  })
+  }
 
-  const isFirstRun = argv.includes("--squirrel-firstrun")
-
-  schedule(
-    checkOnSchedule,
-    firstCheckDelayMs ??
-      (isFirstRun
-        ? FIRST_RUN_CHECK_DELAY_MS
-        : DEFAULT_FIRST_CHECK_DELAY_MS),
+  autoUpdater.on("error", onError)
+  autoUpdater.on(
+    "update-not-available",
+    onUpdateNotAvailable,
   )
+  autoUpdater.on("update-downloaded", onUpdateDownloaded)
+
+  schedule(checkOnSchedule, firstDelayMs)
 
   return {
     checkNow,
     getState: () => state,
     stop: () => {
+      if (getIsStopped()) {
+        return
+      }
+
+      const isSquirrelBusy = state.kind === "installing"
+
       if (pendingTimer !== null) {
         clearTimer(pendingTimer)
         pendingTimer = null
       }
 
       state = { kind: "stopped" }
+      stopController.abort()
+
+      if (!isSquirrelBusy) {
+        removeFeedDirectory()
+        detachListeners()
+      }
     },
   }
 }

@@ -1,4 +1,14 @@
+import { createHash } from "node:crypto"
 import { EventEmitter } from "node:events"
+import { existsSync } from "node:fs"
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+} from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
   afterEach,
@@ -14,9 +24,16 @@ import {
   DEFAULT_CHECK_INTERVAL_MS,
   DEFAULT_FIRST_CHECK_DELAY_MS,
   FIRST_RUN_CHECK_DELAY_MS,
+  MAX_RELEASE_PAGES,
+  RESTART_RETRY_DELAY_MS,
+  type SelfUpdate,
   type SelfUpdateOptions,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
+
+const OWNER = "example"
+const REPO = "desktop-app"
+const DOWNLOAD_PREFIX = `https://github.com/${OWNER}/${REPO}/releases/download/`
 
 type FakeAutoUpdater = AutoUpdaterLike & {
   readonly checkForUpdates: ReturnType<typeof vi.fn>
@@ -25,6 +42,7 @@ type FakeAutoUpdater = AutoUpdaterLike & {
     ...details: unknown[]
   ) => void
   readonly feedUrls: string[]
+  readonly listenerCount: () => number
   readonly quitAndInstall: ReturnType<typeof vi.fn>
 }
 
@@ -38,192 +56,360 @@ const createFakeAutoUpdater = (): FakeAutoUpdater => {
       emitter.emit(event, ...details)
     },
     feedUrls,
+    listenerCount: () =>
+      emitter
+        .eventNames()
+        .reduce(
+          (total, name) =>
+            total + emitter.listenerCount(name),
+          0,
+        ),
     on: (
       event: string,
       listener: (...details: unknown[]) => void,
     ) => emitter.on(event, listener),
     quitAndInstall: vi.fn(),
+    removeListener: (
+      event: string,
+      listener: (...details: unknown[]) => void,
+    ) => emitter.removeListener(event, listener),
     setFeedURL: ({ url }) => {
       feedUrls.push(url)
     },
   } as FakeAutoUpdater
 }
 
+/** Timers the test runs by hand, on a clock it moves by hand. */
+const createClock = () => {
+  const timers = new Map<
+    number,
+    { atMs: number; run: () => void }
+  >()
+  let nowMs = 0
+  let lastId = 0
+
+  return {
+    advance: (durationMs: number) => {
+      const targetMs = nowMs + durationMs
+
+      for (;;) {
+        const [due] = [...timers.entries()]
+          .filter(([, timer]) => timer.atMs <= targetMs)
+          .sort(
+            ([, left], [, right]) => left.atMs - right.atMs,
+          )
+
+        if (due === undefined) {
+          break
+        }
+
+        const [id, timer] = due
+
+        timers.delete(id)
+        nowMs = timer.atMs
+        timer.run()
+      }
+
+      nowMs = targetMs
+    },
+    clearTimer: (timer: unknown) => {
+      timers.delete(timer as number)
+    },
+    getPendingDelays: () =>
+      [...timers.values()].map(
+        (timer) => timer.atMs - nowMs,
+      ),
+    now: () => nowMs,
+    setTimer: (run: () => void, delayMs: number) => {
+      lastId += 1
+      timers.set(lastId, { atMs: nowMs + delayMs, run })
+
+      return lastId
+    },
+  }
+}
+
 /** One entry of GitHub's release list, as the API sends it. */
-const release = (tag: string) => ({
-  assets: [
-    { name: "RELEASES" },
-    { name: "app-full.nupkg" },
+const release = (
+  tag: string,
+  assetNames = [
+    "RELEASES",
+    `app-${tag.replace(/^\D+/, "")}-full.nupkg`,
   ],
+) => ({
+  assets: assetNames.map((name) => ({ name })),
   draft: false,
   prerelease: false,
   tag_name: tag,
 })
 
-const answerWith = (body: unknown, status = 200) =>
-  vi.fn<typeof globalThis.fetch>(
-    async () =>
-      new Response(JSON.stringify(body), {
-        headers: { "content-type": "application/json" },
-        status,
-      }),
-  )
+const packageBytes = (version: string) =>
+  new TextEncoder().encode(`package ${version}`)
+
+/** The files of one release: `RELEASES` and the package it names. */
+const releaseFiles = (
+  tag: string,
+  {
+    bytes,
+    stated,
+  }: { bytes?: Uint8Array; stated?: Uint8Array } = {},
+) => {
+  const version = tag.replace(/^\D+/, "")
+  const fileName = `app-${version}-full.nupkg`
+  const actual = bytes ?? packageBytes(version)
+  const described = stated ?? actual
+  const sha1 = createHash("sha1")
+    .update(described)
+    .digest("hex")
+    .toUpperCase()
+
+  return {
+    [`${tag}/RELEASES`]: `\uFEFF${sha1} ${fileName} ${described.byteLength}`,
+    [`${tag}/${fileName}`]: actual,
+  }
+}
+
+/** A fake GitHub: the release list, paged, and release downloads. */
+const createGitHub = ({
+  files = {},
+  releases = [],
+}: {
+  files?: Record<string, string | Uint8Array>
+  releases?: unknown[]
+}) =>
+  vi.fn<typeof globalThis.fetch>(async (input) => {
+    const url = new URL(String(input))
+
+    if (url.hostname === "api.github.com") {
+      const page = Number(
+        url.searchParams.get("page") ?? "1",
+      )
+      const perPage = Number(
+        url.searchParams.get("per_page"),
+      )
+
+      return new Response(
+        JSON.stringify(
+          releases.slice(
+            (page - 1) * perPage,
+            page * perPage,
+          ),
+        ),
+        { headers: { "content-type": "application/json" } },
+      )
+    }
+
+    const key = decodeURIComponent(
+      String(input).slice(DOWNLOAD_PREFIX.length),
+    )
+    const body = files[key]
+
+    return body === undefined
+      ? new Response("Not Found", { status: 404 })
+      : new Response(body)
+  })
+
+let downloadParentDirectory = ""
 
 const start = (
   overrides: Partial<SelfUpdateOptions> & {
     autoUpdater: FakeAutoUpdater
+    clock: ReturnType<typeof createClock>
   },
-) =>
-  startSelfUpdate({
+) => {
+  const { clock, ...options } = overrides
+
+  return startSelfUpdate({
     app: { getVersion: () => "1.0.0", isPackaged: true },
     argv: [],
+    clearTimer: clock.clearTimer,
+    downloadParentDirectory,
     getHasSquirrelInstall: () => true,
     log: () => undefined,
-    owner: "example",
+    now: clock.now,
+    owner: OWNER,
     platform: "win32",
-    repo: "desktop-app",
+    repo: REPO,
+    setTimer: clock.setTimer,
     tagPrefix: "v",
-    ...overrides,
+    ...options,
   })
-
-/** Let every already-resolved promise settle. */
-const flush = async (): Promise<void> => {
-  await vi.advanceTimersByTimeAsync(0)
 }
 
-describe("startSelfUpdate", () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  test("waits a minute, then points Squirrel at the newer release", async () => {
-    const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([
-      release("v1.1.0"),
-      release("v0.9.0"),
-    ])
-
-    const updater = start({ autoUpdater, fetch })
-
-    await vi.advanceTimersByTimeAsync(
-      DEFAULT_FIRST_CHECK_DELAY_MS - 1,
+/** Wait until no check or download is running. */
+const settle = async (updater: SelfUpdate) => {
+  await vi.waitFor(() => {
+    expect(["checking", "downloading"]).not.toContain(
+      updater.getState().kind,
     )
+  })
+}
+
+const listDownloads = async () =>
+  readdir(downloadParentDirectory)
+
+describe("startSelfUpdate", () => {
+  beforeEach(async () => {
+    downloadParentDirectory = await mkdtemp(
+      join(tmpdir(), "self-update-test-"),
+    )
+  })
+
+  afterEach(async () => {
+    await rm(downloadParentDirectory, {
+      force: true,
+      recursive: true,
+    })
+  })
+
+  test("waits a minute, downloads the newer release, and gives Squirrel a local folder", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0"), release("v0.9.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    clock.advance(DEFAULT_FIRST_CHECK_DELAY_MS - 1)
     expect(fetch).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(1)
+    clock.advance(1)
+    await settle(updater)
 
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch.mock.calls[0]?.[0]).toBe(
-      "https://api.github.com/repos/example/desktop-app/releases?per_page=30",
-    )
-    expect(autoUpdater.feedUrls).toEqual([
-      "https://github.com/example/desktop-app/releases/download/v1.1.0",
+    expect(
+      fetch.mock.calls.map(([url]) => String(url)),
+    ).toEqual([
+      `https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=30&page=1`,
+      `${DOWNLOAD_PREFIX}v1.1.0/RELEASES`,
+      `${DOWNLOAD_PREFIX}v1.1.0/app-1.1.0-full.nupkg`,
     ])
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+
+    const [feed] = autoUpdater.feedUrls
+
+    expect(autoUpdater.feedUrls).toHaveLength(1)
+    expect(feed?.startsWith(downloadParentDirectory)).toBe(
+      true,
+    )
     expect(
       autoUpdater.checkForUpdates,
     ).toHaveBeenCalledTimes(1)
-    expect(updater.getState()).toEqual({
-      kind: "downloading",
-      version: "1.1.0",
-    })
+    expect((await readdir(feed ?? "")).sort()).toEqual([
+      "RELEASES",
+      "app-1.1.0-full.nupkg",
+    ])
+    // No byte-order mark, and only the full package's line.
+    expect(
+      await readFile(join(feed ?? "", "RELEASES"), "utf8"),
+    ).toMatch(/^[0-9A-F]{40} app-1\.1\.0-full\.nupkg 13\n$/)
   })
 
-  test("sends no credential, cookie, or identifier with the release request", async () => {
+  test("sends no credential, cookie, or identifier", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([])
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
 
     await updater.checkNow()
 
-    const init = fetch.mock.calls[0]?.[1]
+    const [listCall, ...downloadCalls] = fetch.mock.calls
 
-    expect(init?.headers).toEqual({
+    expect(listCall?.[1]?.headers).toEqual({
       accept: "application/vnd.github+json",
       "x-github-api-version": "2022-11-28",
     })
-    expect(init?.credentials).toBeUndefined()
-    expect(init?.method).toBeUndefined()
+    expect(listCall?.[1]?.credentials).toBeUndefined()
+    downloadCalls.forEach(([url, init]) => {
+      expect(new URL(String(url)).search).toBe("")
+      expect(init?.headers).toBeUndefined()
+      expect(init?.credentials).toBeUndefined()
+    })
   })
 
-  test("waits ten minutes on Squirrel's first run", async () => {
+  test("on Squirrel's first run, waits ten minutes and ignores an earlier checkNow", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([])
+    const clock = createClock()
+    const fetch = createGitHub({})
 
-    start({
-      argv: ["CastKit.exe", "--squirrel-firstrun"],
+    const updater = start({
+      argv: ["App.exe", "--squirrel-firstrun"],
       autoUpdater,
+      clock,
       fetch,
     })
 
-    await vi.advanceTimersByTimeAsync(
-      FIRST_RUN_CHECK_DELAY_MS - 1,
-    )
+    await updater.checkNow()
+    clock.advance(FIRST_RUN_CHECK_DELAY_MS - 1)
+    await updater.checkNow()
     expect(fetch).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(1)
+    clock.advance(1)
+    await settle(updater)
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   test("checks again every interval while nothing is newer", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v1.0.0")])
+    const clock = createClock()
+    const fetch = createGitHub({
+      releases: [release("v1.0.0")],
+    })
 
-    start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
 
-    await vi.advanceTimersByTimeAsync(
-      DEFAULT_FIRST_CHECK_DELAY_MS +
-        2 * DEFAULT_CHECK_INTERVAL_MS,
-    )
+    clock.advance(DEFAULT_FIRST_CHECK_DELAY_MS)
+    await settle(updater)
+    await vi.waitFor(() => {
+      expect(clock.getPendingDelays()).toEqual([
+        DEFAULT_CHECK_INTERVAL_MS,
+      ])
+    })
+    clock.advance(DEFAULT_CHECK_INTERVAL_MS)
+    await settle(updater)
 
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
     expect(
       autoUpdater.checkForUpdates,
     ).not.toHaveBeenCalled()
   })
 
-  test("a failed request or a refusal leaves it idle and on schedule", async () => {
+  test("a failed or refused list request leaves it idle and on schedule", async () => {
     const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce(
         new Response("rate limited", { status: 403 }),
       )
-      .mockResolvedValue(
-        new Response(JSON.stringify([release("v2.0.0")])),
-      )
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
 
-    await vi.advanceTimersByTimeAsync(
+    await updater.checkNow()
+    expect(updater.getState()).toEqual({ kind: "idle" })
+
+    await updater.checkNow()
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(clock.getPendingDelays()).toEqual([
       DEFAULT_FIRST_CHECK_DELAY_MS,
-    )
-    expect(updater.getState()).toEqual({ kind: "idle" })
-
-    await vi.advanceTimersByTimeAsync(
-      DEFAULT_CHECK_INTERVAL_MS,
-    )
-    expect(updater.getState()).toEqual({ kind: "idle" })
-
-    await vi.advanceTimersByTimeAsync(
-      DEFAULT_CHECK_INTERVAL_MS,
-    )
-    expect(updater.getState()).toEqual({
-      kind: "downloading",
-      version: "2.0.0",
-    })
+    ])
   })
 
   test("joins a check already running instead of asking twice", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([])
+    const clock = createClock()
+    const fetch = createGitHub({})
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
 
     await Promise.all([
       updater.checkNow(),
@@ -233,33 +419,192 @@ describe("startSelfUpdate", () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  test("stops checking once Squirrel has the update, and applies it at the next start", async () => {
+  test("follows the next page while no release has the app's prefix, up to the budget", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v1.1.0")])
+    const clock = createClock()
+    const serverReleases = Array.from(
+      { length: 30 },
+      (_, index) => release(`server-v${30 - index}.0.0`),
+    )
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [...serverReleases, release("v1.1.0")],
+    })
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
 
     await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+
+    const onlyServer = createGitHub({
+      releases: Array.from({ length: 200 }, (_, index) =>
+        release(`server-v${index}.0.0`),
+      ),
+    })
+
+    await start({
+      autoUpdater: createFakeAutoUpdater(),
+      clock: createClock(),
+      fetch: onlyServer,
+    }).checkNow()
+
+    expect(onlyServer).toHaveBeenCalledTimes(
+      MAX_RELEASE_PAGES,
+    )
+  })
+
+  test("skips a release whose package does not match RELEASES, and installs the next-newest", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: {
+        ...releaseFiles("v1.2.0", {
+          stated: packageBytes("something else"),
+        }),
+        ...releaseFiles("v1.1.0"),
+      },
+      releases: [release("v1.2.0"), release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+    // The broken download's folder is gone; only the feed is left.
+    expect(await listDownloads()).toHaveLength(1)
+  })
+
+  test("skips a release whose package GitHub does not have", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const { "v1.2.0/RELEASES": index } =
+      releaseFiles("v1.2.0")
+    const fetch = createGitHub({
+      files: { "v1.2.0/RELEASES": index ?? "" },
+      releases: [release("v1.2.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(
+      autoUpdater.checkForUpdates,
+    ).not.toHaveBeenCalled()
+    expect(await listDownloads()).toEqual([])
+  })
+
+  test("a download that fails on the network is tried again at the next check", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const files = releaseFiles("v1.1.0")
+    const github = createGitHub({
+      files,
+      releases: [release("v1.1.0")],
+    })
+    let isOffline = true
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async (input, init) => {
+        if (
+          isOffline &&
+          String(input).startsWith(DOWNLOAD_PREFIX)
+        ) {
+          throw new Error("connection reset")
+        }
+
+        return github(input, init)
+      },
+    )
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(await listDownloads()).toEqual([])
+
+    isOffline = false
+    await updater.checkNow()
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+  })
+
+  test("once Squirrel has installed it, checking stops and the folder is removed", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+    const [feed] = autoUpdater.feedUrls
+
     autoUpdater.emit("update-downloaded")
 
     expect(updater.getState()).toEqual({
       kind: "ready",
       version: "1.1.0",
     })
+    await vi.waitFor(() => {
+      expect(existsSync(feed ?? "")).toBe(false)
+    })
 
-    await vi.advanceTimersByTimeAsync(
-      10 * DEFAULT_CHECK_INTERVAL_MS,
-    )
-
-    expect(fetch).toHaveBeenCalledTimes(1)
+    clock.advance(10 * DEFAULT_CHECK_INTERVAL_MS)
+    expect(fetch).toHaveBeenCalledTimes(3)
     expect(
       autoUpdater.quitAndInstall,
     ).not.toHaveBeenCalled()
   })
 
+  test("Squirrel failing to install returns to idle and tries again at the next check", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+    autoUpdater.emit(
+      "error",
+      new Error("Update.exe failed"),
+    )
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(clock.getPendingDelays()).toEqual([
+      DEFAULT_CHECK_INTERVAL_MS,
+    ])
+
+    clock.advance(DEFAULT_CHECK_INTERVAL_MS)
+    await settle(updater)
+
+    expect(
+      autoUpdater.checkForUpdates,
+    ).toHaveBeenCalledTimes(2)
+  })
+
   test("restarts into the update the first time the app says it may", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v1.1.0")])
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
     const answers = [false, false, true]
     const getIsReadyToRestart = vi.fn(
       () => answers.shift() ?? true,
@@ -267,66 +612,116 @@ describe("startSelfUpdate", () => {
 
     const updater = start({
       autoUpdater,
+      clock,
       fetch,
       getIsReadyToRestart,
     })
 
     await updater.checkNow()
     autoUpdater.emit("update-downloaded")
-
     expect(
       autoUpdater.quitAndInstall,
     ).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(60_000)
+    clock.advance(60_000)
     expect(
       autoUpdater.quitAndInstall,
     ).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(60_000)
+    clock.advance(60_000)
     expect(
       autoUpdater.quitAndInstall,
     ).toHaveBeenCalledTimes(1)
     expect(getIsReadyToRestart).toHaveBeenCalledTimes(3)
   })
 
-  test("a download that fails is tried again at the next check", async () => {
+  test("a restart that fails, or a readiness test that throws, is tried again later", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v1.1.0")])
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+    const getIsReadyToRestart = vi
+      .fn<() => boolean>()
+      .mockImplementationOnce(() => {
+        throw new Error("no idle time")
+      })
+      .mockReturnValue(true)
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({
+      autoUpdater,
+      clock,
+      fetch,
+      getIsReadyToRestart,
+    })
 
     await updater.checkNow()
-    autoUpdater.emit("error", new Error("network"))
-
-    expect(updater.getState()).toEqual({ kind: "idle" })
-
-    await vi.advanceTimersByTimeAsync(
-      DEFAULT_CHECK_INTERVAL_MS,
-    )
-    await flush()
-
+    autoUpdater.emit("update-downloaded")
     expect(
-      autoUpdater.checkForUpdates,
+      autoUpdater.quitAndInstall,
+    ).not.toHaveBeenCalled()
+
+    clock.advance(60_000)
+    expect(
+      autoUpdater.quitAndInstall,
+    ).toHaveBeenCalledTimes(1)
+
+    autoUpdater.emit(
+      "error",
+      new Error("could not restart"),
+    )
+    expect(updater.getState().kind).toBe("ready")
+
+    clock.advance(RESTART_RETRY_DELAY_MS)
+    expect(
+      autoUpdater.quitAndInstall,
     ).toHaveBeenCalledTimes(2)
   })
 
-  test("stop cancels the schedule", async () => {
+  test("stop cancels the schedule and removes its listeners", async () => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v1.1.0")])
+    const clock = createClock()
+    const fetch = createGitHub({
+      releases: [release("v1.1.0")],
+    })
 
-    const updater = start({ autoUpdater, fetch })
+    const updater = start({ autoUpdater, clock, fetch })
+
+    expect(autoUpdater.listenerCount()).toBe(3)
 
     updater.stop()
-    await vi.advanceTimersByTimeAsync(
+    clock.advance(
       DEFAULT_FIRST_CHECK_DELAY_MS +
         DEFAULT_CHECK_INTERVAL_MS,
     )
 
     expect(fetch).not.toHaveBeenCalled()
+    expect(autoUpdater.listenerCount()).toBe(0)
     await expect(updater.checkNow()).resolves.toEqual({
       kind: "stopped",
     })
+  })
+
+  test("stop during an install keeps the listeners until Squirrel finishes", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+    updater.stop()
+
+    expect(autoUpdater.listenerCount()).toBe(3)
+
+    autoUpdater.emit("update-downloaded")
+
+    expect(autoUpdater.listenerCount()).toBe(0)
+    expect(updater.getState()).toEqual({ kind: "stopped" })
   })
 
   test.each([
@@ -353,15 +748,20 @@ describe("startSelfUpdate", () => {
     },
   ])("does nothing on $name", async ({ overrides }) => {
     const autoUpdater = createFakeAutoUpdater()
-    const fetch = answerWith([release("v9.0.0")])
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v9.0.0"),
+      releases: [release("v9.0.0")],
+    })
 
     const updater = start({
       autoUpdater,
+      clock,
       fetch,
       ...overrides,
     })
 
-    await vi.advanceTimersByTimeAsync(
+    clock.advance(
       DEFAULT_FIRST_CHECK_DELAY_MS +
         DEFAULT_CHECK_INTERVAL_MS,
     )
@@ -369,6 +769,7 @@ describe("startSelfUpdate", () => {
 
     expect(fetch).not.toHaveBeenCalled()
     expect(autoUpdater.feedUrls).toEqual([])
+    expect(autoUpdater.listenerCount()).toBe(0)
     expect(updater.getState().kind).toBe("off")
   })
 
@@ -376,6 +777,7 @@ describe("startSelfUpdate", () => {
     expect(() =>
       start({
         autoUpdater: createFakeAutoUpdater(),
+        clock: createClock(),
         repo: "app/../../evil",
       }),
     ).toThrow(/not a GitHub repository name/)

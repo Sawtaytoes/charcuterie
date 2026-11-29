@@ -14,25 +14,35 @@
    app carries its own copy.
 2. **It lives in `@charcuterie/server`, as a subpath, not in a new package.** An Electron
    main process is a Node process, and the package is the fleet's Node kit. The
-   package's `hono` and `@hono/node-server` peers become optional, like `mqtt` already
-   was, so a desktop app that imports only `./electron` installs no Hono.
+   `hono` and `@hono/node-server` peers stay required: making them optional would let an
+   npm server consumer upgrade and then fail to load the root entry point. A desktop app
+   gets them listed in its lockfile, and none of Hono reaches its bundle.
 3. **It uses Electron's own `autoUpdater` and GitHub, with nothing in between.** The app
    hands in Electron's `app` and `autoUpdater`, so the package has no Electron
-   dependency and adds no updater library. A check is one anonymous
-   `GET https://api.github.com/repos/<owner>/<repo>/releases`. When a release is newer,
-   the module points Squirrel at that release's own download folder on `github.com`.
-   No update service such as `update.electronjs.org` sees the request.
-4. **A release counts only when its tag has the app's prefix, it is stable, and it
-   carries Squirrel's `RELEASES` file.** CastKit tags `desktop-v<version>` and Image
-   Viewer tags `v<version>`. Drafts, prereleases, and `-beta` versions are skipped.
-5. **Windows installs made by `Setup.exe` update themselves; nothing else does.** macOS
+   dependency and adds no updater library. A check is an anonymous
+   `GET https://api.github.com/repos/<owner>/<repo>/releases`, with up to two more pages
+   only while no release so far has the app's tag prefix. No update service such as
+   `update.electronjs.org` sees the request.
+4. **The module downloads the release's files; Squirrel installs from a local folder.**
+   The module fetches `RELEASES` and the full package with plain requests, checks the
+   package's size and SHA-1 against `RELEASES`, and points Squirrel at the folder. Given a
+   web feed, Squirrel would add the app's package id, installed version, and processor
+   architecture to its `RELEASES` request; GitHub does not need them, so they are not
+   sent.
+5. **A release counts only when its tag has the app's prefix, it is stable, and it
+   carries `RELEASES` and a `*-full.nupkg`.** CastKit tags `desktop-v<version>` and Image
+   Viewer tags `v<version>`. Drafts, prereleases, and `-beta` versions are skipped. A
+   release whose files turn out to be wrong is skipped for the session, and the
+   next-newest one is tried at once.
+6. **Windows installs made by `Setup.exe` update themselves; nothing else does.** macOS
    needs an Apple Developer ID signature, which the apps do not have. Electron has no
    Linux updater; the `.deb` and `.rpm` are updated by hand or by the package manager.
    The Windows `.zip` has no `Update.exe`, so Squirrel cannot update it. In each of these
    cases the module fetches nothing and reports why.
-6. **The app chooses when the new version starts.** By default the update runs from the
+7. **The app chooses when the new version starts.** By default the update runs from the
    next start. An app that runs for days passes `getIsReadyToRestart`, and the module
-   restarts into the update the first time that returns true.
+   restarts into the update the first time that returns true. A failed restart is tried
+   again ten minutes later.
 
 ## Context
 
@@ -60,6 +70,10 @@ release did not.
   ([guardrail 1](2026-08-11-unify-app-shared-logic-into-charcuterie.md)). The fit is
   honest: the subpath is Node code, shares no code with the Hono half, and imports
   nothing the Hono half needs.
+- **The local feed is the price of sending nothing extra.** Squirrel's query string is
+  not needed to fetch a static file, and the fleet rule is that software sends nothing it
+  does not need. Downloading the files ourselves also lets the module check the package
+  before Squirrel sees it, and skip a broken release instead of retrying it forever.
 - **The restart policy belongs to the app.** Image Viewer is opened and closed, so the
   next start comes soon. CastKit runs in the notification area for weeks, so it has to
   restart itself, but only when nobody is using the computer.
@@ -73,6 +87,10 @@ release did not.
 - `curl -L "https://github.com/Sawtaytoes/image-viewer/releases/download/v2.16.0/RELEASES?id=image_viewer&localVersion=2.15.2&arch=amd64"`
   returned 200 and the `RELEASES` line, so GitHub serves Squirrel's request with its
   query string.
-- `packages/server/src/electron/*.test.ts` cover the schedule, the release choice, the
-  request headers, failure and retry, the restart policy, and the four platforms that do
-  nothing.
+- `packages/server/src/electron/*.test.ts` cover the schedule, the first-run wait, the
+  release choice and pagination, the request URLs and headers, the downloaded feed and
+  its hash check, skipping a broken release, failure and retry, the restart policy and
+  its retry, listener cleanup on `stop`, and the four platforms that do nothing.
+- Independent review (Codex, GPT-6.2 Sol) of `1ad299c` found the Squirrel query string,
+  the optional-peer break, index-only releases, a stuck restart, pagination, and two
+  lifecycle gaps. Each is resolved as above.

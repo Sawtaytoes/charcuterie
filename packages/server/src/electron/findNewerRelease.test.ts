@@ -53,7 +53,7 @@ describe("findNewerRelease", () => {
           withIndex("v2.16.0"),
           withIndex("v2.15.2"),
         ],
-        requiredAssetNames: ["RELEASES"],
+        requiredAssets: ["RELEASES"],
         tagPrefix: "v",
       }),
     ).toEqual({ tag: "v2.16.0", version: "2.16.0" })
@@ -111,10 +111,40 @@ describe("findNewerRelease", () => {
           }),
           withIndex("desktop-v0.5.0"),
         ],
-        requiredAssetNames: ["RELEASES"],
+        requiredAssets: ["RELEASES"],
         tagPrefix: "desktop-v",
       }),
     ).toEqual({ tag: "desktop-v0.5.0", version: "0.5.0" })
+  })
+
+  test("a pattern requires some asset to match it", () => {
+    // An index-only release, whose package upload failed, is passed
+    // over for the complete one below it.
+    expect(
+      findNewerRelease({
+        currentVersion: "1.0.0",
+        releases: [
+          withIndex("v2.1.0", { assetNames: ["RELEASES"] }),
+          withIndex("v2.0.0"),
+        ],
+        requiredAssets: ["RELEASES", /-full\.nupkg$/],
+        tagPrefix: "v",
+      }),
+    ).toEqual({ tag: "v2.0.0", version: "2.0.0" })
+  })
+
+  test("skips the tags it is told to", () => {
+    expect(
+      findNewerRelease({
+        currentVersion: "1.0.0",
+        releases: [
+          withIndex("v2.1.0"),
+          withIndex("v2.0.0"),
+        ],
+        skippedTags: new Set(["v2.1.0"]),
+        tagPrefix: "v",
+      }),
+    ).toEqual({ tag: "v2.0.0", version: "2.0.0" })
   })
 
   test("offers a development build nothing", () => {

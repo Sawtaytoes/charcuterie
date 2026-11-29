@@ -60,12 +60,6 @@
     "mqtt": ">=5"
   },
   "peerDependenciesMeta": {
-    "@hono/node-server": {
-      "optional": true
-    },
-    "hono": {
-      "optional": true
-    },
     "mqtt": {
       "optional": true
     }

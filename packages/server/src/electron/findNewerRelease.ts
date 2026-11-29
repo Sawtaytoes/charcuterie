@@ -16,9 +16,14 @@
  *    marked a prerelease, so a mistake in the release form cannot
  *    push a beta to every computer;
  * 4. it carries every asset the updater must download. On Windows
- *    that is Squirrel's `RELEASES` index, and a release without it
- *    (an old one, or one whose upload failed half way) is passed
- *    over rather than handed to Squirrel to fail on.
+ *    that is Squirrel's `RELEASES` index and a `*-full.nupkg`, and a
+ *    release without them (an old one, or one whose upload failed
+ *    half way) is passed over rather than handed to Squirrel to
+ *    fail on.
+ *
+ * The caller may also name tags to skip: a release whose files
+ * turned out to be broken is skipped for the rest of the session,
+ * so the next-newest release can still be installed.
  */
 
 /** A GitHub release, reduced to what this module reads. */
@@ -118,17 +123,35 @@ export const compareVersions = (
   left[1] - right[1] ||
   left[2] - right[2]
 
+/**
+ * An asset a release must carry: an exact name such as `RELEASES`,
+ * or a pattern such as `/-full\.nupkg$/` that some asset name must
+ * match.
+ */
+export type RequiredAsset = string | RegExp
+
+const getHasAsset = (
+  assetNames: readonly string[],
+  required: RequiredAsset,
+): boolean =>
+  typeof required === "string"
+    ? assetNames.includes(required)
+    : assetNames.some((name) => required.test(name))
+
 export const findNewerRelease = ({
   currentVersion,
   releases,
-  requiredAssetNames = [],
+  requiredAssets = [],
+  skippedTags = new Set(),
   tagPrefix,
 }: {
   /** `app.getVersion()`. */
   currentVersion: string
   releases: readonly GitHubRelease[]
-  /** Asset names a release must carry to count, such as `RELEASES`. */
-  requiredAssetNames?: readonly string[]
+  /** Assets a release must carry to count. */
+  requiredAssets?: readonly RequiredAsset[]
+  /** Tags never to offer, such as a release with broken files. */
+  skippedTags?: ReadonlySet<string>
   /** The part of the tag before the version: `"v"` or `"desktop-v"`. */
   tagPrefix: string
 }): NewerRelease | null => {
@@ -148,6 +171,7 @@ export const findNewerRelease = ({
       if (
         release.isDraft ||
         release.isPrerelease ||
+        skippedTags.has(release.tag) ||
         !release.tag.startsWith(tagPrefix)
       ) {
         return newest
@@ -167,11 +191,9 @@ export const findNewerRelease = ({
         return newest
       }
 
-      const assetNames = new Set(release.assetNames)
-
       if (
-        !requiredAssetNames.every((name) =>
-          assetNames.has(name),
+        !requiredAssets.every((required) =>
+          getHasAsset(release.assetNames, required),
         )
       ) {
         return newest

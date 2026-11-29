@@ -17,13 +17,22 @@ export {
   parseGitHubReleases,
   parseStableVersion,
   type ReleaseVersion,
+  type RequiredAsset,
 } from "./findNewerRelease.ts"
+export {
+  downloadSquirrelFeed,
+  findFullPackage,
+  type SquirrelFeedResult,
+  type SquirrelPackageEntry,
+} from "./squirrelFeed.ts"
 export {
   type AppLike,
   type AutoUpdaterLike,
   DEFAULT_CHECK_INTERVAL_MS,
   DEFAULT_FIRST_CHECK_DELAY_MS,
   FIRST_RUN_CHECK_DELAY_MS,
+  MAX_RELEASE_PAGES,
+  RESTART_RETRY_DELAY_MS,
   type SelfUpdate,
   type SelfUpdateOptions,
   type SelfUpdateState,
