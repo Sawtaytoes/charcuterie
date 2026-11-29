@@ -110,3 +110,8 @@ release did not.
   installed only when Squirrel's `packages/RELEASES` lists it and its folder holds the
   executable, every page up to three is read, and one process at a time holds an update
   lock.
+- The fourth round, of `a992b7f`, found that two processes taking over the same stale lock
+  could both end up downloading, because the second removed the first one's new lock.
+  Now the right to remove a stale lock is claimed with its own exclusive create, named
+  after that exact lock, and the lock is removed only if it is still the one judged
+  stale (`updateLock.ts`; a test runs eight contenders 25 times).

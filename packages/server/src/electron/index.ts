@@ -43,3 +43,7 @@ export {
   STALE_LOCK_AGE_MS,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
+export {
+  createUpdateLock,
+  type UpdateLock,
+} from "./updateLock.ts"

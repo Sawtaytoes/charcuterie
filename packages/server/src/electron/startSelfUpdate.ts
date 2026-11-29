@@ -68,10 +68,8 @@ import {
   mkdir,
   mkdtemp,
   readdir,
-  readFile,
   rm,
   stat,
-  writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
@@ -85,6 +83,7 @@ import {
   type RequiredAsset,
 } from "./findNewerRelease.ts"
 import { downloadSquirrelFeed } from "./squirrelFeed.ts"
+import { createUpdateLock } from "./updateLock.ts"
 
 type Listener = (...details: unknown[]) => void
 
@@ -648,88 +647,19 @@ export const startSelfUpdate = ({
         }),
     )
 
-  const lockPath = join(
-    downloadParentDirectory,
-    "update.lock",
-  )
-  let isHoldingLock = false
-
-  /**
-   * Take the per-install update lock, so only one process of the app
-   * downloads and installs at a time. False when another live process
-   * holds it. A lock whose process has ended, or older than
-   * `STALE_LOCK_AGE_MS`, is taken over.
-   */
-  const acquireLock = async (): Promise<boolean> => {
-    await mkdir(downloadParentDirectory, {
-      recursive: true,
-    })
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await writeFile(
-          lockPath,
-          JSON.stringify({ atMs: now(), pid: process.pid }),
-          { flag: "wx" },
-        )
-        isHoldingLock = true
-
-        return true
-      } catch (error) {
-        if (
-          !(error instanceof Error) ||
-          !("code" in error) ||
-          error.code !== "EEXIST"
-        ) {
-          throw error
-        }
-      }
-
-      const holder = await readLockHolder()
-
-      if (
-        holder !== null &&
-        holder.atMs > now() - STALE_LOCK_AGE_MS &&
-        getIsProcessAlive(holder.pid)
-      ) {
-        return false
-      }
-
-      await rm(lockPath, { force: true })
-    }
-
-    return false
-  }
-
-  const readLockHolder = async (): Promise<{
-    atMs: number
-    pid: number
-  } | null> => {
-    try {
-      const holder: unknown = JSON.parse(
-        await readFile(lockPath, "utf8"),
-      )
-
-      return typeof holder === "object" &&
-        holder !== null &&
-        "atMs" in holder &&
-        "pid" in holder &&
-        typeof holder.atMs === "number" &&
-        typeof holder.pid === "number"
-        ? { atMs: holder.atMs, pid: holder.pid }
-        : null
-    } catch {
-      return null
-    }
-  }
+  const updateLock = createUpdateLock({
+    directory: downloadParentDirectory,
+    getIsProcessAlive,
+    now,
+    staleAgeMs: STALE_LOCK_AGE_MS,
+  })
 
   const releaseLock = () => {
-    if (isHoldingLock) {
-      isHoldingLock = false
-      void rm(lockPath, { force: true }).catch(
-        () => undefined,
+    void updateLock.release().catch((error: unknown) => {
+      log(
+        `Could not release the update lock: ${describeError(error)}`,
       )
-    }
+    })
   }
 
   /**
@@ -807,12 +737,18 @@ export const startSelfUpdate = ({
           return state
         }
 
-        if (!(await acquireLock())) {
+        if (!(await updateLock.acquire())) {
           log(
             "Another copy of this app is updating it; checking again later.",
           )
 
           break
+        }
+
+        if (getIsStopped()) {
+          releaseLock()
+
+          return state
         }
 
         // The other copy may have finished while this one waited.
