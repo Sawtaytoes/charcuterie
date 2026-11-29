@@ -1104,6 +1104,76 @@ describe("startSelfUpdate", () => {
     await otherProcess.release()
   })
 
+  test("a rejected Squirrel hand-off after a stop frees the lock and detaches", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    // Electron's Windows `checkForUpdates` is async: a throwing
+    // `checking-for-update` listener rejects its promise, and no
+    // Squirrel event follows.
+    autoUpdater.checkForUpdates = vi.fn(async () => {
+      updater.stop()
+
+      throw new Error("a listener threw")
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "stopped" })
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+    expect(autoUpdater.listenerCount()).toBe(0)
+    await vi.waitFor(async () => {
+      expect(await listDownloads()).toEqual([])
+    })
+  })
+
+  test("a rejected Squirrel hand-off returns to idle and frees the lock", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    autoUpdater.checkForUpdates = vi.fn(() =>
+      Promise.reject(new Error("a listener threw")),
+    )
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    await vi.waitFor(() => {
+      expect(updater.getState()).toEqual({ kind: "idle" })
+    })
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+    await vi.waitFor(async () => {
+      expect(await listDownloads()).toEqual([])
+    })
+  })
+
   test("a Squirrel hand-off that throws frees the lock", async () => {
     const autoUpdater = createFakeAutoUpdater()
     const clock = createClock()

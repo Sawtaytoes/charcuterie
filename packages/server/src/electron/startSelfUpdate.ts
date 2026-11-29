@@ -96,7 +96,11 @@ type Listener = (...details: unknown[]) => void
  * own `autoUpdater` satisfies it.
  */
 export type AutoUpdaterLike = {
-  checkForUpdates(): void
+  /**
+   * Electron types this as `void`, but on Windows it is async and
+   * returns a promise, so the module reads the result as `unknown`.
+   */
+  checkForUpdates(): unknown
   on(
     event: "error",
     listener: (error: Error) => void,
@@ -613,7 +617,24 @@ export const startSelfUpdate = ({
 
     try {
       autoUpdater.setFeedURL({ url: directory })
-      autoUpdater.checkForUpdates()
+
+      const started: unknown = autoUpdater.checkForUpdates()
+
+      // On Windows, Electron emits `checking-for-update` before its
+      // own error handling starts. If an app's listener throws there,
+      // the returned promise rejects, Squirrel never starts, and no
+      // event follows, so the rejection must end the install here.
+      void Promise.resolve(started).catch(
+        (error: unknown) => {
+          log(
+            `Squirrel did not start the install: ${describeError(error)}`,
+          )
+
+          if (!settleAfterStop()) {
+            returnToIdle()
+          }
+        },
+      )
     } catch (error) {
       log(
         `Squirrel did not start the install: ${describeError(error)}`,

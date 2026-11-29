@@ -133,3 +133,7 @@ release did not.
   Squirrel was still installing. Now the lock is held exactly while a Squirrel feed is
   active, whatever the public state says, and a failed hand-off after such a `stop`
   finishes the stop.
+- The eighth round, of `1a4f80c`, found that Electron's Windows `checkForUpdates` is
+  async. If a `checking-for-update` listener throws, its promise rejects, no Squirrel event
+  follows, and the lock, feed folder, and listeners stayed until the app quit. Now a
+  rejected hand-off ends the install the same way a Squirrel error does.
