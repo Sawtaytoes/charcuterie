@@ -121,3 +121,10 @@ release did not.
   and its fallback let the same check lose its own lock. The lock is now a Windows named
   pipe, which only one process can create and which the system removes when its process
   ends, so nothing is ever judged stale; and the lock is held across fallbacks.
+- The sixth round, of `e150e00`, found that a check whose fallback release was already
+  installed kept the lock until the app quit, and that the pipe name followed the `TEMP`
+  folder, so two processes with different `TEMP` folders took different locks. Now every
+  ending of a check except a Squirrel install in progress frees the lock, a failed Squirrel
+  hand-off frees it too, and the pipe name is the hash of the install folder. The round
+  also noted that other local accounts can open the pipe; that is accepted, because they
+  can learn only that an update is running.

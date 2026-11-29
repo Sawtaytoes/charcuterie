@@ -318,8 +318,11 @@ one is tried.
 - **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
   until then, because `Update.exe` is still finishing the install.
 - **Several processes of one app.** One process at a time downloads and installs, holding a
-  named pipe (`\\.\pipe\<repo>-self-update-<hash>`) that Windows lets only one process
-  create and removes when that process ends; another checks again later. A version Squirrel
+  named pipe (`\\.\pipe\<repo>-self-update-<hash>`, the hash of the install folder) that
+  Windows lets only one process create and removes when that process ends; another checks
+  again later. Any ending but a Squirrel install in progress frees it at once. Other
+  accounts on the computer can see the pipe, and could hold its name to delay updates; they
+  can learn nothing else. A version Squirrel
   has finished installing — listed in its `packages/RELEASES` and present as
   `app-<version>` with the executable — is not downloaded again; it runs from the next
   start. Download folders older than a day, left by a process that ended mid-download,

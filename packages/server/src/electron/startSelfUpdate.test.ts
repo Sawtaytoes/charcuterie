@@ -1001,6 +1001,71 @@ describe("startSelfUpdate", () => {
     await otherProcess.release()
   })
 
+  test("frees the lock when a fallback release turns out to be installed already", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: {
+        ...releaseFiles("v1.2.0", {
+          stated: packageBytes("something else"),
+        }),
+        ...releaseFiles("v1.1.0"),
+      },
+      releases: [release("v1.2.0"), release("v1.1.0")],
+    })
+
+    const updater = start({
+      autoUpdater,
+      clock,
+      fetch,
+      getInstalledVersions: () => ["1.0.0", "1.1.0"],
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "ready",
+      version: "1.1.0",
+    })
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+  })
+
+  test("a Squirrel hand-off that throws frees the lock", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    autoUpdater.setFeedURL = () => {
+      throw new Error("bad feed")
+    }
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+
+    const otherProcess = createUpdateLock({
+      path: lockPath,
+    })
+
+    await vi.waitFor(async () => {
+      expect(await otherProcess.acquire()).toBe(true)
+    })
+    await otherProcess.release()
+  })
+
   test("frees the lock after a failed download", async () => {
     const autoUpdater = createFakeAutoUpdater()
     const clock = createClock()

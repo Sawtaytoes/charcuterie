@@ -17,7 +17,12 @@
  * recreate it.
  *
  * The pipe accepts connections, as every listening pipe does; each
- * one is closed at once, and nothing is ever read or written.
+ * one is closed at once, and nothing is ever read or written. Pipe
+ * names are machine-wide and the default access lets other local
+ * accounts open one, so another account on the same computer could
+ * see that an update is running, or take the name first and delay
+ * this app's updates. It can learn nothing else. The other local
+ * accounts of a desktop computer are trusted, so that is accepted.
  */
 
 import { createHash } from "node:crypto"
@@ -32,8 +37,10 @@ export type UpdateLock = {
 
 /**
  * The pipe path for one install: `\\.\pipe\<app>-self-update-<hash>`.
- * The hash is of `scope`, a path only this user's install uses, so
- * two users on one computer never share a lock.
+ * The hash is of `scope`, the Squirrel install folder (the one that
+ * holds `Update.exe`). Squirrel installs per user, so two users on one
+ * computer never share a lock, and every process of one install does,
+ * whatever its `TEMP` folder.
  */
 export const getUpdateLockPipePath = ({
   appName,

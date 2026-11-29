@@ -72,7 +72,7 @@ import {
   stat,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 
 import {
   findNewestRelease,
@@ -473,6 +473,13 @@ export const startSelfUpdate = ({
   /** Electron can restart only into an update it installed itself. */
   let hasInstalledHere = false
 
+  /**
+   * Read through a function: the awaited steps of a check change the
+   * state, which TypeScript cannot see from inside `runCheck`.
+   */
+  const getStateKind = (): SelfUpdateState["kind"] =>
+    state.kind
+
   const getIsStopped = (): boolean =>
     state.kind === "stopped"
 
@@ -604,6 +611,10 @@ export const startSelfUpdate = ({
         `Squirrel did not start the install: ${describeError(error)}`,
       )
       removeFeedDirectory()
+      state = {
+        kind: "downloading",
+        version: newer.version,
+      }
 
       return "failed"
     }
@@ -634,7 +645,9 @@ export const startSelfUpdate = ({
       updateLockPath ??
       getUpdateLockPipePath({
         appName: repo,
-        scope: downloadParentDirectory,
+        // The Squirrel install, not the temporary folder: two
+        // processes of one install can see different `TEMP` folders.
+        scope: resolve(dirname(process.execPath), ".."),
       }),
   })
 
@@ -731,14 +744,11 @@ export const startSelfUpdate = ({
         }
 
         if (getIsStopped()) {
-          releaseLock()
-
           return state
         }
 
         // The other copy may have finished while this one waited.
         if (getIsInstalledAlready(newest.version)) {
-          releaseLock()
           becomeReadyElsewhere(newest.version)
 
           return state
@@ -746,27 +756,32 @@ export const startSelfUpdate = ({
 
         const outcome = await download(newest)
 
-        if (outcome === "installing") {
-          return state
-        }
-
-        if (outcome === "failed") {
+        if (outcome !== "broken") {
           break
         }
 
         // Keep the lock while the next-newest release is tried.
         brokenTags.add(newest.tag)
       }
-
-      releaseLock()
     } catch (error) {
-      releaseLock()
       log(
         `The update check failed: ${describeError(error)}`,
       )
+    } finally {
+      // Only a Squirrel install in progress keeps the lock; it is
+      // released when Squirrel finishes. Every other ending frees it.
+      if (getStateKind() !== "installing") {
+        releaseLock()
+      }
     }
 
-    if (!getIsStopped()) {
+    const kind = getStateKind()
+
+    if (
+      kind !== "installing" &&
+      kind !== "ready" &&
+      !getIsStopped()
+    ) {
       state = { kind: "idle" }
     }
 
