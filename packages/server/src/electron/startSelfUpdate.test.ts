@@ -2,10 +2,12 @@ import { createHash } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { existsSync } from "node:fs"
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
+  utimes,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -20,6 +22,7 @@ import {
 } from "vitest"
 
 import {
+  ABANDONED_DOWNLOAD_AGE_MS,
   type AutoUpdaterLike,
   DEFAULT_CHECK_INTERVAL_MS,
   DEFAULT_FIRST_CHECK_DELAY_MS,
@@ -225,6 +228,7 @@ const start = (
     clearTimer: clock.clearTimer,
     downloadParentDirectory,
     getHasSquirrelInstall: () => true,
+    getInstalledVersions: () => ["1.0.0"],
     log: () => undefined,
     now: clock.now,
     owner: OWNER,
@@ -665,6 +669,11 @@ describe("startSelfUpdate", () => {
     clock.advance(60_000)
     expect(
       autoUpdater.quitAndInstall,
+    ).not.toHaveBeenCalled()
+
+    clock.advance(RESTART_RETRY_DELAY_MS - 60_000)
+    expect(
+      autoUpdater.quitAndInstall,
     ).toHaveBeenCalledTimes(1)
 
     autoUpdater.emit(
@@ -722,6 +731,208 @@ describe("startSelfUpdate", () => {
 
     expect(autoUpdater.listenerCount()).toBe(0)
     expect(updater.getState()).toEqual({ kind: "stopped" })
+  })
+
+  test("an ineligible release on page one does not hide an eligible one on page two", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const pageOne = [
+      { ...release("v3.0.0-beta.1"), prerelease: true },
+      release("v2.17.0", ["RELEASES"]),
+      ...Array.from({ length: 28 }, (_, index) =>
+        release(`server-v${index}.0.0`),
+      ),
+    ]
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [...pageOne, release("v1.1.0")],
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "installing",
+      version: "1.1.0",
+    })
+  })
+
+  test("asks for one page when the app is already current", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      releases: Array.from({ length: 90 }, (_, index) =>
+        release(`v0.${90 - index}.0`),
+      ),
+    })
+
+    await start({ autoUpdater, clock, fetch }).checkNow()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  test("downloads nothing when another process already installed the version", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+    const getIsReadyToRestart = vi.fn(() => true)
+
+    const updater = start({
+      autoUpdater,
+      clock,
+      fetch,
+      getInstalledVersions: () => ["1.0.0", "1.1.0"],
+      getIsReadyToRestart,
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({
+      kind: "ready",
+      version: "1.1.0",
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    clock.advance(RESTART_RETRY_DELAY_MS)
+    // Electron can restart only into an update it installed itself.
+    expect(
+      autoUpdater.quitAndInstall,
+    ).not.toHaveBeenCalled()
+  })
+
+  test("refuses a package with another app's Squirrel id", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    const updater = start({
+      autoUpdater,
+      clock,
+      fetch,
+      squirrelPackageId: "other_app",
+    })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(
+      autoUpdater.checkForUpdates,
+    ).not.toHaveBeenCalled()
+    expect(await listDownloads()).toEqual([])
+  })
+
+  test("a package transfer cut off part way is removed and tried again later", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const files = releaseFiles("v1.1.0")
+    const github = createGitHub({
+      files,
+      releases: [release("v1.1.0")],
+    })
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async (input, init) => {
+        if (String(input).endsWith(".nupkg")) {
+          let hasSentChunk = false
+
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              pull: (controller) => {
+                if (hasSentChunk) {
+                  controller.error(
+                    new Error("connection reset"),
+                  )
+
+                  return
+                }
+
+                hasSentChunk = true
+                controller.enqueue(
+                  new Uint8Array([1, 2, 3]),
+                )
+              },
+            }),
+          )
+        }
+
+        return github(input, init)
+      },
+    )
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    expect(await listDownloads()).toEqual([])
+  })
+
+  test("a Squirrel hand-off that throws removes the folder", async () => {
+    const autoUpdater = createFakeAutoUpdater()
+    const clock = createClock()
+    const fetch = createGitHub({
+      files: releaseFiles("v1.1.0"),
+      releases: [release("v1.1.0")],
+    })
+
+    autoUpdater.checkForUpdates.mockImplementation(() => {
+      throw new Error("Update.exe is missing")
+    })
+
+    const updater = start({ autoUpdater, clock, fetch })
+
+    await updater.checkNow()
+
+    expect(updater.getState()).toEqual({ kind: "idle" })
+    await vi.waitFor(async () => {
+      expect(await listDownloads()).toEqual([])
+    })
+  })
+
+  test("removes download folders a day old at start, and keeps younger ones", async () => {
+    const abandoned = join(
+      downloadParentDirectory,
+      "download-old",
+    )
+    const recent = join(
+      downloadParentDirectory,
+      "download-new",
+    )
+    const unrelated = join(
+      downloadParentDirectory,
+      "keep-me",
+    )
+
+    await Promise.all(
+      [abandoned, recent, unrelated].map((path) =>
+        mkdir(path),
+      ),
+    )
+
+    const old = new Date(
+      Date.now() - ABANDONED_DOWNLOAD_AGE_MS - 60_000,
+    )
+
+    await utimes(abandoned, old, old)
+    await utimes(unrelated, old, old)
+
+    start({
+      autoUpdater: createFakeAutoUpdater(),
+      clock: { ...createClock(), now: () => Date.now() },
+      fetch: createGitHub({}),
+    })
+
+    await vi.waitFor(async () => {
+      expect((await listDownloads()).sort()).toEqual([
+        "download-new",
+        "keep-me",
+      ])
+    })
   })
 
   test.each([

@@ -45,4 +45,19 @@ describe("findFullPackage", () => {
       }),
     ).toBeNull()
   })
+
+  test("with a package id, ignores another app's package", () => {
+    const releasesText = `${SHA1} other_app-2.16.0-full.nupkg 100`
+
+    expect(
+      findFullPackage({
+        packageId: "image_viewer",
+        releasesText,
+        version: "2.16.0",
+      }),
+    ).toBeNull()
+    expect(
+      findFullPackage({ releasesText, version: "2.16.0" }),
+    ).not.toBeNull()
+  })
 })

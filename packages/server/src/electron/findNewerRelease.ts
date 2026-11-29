@@ -138,15 +138,7 @@ const getHasAsset = (
     ? assetNames.includes(required)
     : assetNames.some((name) => required.test(name))
 
-export const findNewerRelease = ({
-  currentVersion,
-  releases,
-  requiredAssets = [],
-  skippedTags = new Set(),
-  tagPrefix,
-}: {
-  /** `app.getVersion()`. */
-  currentVersion: string
+type ReleaseFilter = {
   releases: readonly GitHubRelease[]
   /** Assets a release must carry to count. */
   requiredAssets?: readonly RequiredAsset[]
@@ -154,58 +146,86 @@ export const findNewerRelease = ({
   skippedTags?: ReadonlySet<string>
   /** The part of the tag before the version: `"v"` or `"desktop-v"`. */
   tagPrefix: string
-}): NewerRelease | null => {
-  const current = parseStableVersion(currentVersion)
+}
 
-  if (current === null) {
-    // A development or prerelease build has no place in the order,
-    // so it is never offered a release.
-    return null
-  }
+/**
+ * The newest release that meets rules 1 to 4, whatever the running
+ * version. Null when the list holds none.
+ */
+export const findNewestRelease = ({
+  releases,
+  requiredAssets = [],
+  skippedTags = new Set(),
+  tagPrefix,
+}: ReleaseFilter): NewerRelease | null =>
+  releases.reduce<{
+    release: NewerRelease
+    version: ReleaseVersion
+  } | null>((newest, release) => {
+    if (
+      release.isDraft ||
+      release.isPrerelease ||
+      skippedTags.has(release.tag) ||
+      !release.tag.startsWith(tagPrefix)
+    ) {
+      return newest
+    }
 
-  return (
-    releases.reduce<{
-      release: NewerRelease
-      version: ReleaseVersion
-    } | null>((newest, release) => {
-      if (
-        release.isDraft ||
-        release.isPrerelease ||
-        skippedTags.has(release.tag) ||
-        !release.tag.startsWith(tagPrefix)
-      ) {
-        return newest
-      }
+    const versionText = release.tag.slice(tagPrefix.length)
+    const version = parseStableVersion(versionText)
 
-      const versionText = release.tag.slice(
-        tagPrefix.length,
+    if (
+      version === null ||
+      (newest !== null &&
+        compareVersions(version, newest.version) <= 0) ||
+      !requiredAssets.every((required) =>
+        getHasAsset(release.assetNames, required),
       )
-      const version = parseStableVersion(versionText)
+    ) {
+      return newest
+    }
 
-      if (
-        version === null ||
-        compareVersions(version, current) <= 0 ||
-        (newest !== null &&
-          compareVersions(version, newest.version) <= 0)
-      ) {
-        return newest
-      }
+    return {
+      release: { tag: release.tag, version: versionText },
+      version,
+    }
+  }, null)?.release ?? null
 
-      if (
-        !requiredAssets.every((required) =>
-          getHasAsset(release.assetNames, required),
-        )
-      ) {
-        return newest
-      }
+/** Whether `version` is newer than `currentVersion`. */
+export const getIsNewerVersion = ({
+  currentVersion,
+  version,
+}: {
+  currentVersion: string
+  version: string
+}): boolean => {
+  const current = parseStableVersion(currentVersion)
+  const candidate = parseStableVersion(version)
 
-      return {
-        release: {
-          tag: release.tag,
-          version: versionText,
-        },
-        version,
-      }
-    }, null)?.release ?? null
+  // A development or prerelease build has no place in the order,
+  // so it is never offered a release.
+  return (
+    current !== null &&
+    candidate !== null &&
+    compareVersions(candidate, current) > 0
   )
+}
+
+/** The newest release that meets rules 1 to 4, when it is newer than the app. */
+export const findNewerRelease = ({
+  currentVersion,
+  ...filter
+}: ReleaseFilter & {
+  /** `app.getVersion()`. */
+  currentVersion: string
+}): NewerRelease | null => {
+  const newest = findNewestRelease(filter)
+
+  return newest !== null &&
+    getIsNewerVersion({
+      currentVersion,
+      version: newest.version,
+    })
+    ? newest
+    : null
 }

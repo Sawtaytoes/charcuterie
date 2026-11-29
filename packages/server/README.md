@@ -285,6 +285,8 @@ void app.whenReady().then(() => {
     autoUpdater,
     owner: "your-account",
     repo: "your-app",
+    // Forge's `MakerSquirrel` `name`; another id's package is refused.
+    squirrelPackageId: "your_app",
     // The part of the tag before the version: `v2.16.0`.
     tagPrefix: "v",
   })
@@ -314,6 +316,11 @@ one is tried.
   fetched.
 - **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
   until then, because `Update.exe` is still finishing the install.
+- **Several processes of one app.** Each download gets its own folder under
+  `<temp>/<repo>-self-update`. A process that finds the version already in an `app-<version>`
+  folder downloads nothing: another process installed it, and it runs from the next start.
+  Folders there older than a day, left by a process that ended mid-download, are removed at
+  start.
 
 [Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
 

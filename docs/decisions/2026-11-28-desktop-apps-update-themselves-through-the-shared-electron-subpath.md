@@ -94,3 +94,13 @@ release did not.
 - Independent review (Codex, GPT-6.2 Sol) of `1ad299c` found the Squirrel query string,
   the optional-peer break, index-only releases, a stuck restart, pagination, and two
   lifecycle gaps. Each is resolved as above.
+- The second round, of `b24973b`, found that an ineligible release on page one stopped the
+  page walk, that a process ending mid-download left a package in the temporary folder,
+  that two Image Viewer processes could each download a version one had installed, that
+  any Squirrel package id was accepted, and that a throwing readiness test retried every
+  minute. Now the walk stops only at the newest eligible release, folders older than a
+  day are removed at start, a version already in an `app-<version>` folder is not
+  downloaded again, an app can name its Squirrel package id, and a throwing test waits
+  ten minutes. It also confirmed, from Electron 42 to 44 and Squirrel `2.0.1+eef37460ae`
+  source, that Squirrel accepts a local folder feed and a `RELEASES` file without a
+  byte-order mark.

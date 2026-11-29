@@ -70,9 +70,16 @@ const PACKAGE_TIMEOUT_MS = 60 * ONE_MINUTE_MS
  * the full package only.
  */
 export const findFullPackage = ({
+  packageId,
   releasesText,
   version,
 }: {
+  /**
+   * Squirrel's package id, such as `castkit`. When given, a package
+   * with any other id is ignored, so another app's package uploaded
+   * by mistake is never installed.
+   */
+  packageId?: string
   releasesText: string
   version: string
 }): SquirrelPackageEntry | null =>
@@ -90,7 +97,10 @@ export const findFullPackage = ({
       const [, sha1 = "", fileName = "", size = ""] = match
 
       return safeFileNamePattern.test(fileName) &&
-        fileName.endsWith(`-${version}-full.nupkg`)
+        (packageId === undefined
+          ? fileName.endsWith(`-${version}-full.nupkg`)
+          : fileName ===
+            `${packageId}-${version}-full.nupkg`)
         ? [
             {
               fileName,
@@ -118,6 +128,7 @@ export const downloadSquirrelFeed = async ({
   baseUrl,
   directory,
   fetch,
+  packageId,
   signal,
   version,
 }: {
@@ -130,6 +141,8 @@ export const downloadSquirrelFeed = async ({
    */
   directory: string
   fetch: typeof globalThis.fetch
+  /** Squirrel's package id; see `findFullPackage`. */
+  packageId?: string
   /** Aborts both downloads, for example when the updater stops. */
   signal?: AbortSignal
   version: string
@@ -158,6 +171,7 @@ export const downloadSquirrelFeed = async ({
     }
 
     const entry = findFullPackage({
+      packageId,
       releasesText: await indexResponse.text(),
       version,
     })
@@ -165,13 +179,15 @@ export const downloadSquirrelFeed = async ({
     if (entry === null) {
       return {
         kind: "broken",
-        reason: `RELEASES lists no full package for ${version}.`,
+        reason: `RELEASES lists no full package${packageId === undefined ? "" : ` named ${packageId}`} for ${version}.`,
       }
     }
 
+    // One deadline for the whole transfer, request and body.
+    const packageSignal = withTimeout(PACKAGE_TIMEOUT_MS)
     const packageResponse = await fetch(
       `${baseUrl}/${encodeURIComponent(entry.fileName)}`,
-      { signal: withTimeout(PACKAGE_TIMEOUT_MS) },
+      { signal: packageSignal },
     )
 
     if (
@@ -202,6 +218,7 @@ export const downloadSquirrelFeed = async ({
         }
       },
       createWriteStream(join(directory, entry.fileName)),
+      { signal: packageSignal },
     )
 
     const sha1 = hash.digest("hex").toUpperCase()

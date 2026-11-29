@@ -12,6 +12,8 @@
 export {
   compareVersions,
   findNewerRelease,
+  findNewestRelease,
+  getIsNewerVersion,
   type GitHubRelease,
   type NewerRelease,
   parseGitHubReleases,
@@ -27,6 +29,7 @@ export {
 } from "./squirrelFeed.ts"
 export {
   type AppLike,
+  ABANDONED_DOWNLOAD_AGE_MS,
   type AutoUpdaterLike,
   DEFAULT_CHECK_INTERVAL_MS,
   DEFAULT_FIRST_CHECK_DELAY_MS,

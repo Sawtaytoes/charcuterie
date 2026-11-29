@@ -63,14 +63,21 @@
  * In each case `getState()` says why, and nothing is fetched.
  */
 
-import { existsSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { existsSync, readdirSync } from "node:fs"
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
 import {
-  findNewerRelease,
+  findNewestRelease,
   type GitHubRelease,
+  getIsNewerVersion,
   type NewerRelease,
   parseGitHubReleases,
   type RequiredAsset,
@@ -172,8 +179,9 @@ export type SelfUpdateOptions = {
   /** Injected for tests. */
   clearTimer?: (timer: unknown) => void
   /**
-   * Where each download gets its own new folder. The system's
-   * temporary folder by default.
+   * A folder this app owns, where each download gets its own new
+   * folder. `<temp>/<repo>-self-update` by default. Folders in it
+   * older than a day are removed at start.
    */
   downloadParentDirectory?: string
   /** Injected for tests. */
@@ -183,6 +191,11 @@ export type SelfUpdateOptions = {
    * default, and ten minutes on Squirrel's first run.
    */
   firstCheckDelayMs?: number
+  /**
+   * The versions Squirrel holds for this install. By default, the
+   * `app-<version>` folders beside the running version's folder.
+   */
+  getInstalledVersions?: () => readonly string[]
   /**
    * True when this copy was installed by Squirrel's `Setup.exe`.
    * By default, true when `Update.exe` sits one folder above the
@@ -212,6 +225,12 @@ export type SelfUpdateOptions = {
   /** Injected for tests. */
   setTimer?: (run: () => void, delayMs: number) => unknown
   /**
+   * Squirrel's package id: the `name` given to Forge's
+   * `MakerSquirrel`, such as `castkit`. When given, a release whose
+   * package has another id is never installed.
+   */
+  squirrelPackageId?: string
+  /**
    * The part of a release tag before the version: `"v"` for
    * `v2.16.0`, `"desktop-v"` for `desktop-v0.5.0`. Releases with any
    * other prefix are ignored.
@@ -232,6 +251,10 @@ export const FIRST_RUN_CHECK_DELAY_MS = 10 * ONE_MINUTE_MS
 /** How long to wait before trying a restart again after one failed. */
 export const RESTART_RETRY_DELAY_MS = 10 * ONE_MINUTE_MS
 
+/** A download folder older than this was abandoned by its process. */
+export const ABANDONED_DOWNLOAD_AGE_MS =
+  24 * 60 * ONE_MINUTE_MS
+
 /** Releases per page of the API's list, its maximum being 100. */
 const RELEASES_PER_PAGE = 30
 
@@ -247,6 +270,23 @@ const SQUIRREL_ASSETS: readonly RequiredAsset[] = [
 ]
 
 const gitHubNamePattern = /^[A-Za-z0-9_.-]+$/
+
+const installedVersionPattern = /^app-(\d+\.\d+\.\d+)$/
+
+/** Squirrel keeps each version in `app-<version>` beside `Update.exe`. */
+const readInstalledVersions = (): readonly string[] => {
+  try {
+    return readdirSync(
+      join(dirname(process.execPath), ".."),
+    )
+      .map(
+        (name) => installedVersionPattern.exec(name)?.[1],
+      )
+      .filter((version) => version !== undefined)
+  } catch {
+    return []
+  }
+}
 
 const getHasSquirrelInstallBesideExecutable = (): boolean =>
   existsSync(
@@ -293,10 +333,11 @@ export const startSelfUpdate = ({
   clearTimer = (timer) => {
     clearTimeout(timer as ReturnType<typeof setTimeout>)
   },
-  downloadParentDirectory = tmpdir(),
+  downloadParentDirectory: chosenDownloadParentDirectory,
   fetch = globalThis.fetch,
   firstCheckDelayMs,
   getHasSquirrelInstall = getHasSquirrelInstallBesideExecutable,
+  getInstalledVersions = readInstalledVersions,
   getIsReadyToRestart,
   log = (message) => {
     console.info(`[self-update] ${message}`)
@@ -307,6 +348,7 @@ export const startSelfUpdate = ({
   repo,
   restartPollIntervalMs = ONE_MINUTE_MS,
   setTimer = (run, delayMs) => setTimeout(run, delayMs),
+  squirrelPackageId,
   tagPrefix,
 }: SelfUpdateOptions): SelfUpdate => {
   if (
@@ -317,6 +359,19 @@ export const startSelfUpdate = ({
       `"${owner}/${repo}" is not a GitHub repository name.`,
     )
   }
+
+  if (
+    squirrelPackageId !== undefined &&
+    !gitHubNamePattern.test(squirrelPackageId)
+  ) {
+    throw new Error(
+      `"${squirrelPackageId}" is not a Squirrel package id.`,
+    )
+  }
+
+  const downloadParentDirectory =
+    chosenDownloadParentDirectory ??
+    join(tmpdir(), `${repo}-self-update`)
 
   const unsupportedReason = getUnsupportedReason({
     app,
@@ -359,6 +414,8 @@ export const startSelfUpdate = ({
   let runningCheck: Promise<SelfUpdateState> | null = null
   /** The folder Squirrel is installing from, removed when it is done. */
   let feedDirectory: string | null = null
+  /** Electron can restart only into an update it installed itself. */
+  let hasInstalledHere = false
 
   const getIsStopped = (): boolean =>
     state.kind === "stopped"
@@ -400,64 +457,42 @@ export const startSelfUpdate = ({
   }
 
   /**
-   * The release list, newest first. Follows the next page only while
-   * no release so far has the app's tag prefix, so a repository that
-   * publishes other releases cannot push the app's own off page one.
+   * One page of the release list, newest first. Null when GitHub
+   * refused or sent something that is not a list.
    */
-  const fetchReleases = async (): Promise<
-    readonly GitHubRelease[] | null
-  > => {
-    const releases: GitHubRelease[] = []
-
-    for (
-      let page = 1;
-      page <= MAX_RELEASE_PAGES;
-      page += 1
-    ) {
-      const response = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`,
-        {
-          headers: {
-            accept: "application/vnd.github+json",
-            "x-github-api-version": "2022-11-28",
-          },
-          signal: AbortSignal.any([
-            stopController.signal,
-            AbortSignal.timeout(LIST_TIMEOUT_MS),
-          ]),
+  const fetchReleasePage = async (
+    page: number,
+  ): Promise<readonly GitHubRelease[] | null> => {
+    const response = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+      {
+        headers: {
+          accept: "application/vnd.github+json",
+          "x-github-api-version": "2022-11-28",
         },
+        signal: AbortSignal.any([
+          stopController.signal,
+          AbortSignal.timeout(LIST_TIMEOUT_MS),
+        ]),
+      },
+    )
+
+    if (!response.ok) {
+      log(
+        `GitHub answered ${response.status} for the release list; trying again later.`,
       )
 
-      if (!response.ok) {
-        log(
-          `GitHub answered ${response.status} for the release list; trying again later.`,
-        )
+      return null
+    }
 
-        return null
-      }
+    const releases = parseGitHubReleases(
+      await response.json(),
+    )
 
-      const pageReleases = parseGitHubReleases(
-        await response.json(),
+    if (releases === null) {
+      log(
+        "GitHub's release list was not a list; trying again later.",
       )
-
-      if (pageReleases === null) {
-        log(
-          "GitHub's release list was not a list; trying again later.",
-        )
-
-        return null
-      }
-
-      releases.push(...pageReleases)
-
-      if (
-        pageReleases.length < RELEASES_PER_PAGE ||
-        releases.some((release) =>
-          release.tag.startsWith(tagPrefix),
-        )
-      ) {
-        break
-      }
     }
 
     return releases
@@ -473,14 +508,19 @@ export const startSelfUpdate = ({
       `Version ${newer.version} is out (running ${app.getVersion()}); downloading it.`,
     )
 
+    await mkdir(downloadParentDirectory, {
+      recursive: true,
+    })
+
     const directory = await mkdtemp(
-      join(downloadParentDirectory, `${repo}-self-update-`),
+      join(downloadParentDirectory, "download-"),
     )
 
     const result = await downloadSquirrelFeed({
       baseUrl: `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(newer.tag)}`,
       directory,
       fetch,
+      packageId: squirrelPackageId,
       signal: stopController.signal,
       version: newer.version,
     })
@@ -500,43 +540,124 @@ export const startSelfUpdate = ({
     state = { kind: "installing", version: newer.version }
     feedDirectory = directory
 
-    autoUpdater.setFeedURL({ url: directory })
-    autoUpdater.checkForUpdates()
+    try {
+      autoUpdater.setFeedURL({ url: directory })
+      autoUpdater.checkForUpdates()
+    } catch (error) {
+      log(
+        `Squirrel did not start the install: ${describeError(error)}`,
+      )
+      removeFeedDirectory()
+
+      return "failed"
+    }
 
     return "installing"
   }
 
+  /**
+   * True when Squirrel already holds `version` or newer, installed by
+   * another process of this app (Image Viewer runs one per window
+   * set). That version runs from the next start, so nothing is
+   * downloaded again.
+   */
+  const getIsInstalledAlready = (
+    version: string,
+  ): boolean =>
+    getInstalledVersions().some(
+      (installed) =>
+        installed === version ||
+        getIsNewerVersion({
+          currentVersion: version,
+          version: installed,
+        }),
+    )
+
+  /**
+   * Read pages until the newest eligible release has been seen —
+   * the list is newest first, so a later page holds only older
+   * releases — or the page budget runs out. A release whose files
+   * are wrong is skipped, and the next-newest is tried.
+   */
   const runCheck = async (): Promise<SelfUpdateState> => {
     state = { kind: "checking" }
 
+    const releases: GitHubRelease[] = []
+
     try {
-      const releases = await fetchReleases()
+      for (
+        let page = 1;
+        page <= MAX_RELEASE_PAGES && !getIsStopped();
+        page += 1
+      ) {
+        const pageReleases = await fetchReleasePage(page)
 
-      while (!getIsStopped() && releases !== null) {
-        const newer = findNewerRelease({
-          currentVersion: app.getVersion(),
-          releases,
-          requiredAssets: SQUIRREL_ASSETS,
-          skippedTags: brokenTags,
-          tagPrefix,
-        })
-
-        if (newer === null) {
+        if (pageReleases === null) {
           break
         }
 
-        const outcome = await download(newer)
+        releases.push(...pageReleases)
 
-        if (outcome !== "broken") {
-          if (outcome === "failed" && !getIsStopped()) {
-            state = { kind: "idle" }
+        for (;;) {
+          if (getIsStopped()) {
+            return state
           }
 
-          return state
+          const newest = findNewestRelease({
+            releases,
+            requiredAssets: SQUIRREL_ASSETS,
+            skippedTags: brokenTags,
+            tagPrefix,
+          })
+
+          if (newest === null) {
+            // Nothing usable yet; an older page may hold it.
+            break
+          }
+
+          if (
+            !getIsNewerVersion({
+              currentVersion: app.getVersion(),
+              version: newest.version,
+            })
+          ) {
+            state = { kind: "idle" }
+
+            return state
+          }
+
+          if (getIsInstalledAlready(newest.version)) {
+            log(
+              `Version ${newest.version} is already installed and runs from the next start.`,
+            )
+            state = {
+              kind: "ready",
+              version: newest.version,
+            }
+
+            return state
+          }
+
+          const outcome = await download(newest)
+
+          if (outcome === "installing") {
+            return state
+          }
+
+          if (outcome === "failed") {
+            if (!getIsStopped()) {
+              state = { kind: "idle" }
+            }
+
+            return state
+          }
+
+          brokenTags.add(newest.tag)
         }
 
-        // The release is wrong; try the next-newest one now.
-        brokenTags.add(newer.tag)
+        if (pageReleases.length < RELEASES_PER_PAGE) {
+          break
+        }
       }
     } catch (error) {
       log(
@@ -549,6 +670,45 @@ export const startSelfUpdate = ({
     }
 
     return state
+  }
+
+  /**
+   * Remove download folders left by a process that ended mid-update.
+   * Only folders older than a day: a younger one may belong to
+   * another process of this app, or to an `Update.exe` still reading
+   * it.
+   */
+  const removeAbandonedDownloads = async () => {
+    try {
+      const entries = await readdir(downloadParentDirectory)
+      const cutoffMs = now() - ABANDONED_DOWNLOAD_AGE_MS
+
+      await Promise.all(
+        entries
+          .filter((entry) => entry.startsWith("download-"))
+          .map(async (entry) => {
+            const path = join(
+              downloadParentDirectory,
+              entry,
+            )
+            const { mtimeMs } = await stat(path)
+
+            if (mtimeMs < cutoffMs) {
+              await removeDirectory(path)
+            }
+          }),
+      )
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        !("code" in error) ||
+        error.code !== "ENOENT"
+      ) {
+        log(
+          `Could not clear old downloads: ${describeError(error)}`,
+        )
+      }
+    }
   }
 
   const checkNow = (): Promise<SelfUpdateState> => {
@@ -580,7 +740,8 @@ export const startSelfUpdate = ({
     })
   }
 
-  const getIsReadyNow = (): boolean => {
+  /** True, false, or null when the app's test threw. */
+  const getIsReadyNow = (): boolean | null => {
     try {
       return getIsReadyToRestart?.() === true
     } catch (error) {
@@ -588,20 +749,28 @@ export const startSelfUpdate = ({
         `Could not tell whether the app may restart: ${describeError(error)}`,
       )
 
-      return false
+      return null
     }
   }
 
   const waitForRestart = () => {
     if (
       state.kind !== "ready" ||
+      !hasInstalledHere ||
       getIsReadyToRestart === undefined
     ) {
       return
     }
 
-    if (!getIsReadyNow()) {
-      schedule(waitForRestart, restartPollIntervalMs)
+    const isReadyNow = getIsReadyNow()
+
+    if (isReadyNow !== true) {
+      schedule(
+        waitForRestart,
+        isReadyNow === null
+          ? RESTART_RETRY_DELAY_MS
+          : restartPollIntervalMs,
+      )
 
       return
     }
@@ -615,6 +784,10 @@ export const startSelfUpdate = ({
     }
 
     // A restart that works ends this process, and this timer with it.
+    // A failure Electron reports while still running is retried here.
+    // Electron starts the new version only after `app.quit()`, so a
+    // failure after that cannot be retried; the new version, already
+    // installed, then runs from the next start.
     schedule(waitForRestart, RESTART_RETRY_DELAY_MS)
   }
 
@@ -688,6 +861,7 @@ export const startSelfUpdate = ({
     }
 
     removeFeedDirectory()
+    hasInstalledHere = true
     state = { kind: "ready", version: state.version }
 
     log(
@@ -706,6 +880,7 @@ export const startSelfUpdate = ({
   )
   autoUpdater.on("update-downloaded", onUpdateDownloaded)
 
+  void removeAbandonedDownloads()
   schedule(checkOnSchedule, firstDelayMs)
 
   return {
