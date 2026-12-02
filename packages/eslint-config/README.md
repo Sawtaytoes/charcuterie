@@ -211,10 +211,10 @@ enforced on every save.
 | --- | --- | --- | --- |
 | `charcuterie/no-raw-anchor` | `<a>` | `TextLink`, or `ButtonLink` when navigation should look like a button | 14 in mux-magic, 10 in gallery-downloader, 31 in bambuddy |
 | `charcuterie/no-raw-button` | `<button>` | `Button`, or `IconButton` when the control is icon-only | every icon row in the fleet |
-| `charcuterie/no-raw-select` | `<select>` | `Listbox` (short, rich) or `Combobox` (long, searchable) | **134 in bambuddy**, 19 in spoolbuddy, 2 in points-market |
+| `charcuterie/no-raw-select` | `<select>` | `Listbox` (short, rich) or `Combobox` (long, searchable) | **134 in bambuddy**, 19 in spoolbuddy, 2 in tally-marks |
 | `charcuterie/prefer-listbox-over-select` | `<Select>` | `Picker` (the drop-in), `Listbox`, or `Combobox` — `Select` is **deprecated**, with no per-call-site exception left | [the 2026-08-20 deprecation](../../docs/decisions/2026-08-20-native-select-is-deprecated-and-the-platform-hatch-is-closed.md) |
-| `charcuterie/no-clickable-non-interactive` | `onClick` on `<div>`/`<span>`/`<li>`/… with no `role` or `tabIndex` | `Button`/`IconButton` to act, `TextLink`/`ButtonLink` to navigate | `points-market/…/AppShell.tsx:26-28` — a header title no keyboard can reach |
-| `charcuterie/no-navigation-in-click-handler` | `navigate()`, `router.push()`, `location.href =` inside an `onClick` | `TextLink`/`ButtonLink` with an `href` | all of plex-channels, and mail-sifter's whole shell |
+| `charcuterie/no-clickable-non-interactive` | `onClick` on `<div>`/`<span>`/`<li>`/… with no `role` or `tabIndex` | `Button`/`IconButton` to act, `TextLink`/`ButtonLink` to navigate | `tally-marks/…/AppShell.tsx:26-28` — a header title no keyboard can reach |
+| `charcuterie/no-navigation-in-click-handler` | `navigate()`, `router.push()`, `location.href =` inside an `onClick` | `TextLink`/`ButtonLink` with an `href` | all of QueuePilot, and mail-sifter's whole shell |
 | `charcuterie/require-suppression-reason` | a disable of any rule above with no `-- reason` | say why in one line | — |
 
 `prefer-listbox-over-select` is the one rule whose escape hatch is **not** a call-site
@@ -308,12 +308,12 @@ size itself.
 
 | Rule | Fires on | Default | Where it came from |
 | --- | --- | --- | --- |
-| `charcuterie/no-unconstrained-flex-text` | a text element (`span`, `h1`–`h6`, `p`, `label`, …) rendering `{dynamic}` text as a direct child of a flex **row**, with no escape in its `className` | **`warn`** | gallery-downloader `ErrorRow`, points-market `ShopPage` (heading + recent-buys chip) |
+| `charcuterie/no-unconstrained-flex-text` | a text element (`span`, `h1`–`h6`, `p`, `label`, …) rendering `{dynamic}` text as a direct child of a flex **row**, with no escape in its `className` | **`warn`** | gallery-downloader `ErrorRow`, tally-marks `ShopPage` (heading + recent-buys chip) |
 | `charcuterie/no-shrink-0-with-flex-wrap` | `shrink-0` and `flex-wrap` on the same element, inside a flex row | **`error`** | rip-deck `RipCard` — and it found the identical bug uncaught in `HeldBayCard` and `QuarantinedBayCard` |
 
 **Any escape counts, because the four shipped fixes were four different fixes.**
-`min-w-0 wrap-anywhere` (gallery-downloader, points-market's heading), `flex-wrap` +
-`shrink-0` (points-market's price row), `truncate` + `title` (mail-sifter's host), and
+`min-w-0 wrap-anywhere` (gallery-downloader, Tally Marks' heading), `flex-wrap` +
+`shrink-0` (Tally Marks' price row), `truncate` + `title` (mail-sifter's host), and
 *removing* `shrink-0` (rip-deck). A rule demanding one of them would be wrong about the
 other three. Accepted: `min-w-*`, `truncate`, `text-ellipsis`, `line-clamp-*`,
 `overflow-hidden`, `wrap-anywhere`, `break-all`, `break-anywhere`, `w-*`, `max-w-*`,
@@ -324,7 +324,7 @@ other three. Accepted: `min-w-*`, `truncate`, `text-ellipsis`, `line-clamp-*`,
 `no-unconstrained-flex-text` is a **heuristic**. It can see that a row's text child says
 nothing about how it shrinks; it cannot know whether `{status}` is `"OK"` or a
 300-character URL. Measured across the fleet it fires on 6/49 files in
-gallery-downloader, 5/11 in points-market, 8/12 in mail-sifter, 6/36 in rip-deck and
+gallery-downloader, 5/11 in tally-marks, 8/12 in mail-sifter, 6/36 in rip-deck and
 33/341 in mux-magic — low volume, but a judgement call every time, so it **warns**. A
 rule that turns a repo red over a judgement call is a rule that gets deleted rather than
 satisfied. Promote it once the app is swept:
@@ -386,6 +386,6 @@ not source.
 
 `__fixtures__/appPackage/unconstrainedFlexText.tsx` and its `constrained…` twin are the
 four rows the fleet actually fixed on 2026-08-11, copied from the shipping commits
-(gallery-downloader `81e2c2a`, points-market `e6438b7`, mail-sifter `8ed11f4`, rip-deck
+(gallery-downloader `81e2c2a`, tally-marks `e6438b7`, mail-sifter `8ed11f4`, rip-deck
 `ce66aab`) — before and after. A lint rule whose motivating bug is not in its fixtures is
 a rule nobody can show catches anything.

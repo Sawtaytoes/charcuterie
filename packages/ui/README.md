@@ -28,7 +28,7 @@ and [not every boolean is a state kind](../../docs/decisions/2026-07-31-not-ever
 Full write-up: [M6a handoff](../../docs/2026-07-31-m6a-the-p1-components.md).
 
 **The link family** — `TextLink`, `ButtonLink`, and `UnstyledLink` — closes the gap that had seven repos
-hand-rolling a `←` back-link, plex-channels navigating with
+hand-rolling a `←` back-link, QueuePilot navigating with
 `<button onClick={() => navigate(…)}>`, and mux-magic reloading the page through 14 raw
 `<a href>`. Buttons are for on-page actions; links are for navigation, and both of these
 render a real `<a href>` so middle-click, ctrl-click, open-in-new-tab and copy-link-address
@@ -105,7 +105,7 @@ construction
 
 **`ActionTiles` is the tile that presses**, and it is the case the
 [choice-tile record](../../docs/decisions/2026-08-25-a-choice-tile-is-a-radiogroup-shape-not-a-third-component.md)
-named as out of scope: mux-magic's "Pick a tool" tiles are `<a href>` and points-market's are
+named as out of scope: mux-magic's "Pick a tool" tiles are `<a href>` and Tally Marks' are
 `<Link>`, and a link is not a radio. That record's test was *only the box changes*, and here
 it is false — no role to borrow, no roving tabindex, no selection-follows-focus, no
 read-only, no pending value — so the two share **the box and nothing else**, through
