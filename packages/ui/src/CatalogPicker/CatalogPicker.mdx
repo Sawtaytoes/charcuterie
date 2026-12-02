@@ -146,8 +146,13 @@ is not a `VisuallyHidden` suffix: an `sr-only` span is laid out as a block, so b
 the row `"Opus , Team Two"`, with a space before the comma, and an exact query misses it.
 
 ```ts
+// Testing Library matches a string name whole.
 getByRole("option", { name: "Opus, Team Two" })
 getByRole("button", { name: "Agent: Opus, Team Two" })
+
+// Playwright matches a substring unless told otherwise: "Opus, Team Two" would also find
+// "Opus, Team Two Work".
+page.getByRole("option", { exact: true, name: "Opus, Team Two" })
 ```
 
 The group tells same-label rows in differently labelled groups apart. It does not make

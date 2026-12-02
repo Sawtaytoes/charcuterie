@@ -36,8 +36,10 @@ accessible name, could not tell which account they were choosing or had chosen.
 **The group is the part that tells the rows apart.** The badge and the accent ring say it to
 the eye; nothing said it to assistive technology. Putting it in the name, rather than in
 `aria-describedby`, means that `getByRole("option", { name })` tells two accounts' "Opus"
-apart, which is this library's agent-drivability rule. It finds exactly one row when the
-whole names differ; the Consequences name the cases where they do not.
+apart, which is this library's agent-drivability rule. A query that matches the whole name
+(Testing Library's default, or Playwright's `exact: true`) finds exactly one row when the
+whole names differ; the Consequences name the cases where they do not. Playwright's default
+substring match can also find a longer name, such as "Opus, Team Two Work".
 
 **An `aria-label`, because a `VisuallyHidden` suffix leaves a stray space.** The first
 version added `<VisuallyHidden>, Team Two</VisuallyHidden>` after the description. Tailwind's
