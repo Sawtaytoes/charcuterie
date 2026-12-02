@@ -11,7 +11,7 @@ import {
 import {
   type CatalogPickerGroup,
   type CatalogPickerItem,
-  toGroupNameSuffix,
+  toGroupedName,
 } from "./catalogPickerView.ts"
 
 export type CatalogPickerOptionProps = {
@@ -79,9 +79,10 @@ export const CatalogPickerOption = ({
       // alike. An `aria-label`, not a `VisuallyHidden` suffix: an
       // `sr-only` span is laid out as a block, so every engine names
       // the row "Opus , Team" with a space before the comma.
-      aria-label={`${label}${
-        hasDescription ? ` ${description}` : ""
-      }${toGroupNameSuffix(group)}`}
+      aria-label={toGroupedName(
+        `${label}${hasDescription ? ` ${description}` : ""}`,
+        group,
+      )}
       aria-selected={isSelected}
       className={toClassName(
         "flex w-full cursor-pointer items-center rounded-sm text-start",

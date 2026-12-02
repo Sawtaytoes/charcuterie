@@ -443,16 +443,19 @@ export const buildCatalogSections = ({
 }
 
 /**
- * The end of a row's or the trigger's accessible name that says the
- * group in words: `", Team Two"`. Empty for no group, or for a group
- * whose label is blank, so a name never ends in a bare comma.
+ * A row's or the trigger's accessible name: its text, then the group
+ * in words — `"Opus, Team Two"`. The text's trailing spaces go, so a
+ * comma never follows a space; no group, or a group whose label is
+ * blank, leaves the text as it is, so a name never ends in a bare
+ * comma.
  */
-export const toGroupNameSuffix = (
+export const toGroupedName = (
+  text: string,
   group: CatalogPickerGroup | undefined,
 ) =>
   group === undefined || group.label.trim() === ""
-    ? ""
-    : `, ${group.label}`
+    ? text
+    : `${text.trimEnd()}, ${group.label}`
 
 /**
  * A badge's text: the first letter or digit of each of the first two

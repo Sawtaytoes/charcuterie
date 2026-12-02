@@ -9,7 +9,7 @@ import {
   isCatalogItemMatch,
   pickInitialTabKey,
   resolveFavoriteItems,
-  toGroupNameSuffix,
+  toGroupedName,
   toGroupTabKey,
   toInitials,
   toUniqueCatalog,
@@ -346,15 +346,20 @@ test("initials are the first letter or digit of the first two words", () => {
   expect(toInitials("4 Seasons")).toBe("4S")
 })
 
-test("a name says its group after a comma, and says nothing for no group or a blank label", () => {
+test("a name says its group after a comma, with no space before it, and says nothing for no group or a blank label", () => {
+  const TEAM_TWO = { id: "two", label: "Team Two" }
+
+  expect(toGroupedName("Opus", TEAM_TWO)).toBe(
+    "Opus, Team Two",
+  )
+  expect(toGroupedName("Opus Preview ", TEAM_TWO)).toBe(
+    "Opus Preview, Team Two",
+  )
+  expect(toGroupedName("Opus", undefined)).toBe("Opus")
   expect(
-    toGroupNameSuffix({ id: "two", label: "Team Two" }),
-  ).toBe(", Team Two")
-  expect(toGroupNameSuffix(undefined)).toBe("")
+    toGroupedName("Opus", { id: "blank", label: "" }),
+  ).toBe("Opus")
   expect(
-    toGroupNameSuffix({ id: "blank", label: "" }),
-  ).toBe("")
-  expect(
-    toGroupNameSuffix({ id: "space", label: "  " }),
-  ).toBe("")
+    toGroupedName("Opus", { id: "space", label: "  " }),
+  ).toBe("Opus")
 })

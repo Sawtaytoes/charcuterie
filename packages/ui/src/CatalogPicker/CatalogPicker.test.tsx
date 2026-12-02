@@ -1512,6 +1512,37 @@ test("a row with no group, or whose group is missing, has no group in its name",
   })
 })
 
+test("a trailing space in a description or a label leaves no space before the group's comma", async () => {
+  const { body, render, trigger } = await openSmallPicker(
+    {
+      items: [
+        { ...ALPHA, description: "Preview " },
+        { ...BETA, label: "Beta " },
+      ],
+      value: "alpha",
+    },
+    "Model: Alpha, Provider One",
+  )
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Alpha Preview, Provider One")
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(body.queryByRole("dialog")).toBeNull()
+  })
+
+  render({ value: "beta" })
+
+  await waitFor(() => {
+    expect(trigger).toHaveAccessibleName(
+      "Model: Beta, Provider One",
+    )
+  })
+})
+
 test("a blank description adds nothing to a name", async () => {
   const { body } = await openSmallPicker(
     {

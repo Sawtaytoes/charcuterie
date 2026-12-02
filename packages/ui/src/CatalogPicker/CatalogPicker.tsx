@@ -21,7 +21,7 @@ import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
 import {
   type CatalogPickerGroup,
   type CatalogPickerItem,
-  toGroupNameSuffix,
+  toGroupedName,
   toUniqueCatalog,
 } from "./catalogPickerView.ts"
 
@@ -286,7 +286,10 @@ export const CatalogPicker = ({
         appearance="outline"
         // The chosen row's group in words, as the row says it: the
         // badge beside the text is decorative.
-        aria-label={`${label}: ${triggerText}${toGroupNameSuffix(chosenGroup)}`}
+        aria-label={toGroupedName(
+          `${label}: ${triggerText}`,
+          chosenGroup,
+        )}
         className={toClassName(
           "justify-between",
           className,

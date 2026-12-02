@@ -35,8 +35,9 @@ accessible name, could not tell which account they were choosing or had chosen.
 
 **The group is the part that tells the rows apart.** The badge and the accent ring say it to
 the eye; nothing said it to assistive technology. Putting it in the name, rather than in
-`aria-describedby`, means that `getByRole("option", { name })` finds exactly one row, which
-is this library's agent-drivability rule.
+`aria-describedby`, means that `getByRole("option", { name })` tells two accounts' "Opus"
+apart, which is this library's agent-drivability rule. It finds exactly one row when the
+whole names differ; the Consequences name the cases where they do not.
 
 **An `aria-label`, because a `VisuallyHidden` suffix leaves a stray space.** The first
 version added `<VisuallyHidden>, Team Two</VisuallyHidden>` after the description. Tailwind's
@@ -54,7 +55,10 @@ clicks is the name it then reads on the trigger.
 
 - A consumer test that queries the trigger or an option by its exact old name must add the
   group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
-- The row's visible text is unchanged, so a test that reads `textContent` is unaffected.
+- The row's visible text is unchanged, so a test that reads `textContent` is unaffected,
+  except for a description that is only whitespace: its empty span is no longer drawn.
+- Trailing spaces before the group's comma go, so `"Preview "` in Team Two reads
+  `"… Preview, Team Two"`.
 - The group tells same-label rows in differently labelled groups apart; it does not make
   every name unique. Two names collide whenever their whole text matches: two groups both
   labelled "Work" make two "Opus, Work" rows; "Opus" with the description "Preview" reads
