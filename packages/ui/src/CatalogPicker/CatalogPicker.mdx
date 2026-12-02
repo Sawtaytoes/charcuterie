@@ -150,12 +150,12 @@ getByRole("option", { name: "Opus, Team Two" })
 getByRole("button", { name: "Agent: Opus, Team Two" })
 ```
 
-Names are distinct when group labels are distinct, labels are distinct within each group,
-and no label already ends in `, <a group's label>`. Two groups both labelled `"Work"` make two
-`"Opus, Work"` rows, and an ungrouped row labelled `"Opus, Team Two"` reads the same as `"Opus"`
-in Team Two, as two ungrouped rows with one label always have. A description tells such rows
-apart, but the trigger does not say the description, so give them distinct labels or give
-the groups distinct labels. A group whose label is blank adds nothing to a name.
+The group tells same-label rows in differently labelled groups apart. It does not make
+every name unique: two names collide whenever their whole text matches. Two groups both
+labelled `"Work"` make two `"Opus, Work"` rows; `"Opus"` with the description `"Preview"`
+reads the same as `"Opus Preview"` with none; and an ungrouped `"Opus, Team Two"` reads the
+same as `"Opus"` in Team Two. The trigger does not say the description, so give such rows,
+or their groups, distinct labels. A blank group label or description adds nothing to a name.
 
 ## Icons, badges and accent colors
 

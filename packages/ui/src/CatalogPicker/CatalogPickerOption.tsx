@@ -70,7 +70,7 @@ export const CatalogPickerOption = ({
   } = item
 
   const hasDescription =
-    description !== undefined && description !== ""
+    description !== undefined && description.trim() !== ""
 
   return (
     <button

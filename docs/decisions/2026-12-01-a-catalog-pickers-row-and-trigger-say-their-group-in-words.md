@@ -55,13 +55,15 @@ clicks is the name it then reads on the trigger.
 - A consumer test that queries the trigger or an option by its exact old name must add the
   group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
 - The row's visible text is unchanged, so a test that reads `textContent` is unaffected.
-- Names are distinct only when group labels are distinct, labels are distinct within each
-  group, and no label already ends in `, <a group's label>`. Two groups both labelled "Work"
-  make two "Opus, Work" rows, and an ungrouped row labelled "Opus, Team Two" reads the same
-  as "Opus" in Team Two. No suffix can rule that out, since any label can contain it, and two
-  ungrouped rows with one label already read alike. A description tells rows apart, but the
-  trigger does not say it, so the catalog gives such rows or groups distinct labels.
-- A group whose label is blank adds nothing, so a name never ends in a bare comma.
+- The group tells same-label rows in differently labelled groups apart; it does not make
+  every name unique. Two names collide whenever their whole text matches: two groups both
+  labelled "Work" make two "Opus, Work" rows; "Opus" with the description "Preview" reads
+  the same as "Opus Preview" with none; and an ungrouped "Opus, Team Two" reads the same as
+  "Opus" in Team Two. No suffix can rule that out, since a label can contain any text. The
+  trigger does not say the description, so the catalog gives such rows, or their groups,
+  distinct labels.
+- A blank group label or description adds nothing, so a name never has a bare comma or a
+  space before its comma.
 - It is a minor release: the trigger's documented name format changes.
 - `CatalogPicker.test.tsx` covers two groups' same-label favorites, the trigger and dialog
   naming the chosen row's group, and rows with no group or a missing group.
