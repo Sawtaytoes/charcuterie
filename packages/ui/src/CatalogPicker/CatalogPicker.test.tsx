@@ -1512,6 +1512,21 @@ test("a row with no group, or whose group is missing, has no group in its name",
   })
 })
 
+test("a group with a blank label adds nothing to a name", async () => {
+  const { body } = await openSmallPicker(
+    {
+      groups: [{ id: "provider one", label: " " }],
+      items: [ALPHA],
+      value: "alpha",
+    },
+    "Model: Alpha",
+  )
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Alpha")
+})
+
 test("a row's name is its label, its description, then its group", async () => {
   const { body } = await openPicker(
     Playground,

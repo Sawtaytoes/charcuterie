@@ -443,6 +443,18 @@ export const buildCatalogSections = ({
 }
 
 /**
+ * The end of a row's or the trigger's accessible name that says the
+ * group in words: `", Team Two"`. Empty for no group, or for a group
+ * whose label is blank, so a name never ends in a bare comma.
+ */
+export const toGroupNameSuffix = (
+  group: CatalogPickerGroup | undefined,
+) =>
+  group === undefined || group.label.trim() === ""
+    ? ""
+    : `, ${group.label}`
+
+/**
  * A badge's text: the first letter or digit of each of the first two
  * words that have one, so "Northwind" is "N", "Contoso Labs" is "CL",
  * and "Contoso (Work)" is "CW" rather than "C(".

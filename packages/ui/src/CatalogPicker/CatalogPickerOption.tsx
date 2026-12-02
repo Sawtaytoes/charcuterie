@@ -8,9 +8,10 @@ import {
   CHOSEN_CHECK,
   ROW_FAVORITE_STAR,
 } from "./catalogPickerDrawings.tsx"
-import type {
-  CatalogPickerGroup,
-  CatalogPickerItem,
+import {
+  type CatalogPickerGroup,
+  type CatalogPickerItem,
+  toGroupNameSuffix,
 } from "./catalogPickerView.ts"
 
 export type CatalogPickerOptionProps = {
@@ -80,7 +81,7 @@ export const CatalogPickerOption = ({
       // the row "Opus , Team" with a space before the comma.
       aria-label={`${label}${
         hasDescription ? ` ${description}` : ""
-      }${group === undefined ? "" : `, ${group.label}`}`}
+      }${toGroupNameSuffix(group)}`}
       aria-selected={isSelected}
       className={toClassName(
         "flex w-full cursor-pointer items-center rounded-sm text-start",

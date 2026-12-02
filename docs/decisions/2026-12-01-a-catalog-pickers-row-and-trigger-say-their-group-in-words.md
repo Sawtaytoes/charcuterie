@@ -5,7 +5,7 @@
 **Type:** Component · Accessibility
 **Supersedes:** —
 **Superseded by:** —
-**Extends:** [2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md](2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md) — every clause there stands; this adds the group to two accessible names
+**Extends:** [2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md](2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md) — every clause there stands except the trigger's name, `"<label>: <chosen label>"`, which now ends with the chosen item's group label; this also adds the group to a row's name
 
 ## Decision
 
@@ -55,11 +55,13 @@ clicks is the name it then reads on the trigger.
 - A consumer test that queries the trigger or an option by its exact old name must add the
   group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
 - The row's visible text is unchanged, so a test that reads `textContent` is unaffected.
-- Names are distinct only when labels are distinct within each group and no label already
-  ends in `, <a group's label>`. An ungrouped row labelled "Opus, Team Two" reads the same
+- Names are distinct only when group labels are distinct, labels are distinct within each
+  group, and no label already ends in `, <a group's label>`. Two groups both labelled "Work"
+  make two "Opus, Work" rows, and an ungrouped row labelled "Opus, Team Two" reads the same
   as "Opus" in Team Two. No suffix can rule that out, since any label can contain it, and two
-  ungrouped rows with one label already read alike; the catalog gives such rows distinct
-  labels or descriptions.
+  ungrouped rows with one label already read alike. A description tells rows apart, but the
+  trigger does not say it, so the catalog gives such rows or groups distinct labels.
+- A group whose label is blank adds nothing, so a name never ends in a bare comma.
 - It is a minor release: the trigger's documented name format changes.
 - `CatalogPicker.test.tsx` covers two groups' same-label favorites, the trigger and dialog
   naming the chosen row's group, and rows with no group or a missing group.
