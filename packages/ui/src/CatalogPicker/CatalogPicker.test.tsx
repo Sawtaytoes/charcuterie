@@ -84,7 +84,7 @@ test("the trigger is named by its label and the chosen item, and opens a dialog"
     await mountStory(Playground)
 
   const trigger = expectAgentDrivable(canvas, {
-    name: "Agent: Lumen 4",
+    name: "Agent: Lumen 4, Contoso",
     role: "button",
   })
 
@@ -103,11 +103,11 @@ test("the trigger is named by its label and the chosen item, and opens a dialog"
 test("opening on a favorite lands on Favorites with the chosen row active", async () => {
   const { body, dialog, input } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await expect(dialog).toHaveAccessibleName(
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await expect(
@@ -153,7 +153,7 @@ test("opening on a favorite lands on Favorites with the chosen row active", asyn
 test("opening on a non-favorite lands on its group and centres the chosen row", async () => {
   const { body, input } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await expect(
@@ -193,7 +193,7 @@ test("opening on a non-favorite lands on its group and centres the chosen row", 
 test("without favorites there is no Favorites tab, and a group with no rows is left off", async () => {
   const { body } = await openPicker(
     WithoutFavorites,
-    "Agent without favorites: Margin 2",
+    "Agent without favorites: Margin 2, Litware",
   )
 
   await expect(
@@ -235,7 +235,7 @@ test("without favorites there is no Favorites tab, and a group with no rows is l
 test("a rail click shows that group, pinned rows included, and keeps focus in the search", async () => {
   const { body, input } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await userEvent.click(railButton(body, "Fabrikam"))
@@ -264,7 +264,7 @@ test("a rail click shows that group, pinned rows included, and keeps focus in th
 test("typing searches every group under headings, and no tab is current", async () => {
   const { body, input } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await userEvent.keyboard("LUMEN")
@@ -302,7 +302,7 @@ test("typing searches every group under headings, and no tab is current", async 
 test("every word must match, against the label, the description, or the group", async () => {
   const { body } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   // "work" is the Work account's description and group label; the
@@ -339,7 +339,7 @@ test("every word must match, against the label, the description, or the group", 
 test("a search with no match shows the empty label", async () => {
   const { body, input } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await userEvent.keyboard("zzz")
@@ -361,7 +361,7 @@ test("a search with no match shows the empty label", async () => {
 test("the arrows skip a disabled row, and stop at either end", async () => {
   const { body, input } = await openPicker(
     Playground,
-    "Agent: Lumen 4",
+    "Agent: Lumen 4, Contoso",
   )
 
   await userEvent.click(railButton(body, "Fabrikam"))
@@ -411,7 +411,7 @@ test("the arrows skip a disabled row, and stop at either end", async () => {
 test("Enter chooses the active row, closes, and returns focus to the trigger", async () => {
   const { body, canvas, input } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await userEvent.keyboard("weave 1")
@@ -431,7 +431,7 @@ test("Enter chooses the active row, closes, and returns focus to the trigger", a
   })
 
   const trigger = expectAgentDrivable(canvas, {
-    name: "Agent: Weave Code 1",
+    name: "Agent: Weave Code 1, Fabrikam",
     role: "button",
   })
 
@@ -443,7 +443,7 @@ test("Enter chooses the active row, closes, and returns focus to the trigger", a
 test("a click on a row chooses it and closes", async () => {
   const { body, canvas } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await userEvent.click(
@@ -457,7 +457,7 @@ test("a click on a row chooses it and closes", async () => {
   })
 
   expectAgentDrivable(canvas, {
-    name: "Agent: Atlas 2 Reasoning",
+    name: "Agent: Atlas 2 Reasoning, Northwind",
     role: "button",
   })
 })
@@ -465,7 +465,7 @@ test("a click on a row chooses it and closes", async () => {
 test("Escape clears the query first, then closes and returns focus to the trigger", async () => {
   const { body, input, trigger } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await userEvent.keyboard("glide")
@@ -499,7 +499,7 @@ test("Escape clears the query first, then closes and returns focus to the trigge
 test("Tab moves between the search and the rail, where the arrows choose a group", async () => {
   const { body, input } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await userEvent.keyboard("{Tab}")
@@ -570,7 +570,7 @@ test("Tab moves between the search and the rail, where the arrows choose a group
 test("the panel fits the window, rail and all", async () => {
   const { body, dialog } = await openPicker(
     Interactive,
-    "Agent: Harbor 4",
+    "Agent: Harbor 4, Northwind",
   )
 
   await waitFor(() => {
@@ -604,7 +604,7 @@ test("a disabled picker does not open", async () => {
   const { body, canvas } = await mountStory(AllStates)
 
   const trigger = expectAgentDrivable(canvas, {
-    name: "Disabled agent: Lumen 4",
+    name: "Disabled agent: Lumen 4, Contoso",
     role: "button",
   })
 
@@ -637,7 +637,7 @@ test("a stretched trigger keeps the chevron inside and ends a long name in an el
   const { canvas } = await mountStory(Responsive)
 
   const trigger = expectAgentDrivable(canvas, {
-    name: "Long agent at 15rem: Tailwind Research Preview With A Very Long Name",
+    name: "Long agent at 15rem: Tailwind Research Preview With A Very Long Name, Tailspin Labs",
     role: "button",
   })
 
@@ -843,7 +843,7 @@ test("a catalog refresh keeps each row's button, so a half-done click stays on i
   const { body, render } = await openSmallPicker()
 
   const alphaButton = body.getByRole("option", {
-    name: "Alpha",
+    name: "Alpha, Provider One",
   })
 
   // A pointer pressed on Alpha, then the rows swap under it: the
@@ -863,7 +863,7 @@ test("a catalog refresh keeps each row's button, so a half-done click stays on i
 test("a refresh during a search reseeds to the chosen row when it is shown", async () => {
   const { chosen, input, render } = await openSmallPicker(
     { value: "gamma" },
-    "Model: Gamma",
+    "Model: Gamma, Second Source",
   )
 
   // Every label has an "a": a live query takes the top match.
@@ -1031,7 +1031,7 @@ test("Escape inside a Dialog clears, then closes the picker, and never closes th
 test("a rail button that leaves while it has focus hands focus to the rail that is left", async () => {
   const { body, render } = await openSmallPicker(
     { value: "gamma" },
-    "Model: Gamma",
+    "Model: Gamma, Second Source",
   )
 
   await userEvent.keyboard("{Tab}")
@@ -1076,7 +1076,7 @@ test("a repeated value is one row, the first wins everywhere, and the picker war
         ],
         value: "alpha",
       },
-      "Model: Alpha",
+      "Model: Alpha, Provider One",
     )
 
     await expect(warn).toHaveBeenCalledWith(
@@ -1245,7 +1245,7 @@ test("a picker reopened while it is still fading out starts a fresh search", asy
       {
         value: "gamma",
       },
-      "Model: Gamma",
+      "Model: Gamma, Second Source",
     )
 
     await userEvent.keyboard("al")
@@ -1349,4 +1349,244 @@ test("an ungrouped chosen row is in the opening view, and a pinned favorite is a
   await expect(
     body.getAllByRole("option", { name: /^Default/u }),
   ).toHaveLength(1)
+})
+
+// ---------------------------------------------------------------------
+// A row's group badge is decorative, so the group is in the row's name
+// and the trigger's in words. Invented: two accounts of one provider,
+// each with its own "Alpha".
+// ---------------------------------------------------------------------
+
+const ALPHA_SECOND: CatalogPickerItem = {
+  groupId: "second",
+  label: "Alpha",
+  value: "alpha-second",
+}
+
+const LOOSE: CatalogPickerItem = {
+  groupId: null,
+  label: "Loose End",
+  value: "loose",
+}
+
+/** A `groupId` that names no group: listed on every tab, as `LOOSE` is. */
+const STRAY: CatalogPickerItem = {
+  groupId: "gone",
+  label: "Stray",
+  value: "stray",
+}
+
+const SAME_LABEL_PROPS: SmallPickerProps = {
+  favorites: ["alpha", "alpha-second"],
+  items: [ALPHA, BETA, GAMMA, ALPHA_SECOND, LOOSE, STRAY],
+  value: "alpha-second",
+}
+
+/** Every option's computed accessible name, in order, as an agent's `getByRole` sees it. */
+const expectOptionNames = (
+  body: ReturnType<typeof within>,
+  names: readonly string[],
+) => {
+  const options = body.getAllByRole("option")
+
+  expect(options).toHaveLength(names.length)
+
+  names.forEach((name, index) => {
+    expect(options[index]).toHaveAccessibleName(name)
+  })
+}
+
+test("two groups' favorites with the same label have distinct names", async () => {
+  const { body, input } = await openSmallPicker(
+    SAME_LABEL_PROPS,
+    "Model: Alpha, Second Source",
+  )
+
+  await expect(
+    body.getByRole("button", { name: "Favorites" }),
+  ).toHaveAttribute("aria-pressed", "true")
+
+  // Rows with no group come first on every tab. The two Alphas'
+  // visible text is the same; their names are not.
+  await expect(
+    body.getAllByRole("option").map(visibleName),
+  ).toEqual(["Loose End", "Stray", "Alpha", "Alpha"])
+
+  for (const name of [
+    "Alpha, Provider One",
+    "Alpha, Second Source",
+  ]) {
+    await expect(
+      body.getAllByRole("option", { name }),
+    ).toHaveLength(1)
+  }
+
+  // An exact name is the whole name: "Alpha" alone matches neither.
+  await expect(
+    body.queryAllByRole("option", { name: "Alpha" }),
+  ).toHaveLength(0)
+
+  const chosen = body.getByRole("option", {
+    selected: true,
+  })
+
+  await expect(chosen).toHaveAccessibleName(
+    "Alpha, Second Source",
+  )
+  await expect(input).toHaveAttribute(
+    "aria-activedescendant",
+    chosen.id,
+  )
+
+  // A search lists both under their headings, still told apart.
+  await userEvent.keyboard("alpha")
+
+  await waitFor(() => {
+    expectOptionNames(body, [
+      "Alpha, Provider One",
+      "Alpha, Second Source",
+    ])
+  })
+})
+
+test("the trigger names the chosen row's group, and so does the dialog it opens", async () => {
+  const { body, chosen, render, trigger } =
+    await openSmallPicker(
+      SAME_LABEL_PROPS,
+      "Model: Alpha, Second Source",
+    )
+
+  await expect(
+    body.getByRole("dialog"),
+  ).toHaveAccessibleName("Model: Alpha, Second Source")
+
+  await userEvent.click(
+    body.getByRole("option", {
+      name: "Alpha, Provider One",
+    }),
+  )
+
+  await waitFor(() => {
+    expect(body.queryByRole("dialog")).toBeNull()
+  })
+
+  await expect(chosen).toEqual(["alpha"])
+
+  // This harness does not feed the choice back; the app would.
+  render({ value: "alpha" })
+
+  await waitFor(() => {
+    expect(trigger).toHaveAccessibleName(
+      "Model: Alpha, Provider One",
+    )
+  })
+})
+
+test("a row with no group, or whose group is missing, has no group in its name", async () => {
+  const { body, render, trigger } = await openSmallPicker(
+    { ...SAME_LABEL_PROPS, value: "loose" },
+    "Model: Loose End",
+  )
+
+  // Both are listed on every tab, so on Favorites too.
+  for (const name of ["Loose End", "Stray"]) {
+    await expect(
+      body.getAllByRole("option", { name }),
+    ).toHaveLength(1)
+  }
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Loose End")
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(body.queryByRole("dialog")).toBeNull()
+  })
+
+  render({ value: "stray" })
+
+  await waitFor(() => {
+    expect(trigger).toHaveAccessibleName("Model: Stray")
+  })
+})
+
+test("a trailing space in a description or a label leaves no space before the group's comma", async () => {
+  const { body, render, trigger } = await openSmallPicker(
+    {
+      items: [
+        { ...ALPHA, description: "Preview " },
+        { ...BETA, label: "Beta " },
+      ],
+      value: "alpha",
+    },
+    "Model: Alpha, Provider One",
+  )
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Alpha Preview, Provider One")
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(body.queryByRole("dialog")).toBeNull()
+  })
+
+  render({ value: "beta" })
+
+  await waitFor(() => {
+    expect(trigger).toHaveAccessibleName(
+      "Model: Beta, Provider One",
+    )
+  })
+})
+
+test("a blank description adds nothing to a name", async () => {
+  const { body } = await openSmallPicker(
+    {
+      items: [{ ...ALPHA, description: " " }],
+      value: "alpha",
+    },
+    "Model: Alpha, Provider One",
+  )
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Alpha, Provider One")
+})
+
+test("a group with a blank label adds nothing to a name", async () => {
+  const { body } = await openSmallPicker(
+    {
+      groups: [{ id: "provider one", label: " " }],
+      items: [ALPHA],
+      value: "alpha",
+    },
+    "Model: Alpha",
+  )
+
+  await expect(
+    body.getByRole("option", { selected: true }),
+  ).toHaveAccessibleName("Alpha")
+})
+
+test("a row's name is its label, its description, then its group", async () => {
+  const { body } = await openPicker(
+    Playground,
+    "Agent: Lumen 4, Contoso",
+  )
+
+  // The Favorites tab: a pinned row has no group; the two Lumen 4
+  // rows differ by description and by group.
+  expectOptionNames(body, [
+    "Default Whatever the app picks",
+    "Lumen 4 ct-lumen-4, Contoso",
+    "Swift 3 nw-swift-3, Northwind",
+    "Lumen 4 Work account, Contoso (Work)",
+    // The "TL" initials badge is decorative; the group says it.
+    "Glide 2 ts-glide-2, Tailspin Labs",
+    "Choose per task Ask every time",
+  ])
 })

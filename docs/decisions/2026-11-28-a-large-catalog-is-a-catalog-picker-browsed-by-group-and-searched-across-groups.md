@@ -5,6 +5,7 @@ Date: 2026-11-28
 Type: Component · API · Accessibility
 Supersedes: None
 Superseded by: None
+Extended by: [2026-12-01-a-catalog-pickers-row-and-trigger-say-their-group-in-words.md](2026-12-01-a-catalog-pickers-row-and-trigger-say-their-group-in-words.md) — replaces the trigger-name clause below: a row's and the trigger's accessible names now end with the group label, when it is not blank
 
 ## Decision
 

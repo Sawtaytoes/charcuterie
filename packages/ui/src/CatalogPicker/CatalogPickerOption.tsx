@@ -8,9 +8,10 @@ import {
   CHOSEN_CHECK,
   ROW_FAVORITE_STAR,
 } from "./catalogPickerDrawings.tsx"
-import type {
-  CatalogPickerGroup,
-  CatalogPickerItem,
+import {
+  type CatalogPickerGroup,
+  type CatalogPickerItem,
+  toGroupedName,
 } from "./catalogPickerView.ts"
 
 export type CatalogPickerOptionProps = {
@@ -68,8 +69,21 @@ export const CatalogPickerOption = ({
     value,
   } = item
 
+  const hasDescription =
+    description !== undefined && description.trim() !== ""
+
   return (
     <button
+      // The row's text, then its group in words: the badge is
+      // decorative, and two groups' "Opus" in Favorites must not read
+      // alike. An `aria-label`, not a `VisuallyHidden` suffix: an
+      // `sr-only` span is laid out as a block, so Chromium, Playwright,
+      // and Testing Library named the row "Opus , Team", with a space
+      // before the comma.
+      aria-label={toGroupedName(
+        `${label}${hasDescription ? ` ${description}` : ""}`,
+        group,
+      )}
       aria-selected={isSelected}
       className={toClassName(
         "flex w-full cursor-pointer items-center rounded-sm text-start",
@@ -107,8 +121,7 @@ export const CatalogPickerOption = ({
           {label}
         </span>
 
-        {description === undefined ||
-        description === "" ? null : (
+        {hasDescription ? (
           <span
             className={toClassName(
               "min-w-0 text-sm wrap-anywhere",
@@ -119,7 +132,7 @@ export const CatalogPickerOption = ({
           >
             {description}
           </span>
-        )}
+        ) : null}
       </span>
 
       {isFavorite ? ROW_FAVORITE_STAR : null}
