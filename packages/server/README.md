@@ -468,7 +468,7 @@ for the ones that speak neither.
 
 Every version in the fleet is one of three shapes.
 
-**The `readFileSync` loop** (points-market, mail-sifter, gallery-downloader, Mux-Magic) —
+**The `readFileSync` loop** (tally-marks, mail-sifter, gallery-downloader, Mux-Magic) —
 a content-type map, a `Cache-Control` ternary, an SPA fallback, and a traversal guard.
 Delete all of it, including the `CONTENT_TYPES` constant and the `isWithinRoot` helper.
 

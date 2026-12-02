@@ -55,10 +55,16 @@ platform cases the 08-10 record allowed — wheel picker, autofill, `:invalid`, 
 ([decision](docs/decisions/2026-08-20-native-select-is-deprecated-and-the-platform-hatch-is-closed.md)).
 It stays exported for the fleet's 32 existing call sites and goes in the next `ui` major.
 
-**Do not "fix" the three things in
-[README § the three things most likely to get "fixed" by mistake](README.md#the-three-things-most-likely-to-get-fixed-by-mistake).**
-`colour` in TS but `--color-*` in CSS, light mode is not pure white, and the logic hooks are
-uncontrolled on purpose. Each has a decision record and each looks like a bug.
+**Do not "fix" the three things most likely to get "fixed" by mistake.** Each looks like a bug:
+
+- **`colour` in TypeScript, `--color-*` in CSS.** Tailwind v4's `@theme` generates utilities
+  only from the `--color-*` namespace
+  ([decision](docs/decisions/2026-07-29-colour-in-typescript-color-in-css.md)).
+- **Light mode is not pure white.** `surface.base` is a near-white, so `raised` has
+  somewhere to go.
+- **The logic hooks are uncontrolled.** `isVisible`, `selectedValue`, and friends are
+  initial values, read once; syncing a prop back into a core recreates the echo loop
+  ([decision](docs/decisions/2026-07-29-logic-hooks-are-uncontrolled.md)).
 
 **Read the package README you are about to touch** — `packages/ui/README.md` has the
 component checklist, `packages/eslint-config/README.md` the rule table,

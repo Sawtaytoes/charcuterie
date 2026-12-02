@@ -212,8 +212,7 @@ Mutation-checked, because a green suite that cannot fail proves nothing:
 > ⚠️ **Never bump this package's Playwright to match the container**, and never edit
 > `vitest.browser.config.ts` for it. The pinned version is what CI installs and what the
 > conformance suite is measured against. ⚠️ **Never report the browser suite as unrunnable**
-> — it runs fine under the override; say that you used it. Long version:
-> `docs/runbooks/agent-sandbox-runtime.md` in the `agentic` workspace.
+> — it runs fine under the override; say that you used it.
 
 ## What is deliberately not here
 
