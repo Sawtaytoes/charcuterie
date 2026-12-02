@@ -21,6 +21,7 @@ import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
 import {
   type CatalogPickerGroup,
   type CatalogPickerItem,
+  toGroupedName,
   toUniqueCatalog,
 } from "./catalogPickerView.ts"
 
@@ -85,7 +86,9 @@ export type CatalogPickerProps = Omit<
   /**
    * What the control is FOR — "Agent", "Model". Not the current value.
    * The trigger is named `"<label>: <chosen label>"`, as in `Picker`,
-   * and the search field and the list are named `label`.
+   * then `", <group label>"` when the chosen item's group has a label
+   * that is not blank; the
+   * search field and the list are named `label`.
    */
   label: string
   onChange: (value: string) => void
@@ -133,7 +136,10 @@ const PANEL_MAX_WIDTH_PX = 416
  * `aria-activedescendant` — the `Combobox` contract. The rail is a
  * vertical `role="toolbar"` of `aria-pressed` buttons, and Tab moves
  * between the field, its clear button and the rail. Escape clears a
- * query, then closes, and focus returns to the trigger. The picker
+ * query, then closes, and focus returns to the trigger. A row is
+ * named by its label, its description and then its group's label (when
+ * not blank), and the trigger by the chosen row's label and group: the mark is decorative,
+ * so two groups' same-label rows must not read alike. The picker
  * consumes every Escape it handles, so one inside a `Dialog` never
  * closes the dialog too.
  *
@@ -279,7 +285,12 @@ export const CatalogPicker = ({
       <Button
         {...buttonProps}
         appearance="outline"
-        aria-label={`${label}: ${triggerText}`}
+        // The chosen row's group in words, as the row says it: the
+        // badge beside the text is decorative.
+        aria-label={toGroupedName(
+          `${label}: ${triggerText}`,
+          chosenGroup,
+        )}
         className={toClassName(
           "justify-between",
           className,

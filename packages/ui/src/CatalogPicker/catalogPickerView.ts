@@ -32,7 +32,11 @@ export type CatalogPickerItem = {
   /** Overrides the group's icon or badge for this row. */
   icon?: ReactNode
   isDisabled?: boolean
-  /** The row's name and the trigger's text. Searched. */
+  /**
+   * The row's visible label and the trigger's text, and the first part
+   * of the row's accessible name (then the description, then the
+   * group). Searched.
+   */
   label: string
   /**
    * Shown at the top (`"start"`) or the bottom (`"end"`) of every rail
@@ -441,6 +445,21 @@ export const buildCatalogSections = ({
     { items: pinnedEnd, key: "pinned-end" },
   ].filter((section) => section.items.length > 0)
 }
+
+/**
+ * A row's or the trigger's accessible name: its text, then the group
+ * in words — `"Opus, Team Two"`. The text's trailing spaces go, so the
+ * comma this adds never follows a space; no group, or a group whose
+ * label is blank, leaves the text as it is, so this never adds a bare
+ * comma.
+ */
+export const toGroupedName = (
+  text: string,
+  group: CatalogPickerGroup | undefined,
+) =>
+  group === undefined || group.label.trim() === ""
+    ? text
+    : `${text.trimEnd()}, ${group.label}`
 
 /**
  * A badge's text: the first letter or digit of each of the first two
