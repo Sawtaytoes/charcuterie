@@ -50,8 +50,11 @@ accessibility tree, Playwright's `ariaSnapshot`, and Testing Library all named t
 the order it shows them, so the name still begins with the visible label (WCAG 2.5.3, Label
 in Name).
 
-**The trigger and the row say it the same way**, so the name an agent reads on the row it
-clicks is the name it then reads on the trigger.
+**The trigger and the row say the group the same way**: both names give the item's label and
+end with `", <group label>"`. The row puts its description between the two; the trigger
+puts its own label first and leaves the description out. So choosing
+`"Lumen 4 ct-lumen-4, Contoso"` names the trigger `"Agent: Lumen 4, Contoso"`, and an agent
+checks the trigger by the label and group, not by the row's whole name.
 
 ## Consequences
 
