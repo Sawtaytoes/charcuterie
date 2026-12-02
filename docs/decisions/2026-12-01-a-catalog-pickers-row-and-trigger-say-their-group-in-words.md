@@ -66,8 +66,10 @@ checks the trigger by the label and group, not by the row's whole name.
   except for a description that is only whitespace: its empty span is no longer drawn.
 - Trailing spaces before the group's comma go, so `"Preview "` in Team Two reads
   `"… Preview, Team Two"`.
-- The group tells same-label rows in differently labelled groups apart; it does not make
-  every name unique. Two names collide whenever their whole text matches: two groups both
+- The group usually tells same-label rows in differently labelled groups apart; it does not
+  make every name unique, and a catalog that needs unique names checks the whole names. Two
+  names collide whenever their whole text matches, since a label, description, or group
+  label can contain any text, commas included: two groups both
   labelled "Work" make two "Opus, Work" rows; "Opus" with the description "Preview" reads
   the same as "Opus Preview" with none; and an ungrouped "Opus, Team Two" reads the same as
   "Opus" in Team Two. No suffix can rule that out, since a label can contain any text. The
