@@ -46,9 +46,9 @@ version added `<VisuallyHidden>, Team Two</VisuallyHidden>` after the descriptio
 `sr-only` is absolutely positioned, so the span is laid out as a block, and Chromium's own
 accessibility tree, Playwright's `ariaSnapshot`, and Testing Library all named the row
 `"Opus , Team Two"` — with a space before the comma. An agent that asked for
-`"Opus, Team Two"` found nothing. The `aria-label` is the same strings the row shows, in
-the order it shows them, so the name still begins with the visible label (WCAG 2.5.3, Label
-in Name).
+`"Opus, Team Two"` found nothing. The `aria-label` is the row's label and description, in
+the order the row shows them, then the group's label, which the row shows only as a
+decorative badge. The name still begins with the visible label (WCAG 2.5.3, Label in Name).
 
 **The trigger and the row say the group the same way**: both names give the item's label and
 end with `", <group label>"`. The row puts its description between the two; the trigger
@@ -58,8 +58,8 @@ checks the trigger by the label and group, not by the row's whole name.
 
 ## Consequences
 
-- A consumer test that queries the trigger or an option by its exact old name must add the
-  group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
+- A consumer test that queries the trigger or a grouped option by its exact old name must
+  add the group; an ungrouped option's name is unchanged. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
 - The row's visible text is unchanged, so a test that reads `textContent` is unaffected,
   except for a description that is only whitespace: its empty span is no longer drawn.
 - Trailing spaces before the group's comma go, so `"Preview "` in Team Two reads

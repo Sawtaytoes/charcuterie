@@ -32,7 +32,11 @@ export type CatalogPickerItem = {
   /** Overrides the group's icon or badge for this row. */
   icon?: ReactNode
   isDisabled?: boolean
-  /** The row's name and the trigger's text. Searched. */
+  /**
+   * The row's visible label and the trigger's text, and the first part
+   * of the row's accessible name (then the description, then the
+   * group). Searched.
+   */
   label: string
   /**
    * Shown at the top (`"start"`) or the bottom (`"end"`) of every rail

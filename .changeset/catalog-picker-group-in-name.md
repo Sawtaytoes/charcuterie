@@ -8,4 +8,4 @@
 - The trigger is named `"<label>: <chosen label>, <group label>"` when the chosen item has a group: `"Agent: Opus, Team Two"`. The dialog it opens is named by the trigger, so it changes too.
 - An item with `groupId: null`, or whose group is missing, is named as before.
 
-**This changes accessible names that consumers' tests may query.** A test that finds the trigger, the dialog, or an option by its exact old name must add the group. A regular expression anchored at the start, such as `/^Agent: /`, still matches. The visible text is unchanged.
+**This changes accessible names that consumers' tests may query.** A test that finds the trigger, the dialog, or a grouped option by its exact old name must add the group; an ungrouped option's name is unchanged. A regular expression anchored at the start, such as `/^Agent: /`, still matches. The visible text is unchanged.
