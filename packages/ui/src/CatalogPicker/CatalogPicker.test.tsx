@@ -839,6 +839,104 @@ test("a highlighted row that leaves, or is disabled, reseeds the highlight", asy
   })
 })
 
+test("a catalog refresh keeps each row's button, so a half-done click stays on its row", async () => {
+  const { body, render } = await openSmallPicker()
+
+  const alphaButton = body.getByRole("option", {
+    name: "Alpha",
+  })
+
+  // A pointer pressed on Alpha, then the rows swap under it: the
+  // pressed button must still be Alpha's, not Beta's.
+  render({ items: [BETA, ALPHA, GAMMA] })
+
+  await waitFor(() => {
+    expect(
+      body.getAllByRole("option").map(visibleName),
+    ).toEqual(["Beta", "Alpha"])
+  })
+
+  await expect(visibleName(alphaButton)).toBe("Alpha")
+  await expect(alphaButton.isConnected).toBe(true)
+})
+
+test("a refresh during a search reseeds to the chosen row when it is shown", async () => {
+  const { chosen, input, render } = await openSmallPicker(
+    { value: "gamma" },
+    "Model: Gamma",
+  )
+
+  // Every label has an "a": a live query takes the top match.
+  await userEvent.keyboard("a")
+
+  await waitFor(() => {
+    expect(activeOptionName(input)).toBe("Alpha")
+  })
+
+  await userEvent.keyboard("{ArrowDown}")
+
+  await waitFor(() => {
+    expect(activeOptionName(input)).toBe("Beta")
+  })
+
+  // Reordered and disabled under the highlight in one update.
+  render({
+    items: [{ ...BETA, isDisabled: true }, ALPHA, GAMMA],
+  })
+
+  await waitFor(() => {
+    expect(activeOptionName(input)).toBe("Gamma")
+  })
+
+  await userEvent.keyboard("{Enter}")
+
+  await expect(chosen).toEqual(["gamma"])
+})
+
+test("with no rail, Tab cycles between the search field and its clear button", async () => {
+  const { body, input } = await openSmallPicker({
+    clearIcon: <ClearIcon />,
+    groups: [],
+    items: [
+      { groupId: null, label: "Alpha", value: "alpha" },
+      { groupId: null, label: "Beta", value: "beta" },
+    ],
+  })
+
+  // The field alone: Tab keeps focus in the picker.
+  await userEvent.keyboard("{Tab}")
+
+  await expect(input).toHaveFocus()
+
+  await userEvent.keyboard("a")
+
+  const clear = body.getByRole("button", {
+    name: "Clear search",
+  })
+
+  await userEvent.keyboard("{Tab}")
+
+  await waitFor(() => {
+    expect(clear).toHaveFocus()
+  })
+
+  await userEvent.keyboard("{Tab}")
+
+  await waitFor(() => {
+    expect(input).toHaveFocus()
+  })
+
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}")
+
+  await waitFor(() => {
+    expect(clear).toHaveFocus()
+  })
+
+  await expect(
+    body.getByRole("combobox"),
+  ).toBeInTheDocument()
+})
+
 test("Escape inside a Dialog clears, then closes the picker, and never closes the dialog", async () => {
   const host = document.createElement("div")
 

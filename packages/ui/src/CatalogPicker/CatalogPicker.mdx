@@ -82,7 +82,8 @@ Disabling an open picker closes it, and enabling it again leaves it closed.
 The highlight follows the row's `value`, not its position. If the catalog refreshes and
 the rows move, the same row stays highlighted, so Enter chooses what the person saw. Only
 when that row leaves the view, or becomes disabled, does the highlight move: to the
-chosen row if the view shows it, else the first enabled row. If a refresh removes the rail
+chosen row if the view shows it, even during a search, else the first enabled row. Each
+row keeps its own button across a refresh, so a click already pressed stays on its row. If a refresh removes the rail
 button that has focus, focus moves to the rail button that takes its place (or to the
 search field), never to the page behind.
 
@@ -94,9 +95,9 @@ search field), never to the page behind.
 | Search | Home / End | Move the caret, as in any text field (and in `Combobox`) |
 | Search | Enter | Choose the highlighted row and close |
 | Search | Escape | Clear the query; on an empty query, close |
-| Search | Tab | To the clear button while it shows, else to the rail |
-| Search | Shift+Tab | To the rail |
-| Clear button | Tab / Shift+Tab | To the rail / back to the search field |
+| Search | Tab | To the clear button while it shows, else to the rail; with neither, focus stays |
+| Search | Shift+Tab | To the rail, else to the clear button while it shows |
+| Clear button | Tab / Shift+Tab | To the rail, or the search field with no rail / back to the search field |
 | Clear button | Escape | Clear the query, back in the search field |
 | Rail | ArrowDown / ArrowUp, Home / End | Move between groups (wraps) |
 | Rail | Enter / Space | Show that group |

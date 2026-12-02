@@ -268,8 +268,10 @@ export const CatalogPickerPanel = ({
   // The highlighted row left the view, or was disabled, under a
   // catalog refresh: reseed it now, during this render, rather than let
   // Enter fall on nothing or on whatever row took its place.
+  // A refresh is not a new query, so the chosen row comes first even
+  // while a search runs.
   if (resolvedActiveIndex < 0) {
-    const seedValue = toSeedValue(rows, isSearching)
+    const seedValue = toSeedValue(rows, false)
 
     if (seedValue !== activeValue) {
       setActiveValue(seedValue)
@@ -561,8 +563,13 @@ export const CatalogPickerPanel = ({
           return
         }
 
-        if (focusRail()) {
-          keyboardEvent.preventDefault()
+        // The cycle stays inside the panel: with no rail, Shift+Tab
+        // goes back round to a showing clear button, and a field
+        // alone keeps focus.
+        keyboardEvent.preventDefault()
+
+        if (!focusRail() && keyboardEvent.shiftKey) {
+          findClearButton()?.focus()
         }
 
         return
@@ -599,10 +606,14 @@ export const CatalogPickerPanel = ({
 
     if (
       keyboardEvent.key === "Tab" &&
-      !keyboardEvent.shiftKey &&
-      focusRail()
+      !keyboardEvent.shiftKey
     ) {
+      // On to the rail, or round to the field when there is none.
       keyboardEvent.preventDefault()
+
+      if (!focusRail()) {
+        inputRef.current?.focus()
+      }
     }
   }
 
@@ -710,7 +721,10 @@ export const CatalogPickerPanel = ({
                   isSelected={row.item.value === value}
                   item={row.item}
                   itemSize={itemSize}
-                  key={row.id}
+                  // By value, never by position: a refresh that moves
+                  // rows must not hand a half-done click on one row's
+                  // button to another row.
+                  key={row.item.value}
                   onChoose={onSelect}
                   onPoint={() => {
                     if (
