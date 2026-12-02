@@ -83,7 +83,9 @@ The highlight follows the row's `value`, not its position. If the catalog refres
 the rows move, the same row stays highlighted, so Enter chooses what the person saw. Only
 when that row leaves the view, or becomes disabled, does the highlight move: to the
 chosen row if the view shows it, even during a search, else the first enabled row. Each
-row keeps its own button across a refresh, so a click already pressed stays on its row. If a refresh removes the rail
+row keeps its own button while a refresh leaves it in the same section, so a click already
+pressed stays on its row. A refresh that moves the row to another section (for example, from
+its group to the pinned rows) cancels that click instead; a click never lands on another row. If a refresh removes the rail
 button that has focus, focus moves to the rail button that takes its place (or to the
 search field), never to the page behind.
 

@@ -37,7 +37,8 @@ that brought it.
   ([2026-08-25](2026-08-25-a-combobox-opens-on-its-chosen-option-not-the-top-of-the-list.md)).
   Disabling an open picker closes it.
 - **The highlight follows a value.** A catalog refresh that reorders rows keeps the same row
-  highlighted, and each row keeps its own button; only a highlighted row that leaves the view
+  highlighted, and each row keeps its own button within its section (a refresh that moves a
+  row to another section cancels a pressed click on it, and never lands it on another row); only a highlighted row that leaves the view
   or becomes disabled reseeds it, to the chosen row when the view shows it, else the first
   enabled row.
 - **The ARIA shape**: the trigger opens a `role="dialog"` named by the trigger. The search

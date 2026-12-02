@@ -723,7 +723,8 @@ export const CatalogPickerPanel = ({
                   itemSize={itemSize}
                   // By value, never by position: a refresh that moves
                   // rows must not hand a half-done click on one row's
-                  // button to another row.
+                  // button to another row. A row that moves to another
+                  // section gets a new button, which cancels the click.
                   key={row.item.value}
                   onChoose={onSelect}
                   onPoint={() => {
