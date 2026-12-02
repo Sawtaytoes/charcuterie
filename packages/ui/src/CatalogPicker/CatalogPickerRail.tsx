@@ -22,8 +22,8 @@ export type CatalogPickerRailProps = {
   onEscape: (
     keyboardEvent: ReactKeyboardEvent<HTMLElement>,
   ) => void
-  /** Tab or Shift+Tab out of the rail, back to the search field. */
-  onLeave: () => void
+  /** Tab out of the rail (`isBackward` for Shift+Tab), back to the search field or its clear button. */
+  onLeave: (isBackward: boolean) => void
   onShowTab: (tabKey: string) => void
   ref?: Ref<HTMLDivElement>
   tabs: readonly CatalogPickerTab[]
@@ -146,7 +146,7 @@ export const CatalogPickerRail = ({
       }
       case "Tab": {
         keyboardEvent.preventDefault()
-        onLeave()
+        onLeave(keyboardEvent.shiftKey)
 
         return
       }

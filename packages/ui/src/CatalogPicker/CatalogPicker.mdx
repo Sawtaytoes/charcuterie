@@ -31,8 +31,8 @@ name" without making the person know the provider first.
   `"<label>: <chosen label>"`, as `Picker`'s is. Query it as
   `getByRole("button", { name: /^Agent: / })`.
 - **The rail**, on the inline start: a **Favorites** star first (only when `favorites`
-  resolves to at least one item), then one button per group, in `groups` order. A group
-  with no rows is left off. Each button's accessible name and tooltip is the group's
+  resolves to at least one item, a pinned one included), then one button per group, in
+  `groups` order. A group with no rows is left off. Each button's accessible name and tooltip is the group's
   `label`.
 - **The search field** at the top of the list, then **the list** for the current tab.
   Each row shows the mark, the label, the optional `description`, a small star on a
@@ -40,6 +40,17 @@ name" without making the person know the provider first.
   not typed, because a symbol character renders as nothing where the font lacks it.
 - **Pinned rows** (`pinned: "start"` or `"end"`) appear at the top or bottom of every
   tab and of the search results when they match — a "Default" that belongs to no group.
+- **Ungrouped rows** — `groupId: null`, or a `groupId` that names no group — appear on
+  every tab, just after the pinned-start rows, and at the same place in search results.
+  No row is ever reachable only by search. Each row is listed once per view: a pinned or
+  ungrouped favorite is not listed a second time on the Favorites tab.
+
+### One value, one row
+
+Every item's `value` must be unique across the whole catalog, and every group's `id`
+across `groups`. If one repeats, **the first one wins** — in the trigger, the list, the
+check mark and Favorites alike — the later ones are dropped, and the picker logs a
+`console.warn` naming them.
 
 ## Searching
 
@@ -57,26 +68,46 @@ version number (`4.5`) are things people type the middle of.
 
 ## Opening
 
-The panel opens on **Favorites** when the chosen value is a favorite or a pinned row;
-otherwise on the **chosen row's group**; otherwise on Favorites; otherwise on the first
-group. The chosen row is highlighted and **centred** in the list — the rule a `Combobox`
-follows when it opens on its chosen option. Focus goes to the search field.
+Every open starts fresh: the query is empty, even when the picker is reopened while the
+last panel is still fading out. The panel opens on **Favorites** when the chosen value is
+a favorite or a row that every tab lists (pinned or ungrouped); otherwise on the **chosen
+row's group**; otherwise on Favorites; otherwise on the first group. The chosen row is
+highlighted and **centred** in the list — the rule a `Combobox` follows when it opens on
+its chosen option. Focus goes to the search field.
+
+Disabling an open picker closes it, and enabling it again leaves it closed.
+
+## When the catalog changes while it is open
+
+The highlight follows the row's `value`, not its position. If the catalog refreshes and
+the rows move, the same row stays highlighted, so Enter chooses what the person saw. Only
+when that row leaves the view, or becomes disabled, does the highlight move: to the
+chosen row if the view shows it, else the first enabled row. If a refresh removes the rail
+button that has focus, focus moves to the rail button that takes its place (or to the
+search field), never to the page behind.
 
 ## Keyboard
 
 | Where | Key | Does |
 | --- | --- | --- |
 | Search | ArrowDown / ArrowUp | Move the highlight, skipping disabled rows |
-| Search | Home / End | First / last enabled row |
+| Search | Home / End | Move the caret, as in any text field (and in `Combobox`) |
 | Search | Enter | Choose the highlighted row and close |
 | Search | Escape | Clear the query; on an empty query, close |
-| Search | Tab / Shift+Tab | To the rail |
+| Search | Tab | To the clear button while it shows, else to the rail |
+| Search | Shift+Tab | To the rail |
+| Clear button | Tab / Shift+Tab | To the rail / back to the search field |
+| Clear button | Escape | Clear the query, back in the search field |
 | Rail | ArrowDown / ArrowUp, Home / End | Move between groups (wraps) |
 | Rail | Enter / Space | Show that group |
-| Rail | Tab / Shift+Tab | Back to the search field |
+| Rail | Tab | Back to the search field |
+| Rail | Shift+Tab | To the clear button while it shows, else the search field |
 | Rail | Escape | As in the search field |
 
-Closing with Enter or Escape returns focus to the trigger.
+Closing with Enter or Escape returns focus to the trigger. The picker consumes every
+Escape it handles, so inside a `Dialog` the first Escape clears, the next closes the
+picker, and the dialog stays open. While an input method editor is composing a word, its
+Enter, Escape and arrows belong to the editor, not the picker.
 
 <Canvas of={CatalogPickerStories.Interactive} />
 

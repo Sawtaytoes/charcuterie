@@ -13,6 +13,7 @@ export type CatalogPickerGroup = {
   accentColor?: string
   /** The app's own icon. Charcuterie ships none; without one the group gets an initials badge. */
   icon?: ReactNode
+  /** Unique across `groups`. A later group with an `id` already used is dropped, with a console warning. */
   id: string
   /** The rail tab's accessible name and tooltip, and the heading over this group's search results. */
   label: string
@@ -21,7 +22,12 @@ export type CatalogPickerGroup = {
 export type CatalogPickerItem = {
   /** Secondary text beside the label — an account, a slug. Searched. */
   description?: string
-  /** The group this item is browsed under, or `null` for none. */
+  /**
+   * The group this item is browsed under, or `null` for none. An item
+   * with no group — or with a `groupId` that names no group — is
+   * listed on every tab, after the pinned-start rows, so it is never
+   * out of reach.
+   */
   groupId: string | null
   /** Overrides the group's icon or badge for this row. */
   icon?: ReactNode
@@ -34,6 +40,7 @@ export type CatalogPickerItem = {
    * choice that belongs to no tab.
    */
   pinned?: "end" | "start"
+  /** Unique across `items`. A later item with a `value` already used is dropped, with a console warning. */
   value: string
 }
 
@@ -69,6 +76,81 @@ export const FAVORITES_TAB_KEY = "favorites:"
 
 export const toGroupTabKey = (groupId: string) =>
   `group:${groupId}`
+
+/**
+ * The catalog with every repeated item `value` and group `id` dropped:
+ * **the first one wins**. A value names one row, so two rows with one
+ * value would both read as chosen, and the trigger, the Favorites tab
+ * and the highlight could each settle on a different one. The dropped
+ * values and ids are returned so the picker can warn about them.
+ */
+export const toUniqueCatalog = ({
+  groups,
+  items,
+}: {
+  groups: readonly CatalogPickerGroup[]
+  items: readonly CatalogPickerItem[]
+}) => {
+  const groupIds = new Set<string>()
+  const duplicateGroupIds: string[] = []
+
+  const uniqueGroups = groups.filter((group) => {
+    if (groupIds.has(group.id)) {
+      duplicateGroupIds.push(group.id)
+
+      return false
+    }
+
+    groupIds.add(group.id)
+
+    return true
+  })
+
+  const itemValues = new Set<string>()
+  const duplicateItemValues: string[] = []
+
+  const uniqueItems = items.filter((item) => {
+    if (itemValues.has(item.value)) {
+      duplicateItemValues.push(item.value)
+
+      return false
+    }
+
+    itemValues.add(item.value)
+
+    return true
+  })
+
+  return {
+    duplicateGroupIds,
+    duplicateItemValues,
+    groups:
+      duplicateGroupIds.length === 0
+        ? groups
+        : uniqueGroups,
+    items:
+      duplicateItemValues.length === 0
+        ? items
+        : uniqueItems,
+  }
+}
+
+/**
+ * Whether a row is listed on every tab rather than under one: a pinned
+ * row, and an unpinned row with no group (or a `groupId` that names no
+ * group). Without this an ungrouped row would be on no tab at all, and
+ * reachable only by search.
+ */
+export const isOnEveryTab = ({
+  groupIds,
+  item,
+}: {
+  groupIds: ReadonlySet<string>
+  item: CatalogPickerItem
+}) =>
+  item.pinned !== undefined ||
+  item.groupId === null ||
+  !groupIds.has(item.groupId)
 
 /**
  * The words of a query, lowercased. Whitespace separates them; an
@@ -107,9 +189,10 @@ export const isCatalogItemMatch = ({
 }
 
 /**
- * The favorites, resolved to items in `favorites` order. A value that
- * names no item is skipped, and so is a pinned item: it is already on
- * every tab, and listing it twice would give one value two rows.
+ * The favorites, resolved to items in `favorites` order, once each. A
+ * value that names no item is skipped. A pinned or ungrouped favorite
+ * is included here — it counts toward showing the Favorites tab — but
+ * the tab lists it only once, where every tab lists it.
  */
 export const resolveFavoriteItems = ({
   favorites,
@@ -118,20 +201,20 @@ export const resolveFavoriteItems = ({
   favorites: readonly string[]
   items: readonly CatalogPickerItem[]
 }) => {
-  const byValue = new Map(
-    items.map((item) => [item.value, item] as const),
-  )
+  const byValue = new Map<string, CatalogPickerItem>()
+
+  for (const item of items) {
+    if (!byValue.has(item.value)) {
+      byValue.set(item.value, item)
+    }
+  }
 
   const seen = new Set<string>()
 
   return favorites.flatMap((value) => {
     const item = byValue.get(value)
 
-    if (
-      item === undefined ||
-      item.pinned !== undefined ||
-      seen.has(value)
-    ) {
+    if (item === undefined || seen.has(value)) {
       return []
     }
 
@@ -191,9 +274,9 @@ export const buildCatalogTabs = ({
 
 /**
  * Where a fresh open lands: Favorites when the chosen value is a
- * favorite or a pinned row (and there are favorites), else the chosen
- * row's group, else Favorites, else the first group. `undefined` only
- * for an empty rail.
+ * favorite or a row on every tab (and there are favorites), else the
+ * chosen row's group, else Favorites, else the first group.
+ * `undefined` only for an empty rail.
  */
 export const pickInitialTabKey = ({
   favorites,
@@ -210,6 +293,12 @@ export const pickInitialTabKey = ({
     (tab) => tab.kind === "favorites",
   )
 
+  const groupIds = new Set(
+    tabs.flatMap((tab) =>
+      tab.kind === "group" ? [tab.group.id] : [],
+    ),
+  )
+
   const chosen =
     value === undefined
       ? undefined
@@ -218,7 +307,7 @@ export const pickInitialTabKey = ({
   if (
     hasFavoritesTab &&
     chosen !== undefined &&
-    (chosen.pinned !== undefined ||
+    (isOnEveryTab({ groupIds, item: chosen }) ||
       favorites.includes(chosen.value))
   ) {
     return FAVORITES_TAB_KEY
@@ -236,17 +325,19 @@ export const pickInitialTabKey = ({
 }
 
 /**
- * The rows the list shows, as sections.
+ * The rows the list shows, as sections. Each row appears once.
  *
- * **Browsing** (empty query): the pinned-start rows, the tab's own rows
- * (favorites in `favorites` order, a group's rows in `items` order),
- * the pinned-end rows. An empty rail browses every unpinned row.
+ * **Browsing** (empty query): the pinned-start rows, the ungrouped
+ * rows, the tab's own rows (favorites in `favorites` order, a group's
+ * rows in `items` order), the pinned-end rows. The Favorites tab's own
+ * rows leave out a favorite that is already pinned or ungrouped, since
+ * every tab lists those. An empty rail browses every unpinned row.
  *
  * **Searching**: matches across every item, whatever tab is current —
- * the pinned-start matches, the matches that belong to no group, one
- * headed section per group in `groups` order, the pinned-end matches.
- * Favorites are not their own section in search: a favorite is found
- * under its group, once.
+ * the pinned-start matches, the ungrouped matches, one headed section
+ * per group in `groups` order, the pinned-end matches. Favorites are
+ * not their own section in search: a favorite is found under its
+ * group, once.
  */
 export const buildCatalogSections = ({
   favorites,
@@ -266,6 +357,8 @@ export const buildCatalogSections = ({
   const groupById = new Map(
     groups.map((group) => [group.id, group] as const),
   )
+
+  const groupIds = new Set(groupById.keys())
 
   const groupLabelOf = (item: CatalogPickerItem) =>
     item.groupId === null
@@ -296,16 +389,17 @@ export const buildCatalogSections = ({
     (item) => item.pinned === undefined,
   )
 
-  const middle: CatalogPickerSection[] = isSearching
-    ? [
-        {
-          items: unpinned.filter(
-            (item) =>
-              item.groupId === null ||
-              !groupById.has(item.groupId),
-          ),
-          key: "ungrouped",
-        },
+  const ungrouped: CatalogPickerSection = {
+    items: unpinned.filter((item) =>
+      isOnEveryTab({ groupIds, item }),
+    ),
+    key: "ungrouped",
+  }
+
+  const middle = ((): CatalogPickerSection[] => {
+    if (isSearching) {
+      return [
+        ungrouped,
         ...groups.map(
           (group): CatalogPickerSection => ({
             heading: group.label,
@@ -316,19 +410,30 @@ export const buildCatalogSections = ({
           }),
         ),
       ]
-    : [
-        {
-          items:
-            tab === undefined
-              ? unpinned
-              : tab.kind === "favorites"
-                ? resolveFavoriteItems({ favorites, items })
-                : unpinned.filter(
-                    (item) => item.groupId === tab.group.id,
-                  ),
-          key: tab?.key ?? "all",
-        },
-      ]
+    }
+
+    if (tab === undefined) {
+      return [{ items: unpinned, key: "all" }]
+    }
+
+    return [
+      ungrouped,
+      {
+        items:
+          tab.kind === "favorites"
+            ? resolveFavoriteItems({
+                favorites,
+                items,
+              }).filter(
+                (item) => !isOnEveryTab({ groupIds, item }),
+              )
+            : unpinned.filter(
+                (item) => item.groupId === tab.group.id,
+              ),
+        key: tab.key,
+      },
+    ]
+  })()
 
   return [
     { items: pinnedStart, key: "pinned-start" },

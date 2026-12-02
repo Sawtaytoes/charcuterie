@@ -5,7 +5,13 @@ import type {
   ReactNode,
   RefObject,
 } from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { SearchInput } from "../SearchInput/SearchInput.tsx"
 import { toClassName } from "../toClassName.ts"
@@ -36,7 +42,7 @@ export type CatalogPickerPanelProps = {
   items: readonly CatalogPickerItem[]
   /** What the picker is for. Names the search field and the list, and (as "<label> groups") the rail. */
   label: string
-  /** Escape on an empty query. */
+  /** Escape on an empty query. The Escape is consumed before this runs, so no enclosing overlay sees it. */
   onDismiss: () => void
   onSelect: (value: string) => void
   searchPlaceholder: string
@@ -103,8 +109,19 @@ const nextEnabledIndex = (
  *   (`aria-pressed`). See `CatalogPickerRail` for why it is not a
  *   `tablist`.
  *
- * Tab and Shift+Tab move between the search field and the rail and
- * nowhere else, so the panel is two tab stops however long the rail is.
+ * Tab and Shift+Tab cycle through the search field, its clear button
+ * while it shows, and the rail, and nowhere else: the panel is two tab
+ * stops (three with a query and a clear button) however long the rail
+ * is.
+ *
+ * ### The highlight follows a value, not a position
+ *
+ * The active row is remembered by its `value`, so a catalog that
+ * refreshes while the panel is open — rows reordered, rows added — keeps
+ * the same row highlighted, and Enter chooses what the person saw. Only
+ * when that row leaves the view, or becomes disabled, is the highlight
+ * reseeded: to the chosen row if the view shows it, else the first
+ * enabled row.
  */
 export const CatalogPickerPanel = ({
   clearIcon,
@@ -184,9 +201,11 @@ export const CatalogPickerPanel = ({
   const indexedSections = useMemo(() => {
     let index = 0
 
-    return sections.map((section) => ({
+    return sections.map((section, sectionIndex) => ({
       ...section,
-      headingId: `${listId}-${section.key}`,
+      // By position, never from the group's `id`: an `id` with a space
+      // in it would split the `aria-labelledby` reference in two.
+      headingId: `${listId}-heading-${sectionIndex}`,
       rows: section.items.map((item) => ({
         id: `${listId}-option-${index}`,
         index: index++,
@@ -205,27 +224,28 @@ export const CatalogPickerPanel = ({
    * takes the top match — the 2026-08-25 `Combobox` rule, a filter
    * owns the highlight.
    */
-  const toSeedIndex = (
+  const toSeedValue = (
     viewRows: readonly { item: CatalogPickerItem }[],
     isQueryLive: boolean,
   ) => {
     if (!isQueryLive && value !== undefined) {
-      const chosenIndex = viewRows.findIndex(
+      const chosenRow = viewRows.find(
         (row) =>
           row.item.value === value &&
           row.item.isDisabled !== true,
       )
 
-      if (chosenIndex >= 0) {
-        return chosenIndex
+      if (chosenRow !== undefined) {
+        return chosenRow.item.value
       }
     }
 
-    return nextEnabledIndex(viewRows, -1, 1)
+    return viewRows[nextEnabledIndex(viewRows, -1, 1)]?.item
+      .value
   }
 
-  const [activeIndex, setActiveIndex] = useState(() =>
-    toSeedIndex(rows, isSearching),
+  const [activeValue, setActiveValue] = useState(() =>
+    toSeedValue(rows, isSearching),
   )
 
   /**
@@ -239,22 +259,41 @@ export const CatalogPickerPanel = ({
       isCentred: boolean
     }>({ attempt: 0, isCentred: !isSearching })
 
-  const resolvedActiveIndex =
-    rows[activeIndex] !== undefined &&
-    rows[activeIndex]?.item.isDisabled !== true
-      ? activeIndex
-      : -1
+  const resolvedActiveIndex = rows.findIndex(
+    (row) =>
+      row.item.value === activeValue &&
+      row.item.isDisabled !== true,
+  )
+
+  // The highlighted row left the view, or was disabled, under a
+  // catalog refresh: reseed it now, during this render, rather than let
+  // Enter fall on nothing or on whatever row took its place.
+  if (resolvedActiveIndex < 0) {
+    const seedValue = toSeedValue(rows, isSearching)
+
+    if (seedValue !== activeValue) {
+      setActiveValue(seedValue)
+    }
+  }
 
   const activeRow =
     resolvedActiveIndex < 0
       ? undefined
       : rows[resolvedActiveIndex]
 
+  const moveActive = (index: number) => {
+    const row = rows[index]
+
+    if (row !== undefined) {
+      setActiveValue(row.item.value)
+    }
+  }
+
   const reseed = (
     nextRows: readonly { item: CatalogPickerItem }[],
     isQueryLive: boolean,
   ) => {
-    setActiveIndex(toSeedIndex(nextRows, isQueryLive))
+    setActiveValue(toSeedValue(nextRows, isQueryLive))
 
     setPendingScroll({
       attempt: 0,
@@ -384,6 +423,14 @@ export const CatalogPickerPanel = ({
     }
   }, [activeRow, pendingScroll])
 
+  const searchBoxRef = useRef<HTMLDivElement>(null)
+
+  /** The search field's clear button, while it shows. */
+  const findClearButton = () =>
+    searchBoxRef.current?.querySelector<HTMLButtonElement>(
+      "button",
+    ) ?? null
+
   const focusRail = () => {
     const rail = railRef.current
 
@@ -400,10 +447,46 @@ export const CatalogPickerPanel = ({
     return target !== null
   }
 
+  /**
+   * The element inside the panel that last took focus, and whether it
+   * was on the rail. A catalog refresh can take that element away — a
+   * rail button whose group lost its last row — and the browser then
+   * drops focus on `<body>`, outside the panel. The layout effect below
+   * puts it back, before anything is painted.
+   */
+  const lastFocusRef = useRef<null | {
+    element: HTMLElement
+    isOnRail: boolean
+  }>(null)
+
+  useLayoutEffect(() => {
+    const lastFocus = lastFocusRef.current
+
+    if (
+      lastFocus === null ||
+      lastFocus.element.isConnected ||
+      (document.activeElement !== null &&
+        document.activeElement !== document.body)
+    ) {
+      return
+    }
+
+    lastFocusRef.current = null
+
+    if (!(lastFocus.isOnRail && focusRail())) {
+      inputRef.current?.focus()
+    }
+  })
+
   const handleEscape = (
     keyboardEvent: ReactKeyboardEvent<HTMLElement>,
   ) => {
     keyboardEvent.preventDefault()
+
+    // Handled here, so it goes no further: an enclosing `Dialog` or
+    // `Modal` listens for Escape on the document, and would close
+    // under the picker on the same key press.
+    keyboardEvent.stopPropagation()
 
     if (query.length > 0) {
       changeQuery("")
@@ -417,12 +500,21 @@ export const CatalogPickerPanel = ({
   const handleSearchKeyDown = (
     keyboardEvent: ReactKeyboardEvent<HTMLInputElement>,
   ) => {
-    const lastIndex = rows.length - 1
+    // An input method editor is mid-word: its Enter commits the word,
+    // its Escape cancels it, and its arrows move its own candidates.
+    // None of them is the picker's. (`keyCode` 229 is the "IME busy"
+    // code browsers report on the keydown that ends a composition.)
+    if (
+      keyboardEvent.nativeEvent.isComposing ||
+      keyboardEvent.keyCode === 229
+    ) {
+      return
+    }
 
     switch (keyboardEvent.key) {
       case "ArrowDown": {
         keyboardEvent.preventDefault()
-        setActiveIndex(
+        moveActive(
           nextEnabledIndex(rows, resolvedActiveIndex, 1),
         )
 
@@ -430,7 +522,7 @@ export const CatalogPickerPanel = ({
       }
       case "ArrowUp": {
         keyboardEvent.preventDefault()
-        setActiveIndex(
+        moveActive(
           resolvedActiveIndex < 0
             ? nextEnabledIndex(rows, rows.length, -1)
             : nextEnabledIndex(
@@ -442,20 +534,8 @@ export const CatalogPickerPanel = ({
 
         return
       }
-      case "Home": {
-        keyboardEvent.preventDefault()
-        setActiveIndex(nextEnabledIndex(rows, -1, 1))
-
-        return
-      }
-      case "End": {
-        keyboardEvent.preventDefault()
-        setActiveIndex(
-          nextEnabledIndex(rows, lastIndex + 1, -1),
-        )
-
-        return
-      }
+      // Home and End are not here: they move the caret, as in any text
+      // field and in `Combobox` (the APG editable-combobox contract).
       case "Enter": {
         if (activeRow === undefined) {
           return
@@ -472,6 +552,15 @@ export const CatalogPickerPanel = ({
         return
       }
       case "Tab": {
+        // Forward, a showing clear button is next in the page's own
+        // order, so the browser takes it there.
+        if (
+          !keyboardEvent.shiftKey &&
+          findClearButton() !== null
+        ) {
+          return
+        }
+
         if (focusRail()) {
           keyboardEvent.preventDefault()
         }
@@ -482,10 +571,56 @@ export const CatalogPickerPanel = ({
     }
   }
 
+  /**
+   * Keys on the clear button, which `SearchInput` draws: Tab goes on to
+   * the rail (Shift+Tab goes back to the field by itself), and Escape
+   * does what it does in the field.
+   */
+  const handleSearchBoxKeyDown = (
+    keyboardEvent: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
+    const clearButton = findClearButton()
+
+    if (
+      clearButton === null ||
+      keyboardEvent.target !== clearButton
+    ) {
+      return
+    }
+
+    if (keyboardEvent.key === "Escape") {
+      // The clear button leaves with the query: move off it first.
+      inputRef.current?.focus()
+
+      handleEscape(keyboardEvent)
+
+      return
+    }
+
+    if (
+      keyboardEvent.key === "Tab" &&
+      !keyboardEvent.shiftKey &&
+      focusRail()
+    ) {
+      keyboardEvent.preventDefault()
+    }
+  }
+
   const hasRows = rows.length > 0
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    // biome-ignore lint/a11y/noStaticElementInteractions: only records which control inside took focus (see `lastFocusRef`); the controls themselves are the focusable elements.
+    <div
+      className="flex min-h-0 min-w-0 flex-1"
+      onFocus={(focusEvent) => {
+        lastFocusRef.current = {
+          element: focusEvent.target,
+          isOnRail:
+            railRef.current?.contains(focusEvent.target) ??
+            false,
+        }
+      }}
+    >
       {tabs.length > 0 ? (
         <CatalogPickerRail
           currentTabKey={
@@ -494,8 +629,18 @@ export const CatalogPickerPanel = ({
           itemSize={itemSize}
           label={`${label} groups`}
           onEscape={handleEscape}
-          onLeave={() => {
-            inputRef.current?.focus()
+          onLeave={(isBackward) => {
+            // Backward from the rail is the clear button while it
+            // shows, the field otherwise; forward is the field.
+            const clearButton = isBackward
+              ? findClearButton()
+              : null
+
+            if (clearButton === null) {
+              inputRef.current?.focus()
+            } else {
+              clearButton.focus()
+            }
           }}
           onShowTab={showTab}
           ref={railRef}
@@ -504,7 +649,12 @@ export const CatalogPickerPanel = ({
       ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="shrink-0 border-border-subtle border-b p-1.5">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for keys bubbling up from the clear button inside, which is the focusable control. */}
+        <div
+          className="shrink-0 border-border-subtle border-b p-1.5"
+          onKeyDown={handleSearchBoxKeyDown}
+          ref={searchBoxRef}
+        >
           <SearchInput
             aria-activedescendant={activeRow?.id}
             aria-autocomplete="list"
@@ -567,7 +717,7 @@ export const CatalogPickerPanel = ({
                       row.index !== resolvedActiveIndex &&
                       row.item.isDisabled !== true
                     ) {
-                      setActiveIndex(row.index)
+                      setActiveValue(row.item.value)
                     }
                   }}
                 />

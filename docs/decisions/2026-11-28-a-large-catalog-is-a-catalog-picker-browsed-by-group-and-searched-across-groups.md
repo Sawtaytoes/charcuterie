@@ -15,8 +15,8 @@ that brought it.
 - **The trigger** is a `Picker`-style button showing the chosen item's mark and label, named
   `"<label>: <chosen label>"`.
 - **The panel** has a vertical **rail** on the inline start — a **Favorites** tab first, when
-  `favorites` resolves to any item, then one tab per group in `groups` order, leaving off a
-  group with no rows — and beside it a **search field** over the **list** for the current tab.
+  `favorites` resolves to any item (a pinned one counts), then one tab per group in `groups`
+  order, leaving off a group with no rows — and beside it a **search field** over the **list** for the current tab.
   A row shows the group's mark (the app's icon, or an initials badge), the label, an optional
   description, a star on a favorite, and a check on the chosen row.
 - **Typing searches every item**, whatever tab is current: a case-insensitive substring match
@@ -25,16 +25,27 @@ that brought it.
   their group, not as a section. While a query is live, no rail tab is current.
 - **Pinned rows** (`pinned: "start" | "end"`) sit at the top or bottom of every tab, and of the
   search results when they match.
-- **Opening** lands on Favorites when the chosen value is a favorite or a pinned row; else on
-  the chosen row's group; else on Favorites; else on the first group. The chosen row is
-  highlighted and centred, the rule a `Combobox` follows
+- **Ungrouped rows** (`groupId: null`, or a `groupId` naming no group) sit on every tab, after
+  the pinned-start rows, and at the same place in search results. Every row is in some view,
+  and each view lists a row once: a pinned or ungrouped favorite is not repeated on Favorites.
+- **One value, one row.** Item values are unique across the catalog and group ids across
+  `groups`. A repeat is dropped — the first one wins everywhere — with a `console.warn`.
+- **Opening** starts a fresh session every time: an empty query, even when the last panel is
+  still fading out. It lands on Favorites when the chosen value is a favorite or a row every
+  tab lists; else on the chosen row's group; else on Favorites; else on the first group. The
+  chosen row is highlighted and centred, the rule a `Combobox` follows
   ([2026-08-25](2026-08-25-a-combobox-opens-on-its-chosen-option-not-the-top-of-the-list.md)).
+  Disabling an open picker closes it.
+- **The highlight follows a value.** A catalog refresh that reorders rows keeps the same row
+  highlighted; only a highlighted row that leaves the view or becomes disabled reseeds it.
 - **The ARIA shape**: the trigger opens a `role="dialog"` named by the trigger. The search
   field is a `role="combobox"` that keeps focus and moves `aria-activedescendant` through one
   `role="listbox"`, the `Combobox` contract; search results are labelled `role="group"`s in
   it. The rail is a vertical **`role="toolbar"` of `aria-pressed` buttons**, one tab stop.
-  Tab and Shift+Tab move between the search field and the rail. Escape clears a query, then
-  closes, and focus returns to the trigger.
+  Tab and Shift+Tab cycle through the search field, its clear button while it shows, and the
+  rail. Escape clears a query, then closes, and focus returns to the trigger; the picker
+  consumes that Escape, so an enclosing `Dialog` does not close with it. Home and End move the
+  caret, as in `Combobox`, and keys that end an input method composition are not shortcuts.
 
 `CatalogPicker` sits beside `Picker` and `Combobox` and replaces neither. A short list is still
 a `Picker`; one flat list that wants a filter is still a `Combobox`.
@@ -90,6 +101,8 @@ to 60. A catalog that needs windowing is a change to this component and a new re
   the rail and narrows the list.
 - `clearIcon` is optional, as on `CommandPalette`: without one there is no clear button, and
   Escape clears.
+- The trigger's chevron is the same inline SVG `Picker` draws, not a shipped icon or a typed
+  glyph: it is a drawing, not a symbol character a font can lack.
 
 ## Evidence
 

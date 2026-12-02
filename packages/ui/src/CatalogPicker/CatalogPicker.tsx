@@ -9,7 +9,7 @@ import type {
   ComponentPropsWithRef,
   ReactNode,
 } from "react"
-import { useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "../Button/Button.tsx"
 import { PANEL_SURFACE_CLASS } from "../Overlay/overlayPanelClass.ts"
@@ -18,9 +18,10 @@ import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
 import { toClassName } from "../toClassName.ts"
 import { CatalogPickerMark } from "./CatalogPickerMark.tsx"
 import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
-import type {
-  CatalogPickerGroup,
-  CatalogPickerItem,
+import {
+  type CatalogPickerGroup,
+  type CatalogPickerItem,
+  toUniqueCatalog,
 } from "./catalogPickerView.ts"
 
 export type {
@@ -68,10 +69,18 @@ export type CatalogPickerProps = Omit<
   favorites?: readonly string[]
   /** The Favorites tab's accessible name and tooltip. Default "Favorites". */
   favoritesLabel?: string
-  /** The rail, top to bottom (after Favorites). A group with no rows is left off. */
+  /**
+   * The rail, top to bottom (after Favorites). A group with no rows is
+   * left off. Each `id` must be unique: a repeated one is dropped (the
+   * first wins), with a console warning.
+   */
   groups: readonly CatalogPickerGroup[]
   isDisabled?: boolean
-  /** Everything that can be chosen. A group's rows keep this order. */
+  /**
+   * Everything that can be chosen. A group's rows keep this order. Each
+   * `value` must be unique across the catalog: a repeated one is
+   * dropped (the first wins), with a console warning.
+   */
   items: readonly CatalogPickerItem[]
   /**
    * What the control is FOR — "Agent", "Model". Not the current value.
@@ -123,15 +132,25 @@ const PANEL_MAX_WIDTH_PX = 416
  * focus stays in the field, and the arrows move
  * `aria-activedescendant` — the `Combobox` contract. The rail is a
  * vertical `role="toolbar"` of `aria-pressed` buttons, and Tab moves
- * between the field and the rail. Escape clears a query, then closes,
- * and focus returns to the trigger.
+ * between the field, its clear button and the rail. Escape clears a
+ * query, then closes, and focus returns to the trigger. The picker
+ * consumes every Escape it handles, so one inside a `Dialog` never
+ * closes the dialog too.
  *
  * ### Opening
  *
- * The panel lands on Favorites when the chosen value is a favorite or a
- * pinned row, else on the chosen row's group, else on Favorites, else
- * on the first group; and the chosen row is centred in the list, as a
- * `Combobox` opens on its chosen option.
+ * Every open is a fresh start: an empty query, and the tab below. The
+ * panel lands on Favorites when the chosen value is a favorite or a row
+ * listed on every tab (pinned, or in no group), else on the chosen
+ * row's group, else on Favorites, else on the first group; and the
+ * chosen row is centred in the list, as a `Combobox` opens on its
+ * chosen option.
+ *
+ * ### One value, one row
+ *
+ * An item's `value` and a group's `id` must each be unique. A repeat is
+ * dropped — the first one wins, in the trigger, the list and Favorites
+ * alike — and the picker warns in the console.
  *
  * ### Not windowed
  *
@@ -146,9 +165,9 @@ export const CatalogPicker = ({
   emptyLabel = "No matches",
   favorites = [],
   favoritesLabel = "Favorites",
-  groups,
+  groups: givenGroups,
   isDisabled = false,
-  items,
+  items: givenItems,
   label,
   onChange,
   placeholder,
@@ -158,9 +177,63 @@ export const CatalogPicker = ({
   value,
   ...buttonProps
 }: CatalogPickerProps): ReactNode => {
-  const { hide, isVisible, toggle } = useVisibility()
+  const {
+    duplicateGroupIds,
+    duplicateItemValues,
+    groups,
+    items,
+  } = useMemo(
+    () =>
+      toUniqueCatalog({
+        groups: givenGroups,
+        items: givenItems,
+      }),
+    [givenGroups, givenItems],
+  )
+
+  const duplicateWarning = [
+    duplicateItemValues.length === 0
+      ? ""
+      : `item values ${JSON.stringify(duplicateItemValues)}`,
+    duplicateGroupIds.length === 0
+      ? ""
+      : `group ids ${JSON.stringify(duplicateGroupIds)}`,
+  ]
+    .filter((part) => part !== "")
+    .join(" and ")
+
+  useEffect(() => {
+    if (duplicateWarning !== "") {
+      console.warn(
+        `CatalogPicker: ${duplicateWarning} repeat. A value names one row, so only the first of each is kept.`,
+      )
+    }
+  }, [duplicateWarning])
+
+  /**
+   * Bumped on every open, and the panel's `key`: a panel still fading
+   * out when the picker reopens is replaced, not revived, so its old
+   * query and tab never come back.
+   */
+  const [session, setSession] = useState(0)
+
+  const { hide, isVisible, toggle } = useVisibility({
+    onChange: (isNextVisible) => {
+      if (isNextVisible) {
+        setSession((previous) => previous + 1)
+      }
+    },
+  })
 
   const isOpen = isVisible && !isDisabled
+
+  // Disabling closes the picker for good, rather than hiding it until
+  // it is enabled again: re-enabling should not open it unasked.
+  useEffect(() => {
+    if (isDisabled) {
+      hide()
+    }
+  }, [hide, isDisabled])
 
   const itemSize = usePanelItemSize(size)
 
@@ -287,6 +360,7 @@ export const CatalogPicker = ({
                 inputRef={inputRef}
                 itemSize={itemSize}
                 items={items}
+                key={session}
                 label={label}
                 onDismiss={hide}
                 onSelect={choose}
