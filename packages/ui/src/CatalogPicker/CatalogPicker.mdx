@@ -28,7 +28,8 @@ name" without making the person know the provider first.
 ## The shape
 
 - **The trigger** shows the chosen item's mark and label, and is named
-  `"<label>: <chosen label>"`, as `Picker`'s is. Query it as
+  `"<label>: <chosen label>"`, as `Picker`'s is, then `", <group label>"` when the chosen
+  item has a group — `"Agent: Lumen 4, Contoso"`. Query it as
   `getByRole("button", { name: /^Agent: / })`.
 - **The rail**, on the inline start: a **Favorites** star first (only when `favorites`
   resolves to at least one item, a pinned one included), then one button per group, in
@@ -120,6 +121,24 @@ The trigger opens a `role="dialog"` named by the trigger. The search field is a
 `role="combobox"` that keeps focus and moves `aria-activedescendant` through a
 `role="listbox"` — the `Combobox` contract — and search results are labelled
 `role="group"`s inside that listbox.
+
+### A row's name says its group
+
+The mark beside a row is decorative, so the group is said in words. A row is named by its
+label, then its description, then its group: `"Lumen 4 ct-lumen-4, Contoso"` and
+`"Lumen 4 Work account, Contoso (Work)"`. Two accounts that both star "Opus" give Favorites
+two rows that look the same and are named apart — `"Opus, Team One"` and
+`"Opus, Team Two"` — and the trigger names the chosen one's group the same way. A row with no
+group, or whose group is missing, has no suffix.
+
+The name is an `aria-label` built from the same strings the row shows, in the same order. It
+is not a `VisuallyHidden` suffix: an `sr-only` span is laid out as a block, so browsers name
+the row `"Opus , Team Two"`, with a space before the comma, and an exact query misses it.
+
+```ts
+getByRole("option", { name: "Opus, Team Two" })
+getByRole("button", { name: "Agent: Opus, Team Two" })
+```
 
 The rail looks like tabs but is a vertical **`role="toolbar"` of `aria-pressed`
 buttons**. A tablist has to have a selected tab, and while a search runs none of them is

@@ -1,0 +1,65 @@
+# A `CatalogPicker`'s row and trigger say their group in words
+
+**Status:** Accepted
+**Date:** 2026-12-01
+**Type:** Component · Accessibility
+**Supersedes:** —
+**Superseded by:** —
+**Extends:** [2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md](2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md) — every clause there stands; this adds the group to two accessible names
+
+## Decision
+
+The group a row belongs to is part of its **accessible name**, wherever the row appears: on
+its group's tab, on Favorites, and in search results.
+
+- **A row** is named `"<label>"`, then `" <description>"` when it has one, then
+  `", <group label>"` when it has a group — for example `"Opus, Team Two"` or
+  `"Lumen 4 Work account, Contoso (Work)"`.
+- **The trigger** is named `"<label>: <chosen label>"`, then `", <group label>"` when the
+  chosen item has a group — for example `"Agent: Opus, Team Two"`. The dialog it opens is
+  named by the trigger, so it carries the group too.
+- **No group, no suffix.** An item with `groupId: null`, or whose `groupId` names no group,
+  is named exactly as before.
+- **The row's name is an `aria-label`**, built from those same strings, not a
+  `VisuallyHidden` suffix.
+
+## Context
+
+An independent review of a consumer app found the gap. The row's group badge is decorative
+(`aria-hidden`), so a row's name was its label and description alone. Two accounts of one
+provider that both star a model gave Favorites two options with the same name, and the
+trigger read the same for either. A screen reader user, or an agent that drives the page by
+accessible name, could not tell which account they were choosing or had chosen.
+
+## Why
+
+**The group is the part that tells the rows apart.** The badge and the accent ring say it to
+the eye; nothing said it to assistive technology. Putting it in the name, rather than in
+`aria-describedby`, means that `getByRole("option", { name })` finds exactly one row, which
+is this library's agent-drivability rule.
+
+**An `aria-label`, because a `VisuallyHidden` suffix leaves a stray space.** The first
+version added `<VisuallyHidden>, Team Two</VisuallyHidden>` after the description. Tailwind's
+`sr-only` is absolutely positioned, so the span is laid out as a block, and Chromium's own
+accessibility tree, Playwright's `ariaSnapshot`, and Testing Library all named the row
+`"Opus , Team Two"` — with a space before the comma. An agent that asked for
+`"Opus, Team Two"` found nothing. The `aria-label` is the same strings the row shows, in
+the order it shows them, so the name still begins with the visible label (WCAG 2.5.3, Label
+in Name).
+
+**The trigger and the row say it the same way**, so the name an agent reads on the row it
+clicks is the name it then reads on the trigger.
+
+## Consequences
+
+- A consumer test that queries the trigger or an option by its exact old name must add the
+  group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
+- The row's visible text is unchanged, so a test that reads `textContent` is unaffected.
+- `CatalogPicker.test.tsx` covers two groups' same-label favorites, the trigger and dialog
+  naming the chosen row's group, and rows with no group or a missing group.
+
+## Evidence
+
+A reviewer's finding on a consumer app's "Agent" picker, relayed in the implementation
+brief: two accounts that both star "Opus" gave Favorites two options named "Opus", and the
+trigger read "Agent: Opus" for either.
