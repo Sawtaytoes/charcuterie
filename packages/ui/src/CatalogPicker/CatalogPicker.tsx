@@ -86,7 +86,8 @@ export type CatalogPickerProps = Omit<
   /**
    * What the control is FOR — "Agent", "Model". Not the current value.
    * The trigger is named `"<label>: <chosen label>"`, as in `Picker`,
-   * then `", <group label>"` when the chosen item has a group; the
+   * then `", <group label>"` when the chosen item's group has a label
+   * that is not blank; the
    * search field and the list are named `label`.
    */
   label: string
@@ -136,8 +137,8 @@ const PANEL_MAX_WIDTH_PX = 416
  * vertical `role="toolbar"` of `aria-pressed` buttons, and Tab moves
  * between the field, its clear button and the rail. Escape clears a
  * query, then closes, and focus returns to the trigger. A row is
- * named by its label, its description and then its group, and the
- * trigger by the chosen row's label and group: the mark is decorative,
+ * named by its label, its description and then its group's label (when
+ * not blank), and the trigger by the chosen row's label and group: the mark is decorative,
  * so two groups' same-label rows must not read alike. The picker
  * consumes every Escape it handles, so one inside a `Dialog` never
  * closes the dialog too.

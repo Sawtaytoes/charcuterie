@@ -77,8 +77,9 @@ export const CatalogPickerOption = ({
       // The row's text, then its group in words: the badge is
       // decorative, and two groups' "Opus" in Favorites must not read
       // alike. An `aria-label`, not a `VisuallyHidden` suffix: an
-      // `sr-only` span is laid out as a block, so every engine names
-      // the row "Opus , Team" with a space before the comma.
+      // `sr-only` span is laid out as a block, so Chromium, Playwright,
+      // and Testing Library named the row "Opus , Team", with a space
+      // before the comma.
       aria-label={toGroupedName(
         `${label}${hasDescription ? ` ${description}` : ""}`,
         group,

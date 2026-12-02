@@ -5,7 +5,7 @@
 **Type:** Component · Accessibility
 **Supersedes:** —
 **Superseded by:** —
-**Extends:** [2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md](2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md) — every clause there stands except the trigger's name, `"<label>: <chosen label>"`, which now ends with the chosen item's group label; this also adds the group to a row's name
+**Extends:** [2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md](2026-11-28-a-large-catalog-is-a-catalog-picker-browsed-by-group-and-searched-across-groups.md) — every clause there stands except the trigger's name, `"<label>: <chosen label>"`, which now ends with the chosen item's group label when that label is not blank; this also adds the group to a row's name
 
 ## Decision
 
@@ -13,13 +13,14 @@ The group a row belongs to is part of its **accessible name**, wherever the row 
 its group's tab, on Favorites, and in search results.
 
 - **A row** is named `"<label>"`, then `" <description>"` when it has one, then
-  `", <group label>"` when it has a group — for example `"Opus, Team Two"` or
+  `", <group label>"` when it has a group whose label is not blank — for example
+  `"Opus, Team Two"` or
   `"Lumen 4 Work account, Contoso (Work)"`.
 - **The trigger** is named `"<label>: <chosen label>"`, then `", <group label>"` when the
-  chosen item has a group — for example `"Agent: Opus, Team Two"`. The dialog it opens is
+  chosen item has a group whose label is not blank — for example `"Agent: Opus, Team Two"`. The dialog it opens is
   named by the trigger, so it carries the group too.
-- **No group, no suffix.** An item with `groupId: null`, or whose `groupId` names no group,
-  is named exactly as before.
+- **No group, no suffix.** An item with `groupId: null`, whose `groupId` names no group, or
+  whose group's label is blank, is named exactly as before.
 - **The row's name is an `aria-label`**, built from those same strings, not a
   `VisuallyHidden` suffix.
 
@@ -33,8 +34,8 @@ accessible name, could not tell which account they were choosing or had chosen.
 
 ## Why
 
-**The group is the part that tells the rows apart.** The badge and the accent ring say it to
-the eye; nothing said it to assistive technology. Putting it in the name, rather than in
+**The group is the part that tells the rows apart.** The row's mark (the group's badge or
+icon, unless the item has its own) and accent ring say it to the eye; nothing said it to assistive technology. Putting it in the name, rather than in
 `aria-describedby`, means that `getByRole("option", { name })` tells two accounts' "Opus"
 apart, which is this library's agent-drivability rule. A query that matches the whole name
 (Testing Library's default, or Playwright's `exact: true`) finds exactly one row when the
@@ -47,8 +48,8 @@ version added `<VisuallyHidden>, Team Two</VisuallyHidden>` after the descriptio
 accessibility tree, Playwright's `ariaSnapshot`, and Testing Library all named the row
 `"Opus , Team Two"` — with a space before the comma. An agent that asked for
 `"Opus, Team Two"` found nothing. The `aria-label` is the row's label and description, in
-the order the row shows them, then the group's label, which the row shows only as a
-decorative badge. The name still begins with the visible label (WCAG 2.5.3, Label in Name).
+the order the row shows them, then the group's label; the mark beside them is decorative
+(`aria-hidden`), whether it is the group's badge or icon or the item's own. The name still begins with the visible label (WCAG 2.5.3, Label in Name).
 
 **The trigger and the row say the group the same way**: both names give the item's label and
 end with `", <group label>"`. The row puts its description between the two; the trigger
@@ -58,8 +59,9 @@ checks the trigger by the label and group, not by the row's whole name.
 
 ## Consequences
 
-- A consumer test that queries the trigger or a grouped option by its exact old name must
-  add the group; an ungrouped option's name is unchanged. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
+- A consumer test that queries the trigger, the dialog, or an option by its exact old name
+  must add the group when the item's group has a label that is not blank; every other name
+  is unchanged. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
 - The row's visible text is unchanged, so a test that reads `textContent` is unaffected,
   except for a description that is only whitespace: its empty span is no longer drawn.
 - Trailing spaces before the group's comma go, so `"Preview "` in Team Two reads
@@ -71,8 +73,9 @@ checks the trigger by the label and group, not by the row's whole name.
   "Opus" in Team Two. No suffix can rule that out, since a label can contain any text. The
   trigger does not say the description, so the catalog gives such rows, or their groups,
   distinct labels.
-- A blank group label or description adds nothing, so a name never has a bare comma or a
-  space before its comma.
+- A blank group label or description adds nothing, so the comma the picker adds never
+  stands alone or follows a space. A label or description that itself ends in a comma keeps
+  it.
 - It is a minor release: the trigger's documented name format changes.
 - `CatalogPicker.test.tsx` covers two groups' same-label favorites, the trigger and dialog
   naming the chosen row's group, and rows with no group or a missing group.

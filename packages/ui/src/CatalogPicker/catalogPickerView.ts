@@ -448,9 +448,9 @@ export const buildCatalogSections = ({
 
 /**
  * A row's or the trigger's accessible name: its text, then the group
- * in words — `"Opus, Team Two"`. The text's trailing spaces go, so a
- * comma never follows a space; no group, or a group whose label is
- * blank, leaves the text as it is, so a name never ends in a bare
+ * in words — `"Opus, Team Two"`. The text's trailing spaces go, so the
+ * comma this adds never follows a space; no group, or a group whose
+ * label is blank, leaves the text as it is, so this never adds a bare
  * comma.
  */
 export const toGroupedName = (
