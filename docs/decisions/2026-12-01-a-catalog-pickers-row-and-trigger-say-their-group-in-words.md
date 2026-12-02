@@ -55,6 +55,12 @@ clicks is the name it then reads on the trigger.
 - A consumer test that queries the trigger or an option by its exact old name must add the
   group. A regular expression anchored at the start, such as `/^Agent: /`, still matches.
 - The row's visible text is unchanged, so a test that reads `textContent` is unaffected.
+- Names are distinct only when labels are distinct within each group and no label already
+  ends in `, <a group's label>`. An ungrouped row labelled "Opus, Team Two" reads the same
+  as "Opus" in Team Two. No suffix can rule that out, since any label can contain it, and two
+  ungrouped rows with one label already read alike; the catalog gives such rows distinct
+  labels or descriptions.
+- It is a minor release: the trigger's documented name format changes.
 - `CatalogPicker.test.tsx` covers two groups' same-label favorites, the trigger and dialog
   naming the chosen row's group, and rows with no group or a missing group.
 

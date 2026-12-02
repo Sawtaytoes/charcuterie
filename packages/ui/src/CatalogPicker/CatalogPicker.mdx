@@ -122,6 +122,16 @@ The trigger opens a `role="dialog"` named by the trigger. The search field is a
 `role="listbox"` — the `Combobox` contract — and search results are labelled
 `role="group"`s inside that listbox.
 
+The rail looks like tabs but is a vertical **`role="toolbar"` of `aria-pressed`
+buttons**. A tablist has to have a selected tab, and while a search runs none of them is
+true; and a tab controls a tab panel, while what the rail changes is a listbox that the
+search field drives too. A toolbar of toggle buttons says what is true — switches that
+change what the list shows — and brings the APG keyboard contract with it: one tab stop,
+the arrows move, Enter and Space press.
+
+A mouse click on a rail button does not take focus from the search field, so a person can
+click a group and keep typing or arrowing.
+
 ### A row's name says its group
 
 The mark beside a row is decorative, so the group is said in words. A row is named by its
@@ -140,15 +150,10 @@ getByRole("option", { name: "Opus, Team Two" })
 getByRole("button", { name: "Agent: Opus, Team Two" })
 ```
 
-The rail looks like tabs but is a vertical **`role="toolbar"` of `aria-pressed`
-buttons**. A tablist has to have a selected tab, and while a search runs none of them is
-true; and a tab controls a tab panel, while what the rail changes is a listbox that the
-search field drives too. A toolbar of toggle buttons says what is true — switches that
-change what the list shows — and brings the APG keyboard contract with it: one tab stop,
-the arrows move, Enter and Space press.
-
-A mouse click on a rail button does not take focus from the search field, so a person can
-click a group and keep typing or arrowing.
+Names are distinct when labels are distinct within each group and no label already ends in
+`, <a group's label>`. An ungrouped row labelled `"Opus, Team Two"` reads the same as `"Opus"`
+in Team Two, as two ungrouped rows with one label always have; give such rows distinct
+labels or descriptions.
 
 ## Icons, badges and accent colors
 

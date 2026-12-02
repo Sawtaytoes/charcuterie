@@ -1,5 +1,5 @@
 ---
-"@charcuterie/ui": patch
+"@charcuterie/ui": minor
 ---
 
 `CatalogPicker`: a row and the trigger now say their group in their accessible names. The group badge is decorative, so two groups' rows with the same label, such as two accounts that both star "Opus" in Favorites, used to read identically, and so did the trigger.
