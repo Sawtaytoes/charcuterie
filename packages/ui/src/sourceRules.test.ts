@@ -26,7 +26,10 @@ const packagesDirectory = resolve(packageDirectory, "..")
 
 type PackageManifest = {
   dependencies?: Record<string, string>
-  exports?: Record<string, string | null | { source?: string }>
+  exports?: Record<
+    string,
+    string | null | { source?: string }
+  >
   peerDependencies?: Record<string, string>
 }
 
