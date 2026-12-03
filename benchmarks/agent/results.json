@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-03",
+  "agent": "claude",
+  "tools": "playwright",
+  "versions": {
+    "node": "v26.13.1",
+    "agent": "2.1.332",
+    "model": "claude-sonnet-4-6",
+    "chromium": "156.0.8078.108",
+    "chromiumSandbox": "disabled",
+    "viewport": "1280x900",
+    "mcp": "0.0.86",
+    "playwright": "1.66.0-alpha-2026-11-18"
+  },
+  "runs": [
+    {
+      "run": 1,
+      "status": "completed",
+      "toolCalls": 30,
+      "toolErrors": 5,
+      "toolOutputChars": 29066,
+      "wallMs": 69230,
+      "inputTokens": 398325,
+      "outputTokens": 2681,
+      "totalTokens": 401006,
+      "costUsd": 0.24482849999999998,
+      "isCorrect": true,
+      "saves": 1
+    },
+    {
+      "run": 2,
+      "status": "completed",
+      "toolCalls": 27,
+      "toolErrors": 3,
+      "toolOutputChars": 24175,
+      "wallMs": 65678,
+      "inputTokens": 335874,
+      "outputTokens": 2384,
+      "totalTokens": 338258,
+      "costUsd": 0.2089704,
+      "isCorrect": true,
+      "saves": 1
+    },
+    {
+      "run": 3,
+      "status": "completed",
+      "toolCalls": 50,
+      "toolErrors": 23,
+      "toolOutputChars": 46494,
+      "wallMs": 162705,
+      "inputTokens": 889176,
+      "outputTokens": 7779,
+      "totalTokens": 896955,
+      "costUsd": 0.5345568,
+      "isCorrect": true,
+      "saves": 1
+    }
+  ],
+  "medians": {
+    "toolCalls": 30,
+    "toolErrors": 5,
+    "toolOutputChars": 29066,
+    "wallMs": 69230,
+    "inputTokens": 398325,
+    "outputTokens": 2681,
+    "totalTokens": 401006,
+    "costUsd": 0.24482849999999998
+  },
+  "correct": 3
+}
