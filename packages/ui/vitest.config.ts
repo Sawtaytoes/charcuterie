@@ -18,7 +18,10 @@ import { defineConfig } from "vitest/config"
 export default defineConfig({
   test: {
     name: "ui",
-    include: ["src/**/*.test.ts"],
+    include: [
+      "src/**/*.test.ts",
+      "scripts/packageDocs.test.mjs",
+    ],
     exclude: ["**/node_modules/**", "**/dist/**"],
   },
 })

@@ -1,0 +1,211 @@
+# Usage notes for public logic exports
+
+The package build combines these examples with the published declarations. Run hook examples inside a component or another hook.
+
+## useClonedChild
+
+Use this for a slot that adds props to exactly one element. For ordinary composition, render children directly. Pass the accessibility props the child needs and make sure it forwards them to its DOM element. The hook merges event handlers and refs.
+
+```tsx
+import type { ReactElement } from "react"
+
+function Slot({ child, isVisible }: { child: ReactElement; isVisible: boolean }) {
+  return useClonedChild(child, { "aria-expanded": isVisible })
+}
+```
+
+## useColorScheme
+
+Use this to build a custom scheme control. Use `ColorSchemeSwitcher` from UI for a complete control. The hook stores the preference and resolves `system` with an injected resolver. Expose the selected preference in a labeled control.
+
+```ts
+const { mode, setMode } = useColorScheme({ mode: "system" })
+// Call setMode("dark") from the user's selection handler.
+```
+
+## useFlipList
+
+Use this to animate reordering of existing DOM children. For entry and exit animation, use UI's `useListMotion`. Give each child a stable key. Preserve DOM reading order and focus as items move. The hook respects the reduced-motion duration tokens.
+
+```tsx
+function SortableNames({ names }: { names: readonly string[] }) {
+  const listRef = useFlipList<HTMLUListElement>({ signature: names.join(",") })
+  return <ul ref={listRef}>{names.map((name) => <li data-flip-key={name} key={name}>{name}</li>)}</ul>
+}
+```
+
+## useLatestRef
+
+Use this to read the latest committed value from a callback that outlives a render. Use reactive state for values that must update the UI. The ref has no DOM or accessibility behavior.
+
+```tsx
+function useSaveHandler(onSave: () => void) {
+  const onSaveRef = useLatestRef(onSave)
+  return () => onSaveRef.current()
+}
+```
+
+## useLinkedIds
+
+Use this to wire IDs between a trigger and a target that can mount independently. For a single static pair, an ID from `useUniqueId` is enough. Register actual DOM IDs, return the registration cleanup from an effect, and apply the returned ARIA values.
+
+```tsx
+import { useEffect } from "react"
+
+function usePanelIds(triggerId: string, panelId: string) {
+  const { ariaControls, ariaLabelledBy, registerTarget, registerTrigger } = useLinkedIds()
+  useEffect(() => registerTrigger(triggerId), [registerTrigger, triggerId])
+  useEffect(() => registerTarget(panelId), [registerTarget, panelId])
+  return { ariaControls, ariaLabelledBy }
+}
+```
+
+## useLongPress
+
+Use this to add a second touch or pen action to an existing surface. Use an ordinary action control for the primary action. Spread all the handlers on the target and give keyboard users a named control that performs the secondary action.
+
+```tsx
+import type { LongPressPoint } from "@charcuterie/logic"
+
+function Item({ openAt, openItem }: { openAt: (point: LongPressPoint) => void; openItem: () => void }) {
+  const hold = useLongPress({ onLongPress: openAt })
+  return <button {...hold} onClick={openItem} type="button">Open item</button>
+}
+```
+
+## useMediaQuery
+
+Use this when application behavior depends on an environment query. Use a CSS media query when only styling changes. Pass a stable matcher for the environment. Keep focus reachable when a layout changes.
+
+```ts
+import { matchMediaMatcher } from "@charcuterie/logic/browser"
+import { useState } from "react"
+
+const [matcher] = useState(() => matchMediaMatcher("(min-width: 48rem)"))
+const { isMatching } = useMediaQuery({ matcher, isMatching: false })
+```
+
+## useMultiplePicker
+
+Use this when several registered values can stay selected. Use `useSinglePicker` for exclusive selection. The hook manages selection state. The caller implements focus, keyboard interaction, and the checked or selected attributes appropriate to the control.
+
+```tsx
+import { useEffect } from "react"
+
+const { register, toggle, selectedValues } = useMultiplePicker<string>()
+useEffect(() => register("news"), [register])
+// Call toggle("news") from the News option's handler.
+```
+
+## useRovingFocus
+
+Use this for a composite widget with one tab stop and moving focus. Pair it with a picker if the widget also selects values. Register focusable members and wire the widget's keyboard events and tab indices. Moving focus can leave selection unchanged.
+
+```ts
+const { register, next, activeValue } = useRovingFocus<string>()
+// Register each focusable member and use activeValue to assign the tab stop.
+// Call next() on the widget's forward arrow key.
+```
+
+## useSinglePicker
+
+Use this to choose one registered value. Use `useMultiplePicker` for a set and `useRovingFocus` for focus. The caller implements the roles, selected attributes, and keyboard behavior of the widget.
+
+```tsx
+import { useEffect } from "react"
+
+const { register, select, selectedValue } = useSinglePicker({ selectedValue: "overview" })
+useEffect(() => register("overview"), [register])
+// Call select(value) from the option's selection handler.
+```
+
+## useStatus
+
+Use this for a lifecycle with allowed transitions. Use `useVisibility` for a simple shown or hidden state. If a status change needs an announcement, present the status in a named live region.
+
+```ts
+const job = useStatus<"ready" | "running">({
+  initialState: "ready",
+  transitions: { ready: ["running"], running: ["ready"] },
+})
+// Call job.transitionTo("running") when the job starts.
+```
+
+## useStoreValue
+
+Use this to subscribe to an existing core. Use a state-kind hook when the component should also create and own the core. Present the resulting state through the widget's semantic props.
+
+```tsx
+import type { ReadableCore } from "@charcuterie/logic"
+
+function useJobState(core: ReadableCore<{ completed: number }>) {
+  return useStoreValue(core)
+}
+```
+
+## useTree
+
+Use this when an editor needs nested groups, stable node IDs, and commands that move or edit nodes. Use a picker for flat choices or `QueryBuilder` from UI for a complete query editor. Supply names and keyboard actions for the editor's controls.
+
+```ts
+const tree = useTree<"and" | "or", string>({ defaultCombinator: "and" })
+// Call tree.addLeaf(tree.state.rootId, "is:open") from an Add rule control.
+```
+
+## useUniqueId
+
+Use this for a stable DOM ID that can accept a caller's explicit ID. Use `useLinkedIds` when targets register and unregister independently. Put the same ID on the control and in the label's `htmlFor`.
+
+```tsx
+function NameField({ id }: { id?: string }) {
+  const inputId = useUniqueId(id)
+  return <><label htmlFor={inputId}>Name</label><input id={inputId} /></>
+}
+```
+
+## useVisibility
+
+Use this for one independently shown panel. Use `useVisibilityGroup` when only one keyed panel can show at a time. The hook stores visibility. The widget owns the trigger's ARIA, keyboard dismissal, and focus restoration.
+
+```ts
+const { isVisible, show, hide } = useVisibility()
+// Use show for the open action and hide for dismissal.
+```
+
+## useVisibilityGroup
+
+Use this when several registered panels share exclusive visibility. Use `useVisibility` for independent panels or a picker for selected data. Attach `aria-expanded` and the correct target IDs to the triggers.
+
+```tsx
+import { useEffect } from "react"
+
+const { register, show, visibleKey } = useVisibilityGroup({ visibleKey: "details" })
+useEffect(() => register("details"), [register])
+// Call show("details") from the Details trigger.
+```
+
+## QueryProvider
+
+Wrap React consumers of the shared TanStack Query client. Use the OpenAPI entry for typed API calls on top of it. Surface loading and error states in the UI so users can discover them without watching a visual indicator.
+
+```tsx
+<QueryProvider><p>Project dashboard</p></QueryProvider>
+```
+
+## ChartPlot
+
+Use this to render an interactive TanStack chart in a React or Preact app. Use `renderChartSvg` for a standalone static image or UI's `Chart` for an optional values table. Provide a meaningful title and series labels.
+
+```tsx
+<ChartPlot title="Jobs completed" labels={["Monday", "Tuesday"]}
+  series={[{ id: "done", label: "Completed", values: [4, 7] }]} />
+```
+
+## ComparisonPlot
+
+Use this React surface to compare values on a shared scale. Use `ChartPlot` for trends over several labels. Supply a descriptive title and labels. Provide the values as text if the plot is the only place they would otherwise appear.
+
+```tsx
+<ComparisonPlot title="Completed jobs" maximum={10} width={400} height={180}
+  values={[{ id: "done", label: "Completed", value: 7, colour: "currentColor" }]} />
+```

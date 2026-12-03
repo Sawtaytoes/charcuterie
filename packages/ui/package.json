@@ -53,11 +53,13 @@
     }
   },
   "files": [
+    "docs",
+    "skills",
     "dist",
     "src"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/copyStyles.ts",
+    "build": "tsc -p tsconfig.build.json && node scripts/copyStyles.ts && node ../../scripts/packageDocs.mjs",
     "prepack": "pnpm build",
     "test": "vitest",
     "typecheck": "tsc --noEmit"
