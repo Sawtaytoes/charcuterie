@@ -638,8 +638,8 @@ const bridge = createAgentBridge(registry, {
   readable entries, so naming one fails as "not found", and no ambiguity list or hint names it.
   **A read started from inside a descriptor callback or `canRead` is refused**, on any registry:
   `snapshot` returns no entries, `query` returns a fixed error, and neither calls anything.
-  **A read that spans a change to the registry, or to a DOM privacy mark it sampled, is thrown
-  away**, runs once more, and fails closed the same way if the page changed again.
+  **A read that spans a change to the registry, or any synchronous change to the DOM, is thrown
+  away**, runs once more, and fails closed with the page-changed error if the page changed again.
 
 The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
 `allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
@@ -1332,6 +1332,19 @@ Review round 8 of the seam changed these details. None changes a decision.
     finds, and the bridge commits them only after the read passes both checks. A read thrown
     away may have read a value under a secret mark that no longer holds, and remembering it
     would redact public text for good.
+
+Review round 9 of the seam changed these details. None changes a decision.
+
+27. **Any synchronous DOM mutation during a read makes the bridge read again.** Page code can
+    change the DOM in ways no per-element check sees: it can replace a sampled input with a
+    marked copy, or hide the text a computed name came from. In a DOM, each read observes the
+    whole document with a `MutationObserver` that exists only while the read runs, with
+    `subtree`, `childList`, `attributes`, and `characterData`. At its end, `takeRecords` returns
+    the read's own mutations, synchronously, and any record throws the read away: once more,
+    then the page-changed error. A sampled element that left or joined the document counts too.
+    Where there is no `MutationObserver`, such as on a server, the per-element mark recheck
+    from item 24 stays. A page that does not change is read once, each callback once. This
+    replaces item 24 in a DOM.
 
 ## Sources
 

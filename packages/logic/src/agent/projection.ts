@@ -50,7 +50,7 @@
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
 import { agentDescriptorKeys } from "./descriptorKeys.ts"
-import { getDomMarks, watchDomMarks } from "./marks.ts"
+import { getDomMarks, watchPage } from "./marks.ts"
 import type {
   AgentChoice,
   AgentElement,
@@ -1133,10 +1133,11 @@ let isPassRunning = false
  * holds between two of its callbacks, such as a composite's part
  * marks, so the engine supports none.
  *
- * `hasMarksChanged` says a DOM mark the pass sampled, for an entry, a
- * place, a composite's anchor, or one of its parts, changed while it
- * ran. The caller throws such a pass away, as it does one that spans a
- * registry change, and calls `commit` only for a pass it keeps.
+ * `hasPageChanged` says the page changed while the pass ran: in a DOM,
+ * any synchronous mutation of the document; elsewhere, a mark the pass
+ * sampled, for an entry, a place, a composite's anchor, or a part. The
+ * caller throws such a pass away, as it does one that spans a registry
+ * change, and calls `commit` only for a pass it keeps.
  */
 export const selectReadableEntries = (
   nodes: readonly AgentNodeRecord[],
@@ -1146,7 +1147,7 @@ export const selectReadableEntries = (
   commit: () => void
   entries: ReadableEntry[]
   guard: TextGuard
-  hasMarksChanged: boolean
+  hasPageChanged: boolean
 } | null => {
   if (isPassRunning) {
     return null
@@ -1155,11 +1156,11 @@ export const selectReadableEntries = (
   isPassRunning = true
 
   try {
-    const { hasMarksChanged, value } = watchDomMarks(() =>
+    const { hasPageChanged, value } = watchPage(() =>
       readPass(nodes, canRead, state),
     )
 
-    return { ...value, hasMarksChanged }
+    return { ...value, hasPageChanged }
   } finally {
     isPassRunning = false
   }

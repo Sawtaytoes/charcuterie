@@ -256,12 +256,13 @@ export const createAgentBridge = (
   const state = createProjectionState()
 
   /**
-   * One read, checked against the registry's version and the DOM marks
-   * it sampled: a callback that commits a change partway through a
-   * read, or that marks an element secret, can pair what the read saw
-   * before it with what it reads after, so a read that spans a change
-   * is thrown away whole. It runs once more, and fails closed with the
-   * reason, a fixed diagnostic, if the page changed again.
+   * One read, checked against the registry's version and the page: a
+   * callback that commits a change partway through a read, or that
+   * changes the DOM at all, such as marking an element secret, can pair
+   * what the read saw before it with what it reads after, so a read
+   * that spans a change is thrown away whole. It runs once more, and
+   * fails closed with the reason, a fixed diagnostic, if the page
+   * changed again.
    */
   const readEntries = () => {
     for (let pass = 0; pass < 2; pass += 1) {
@@ -280,7 +281,7 @@ export const createAgentBridge = (
       }
 
       if (
-        !read.hasMarksChanged &&
+        !read.hasPageChanged &&
         readAgentVersion(registry) === version
       ) {
         // Only a read that is kept adds to the secret history.

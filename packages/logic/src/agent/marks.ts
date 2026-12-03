@@ -45,8 +45,10 @@ const readDomMarks = (element: AgentElement): DomMarks => ({
     getIsImplicitlySecret(element),
 })
 
+type Sample = { isConnected: unknown; marks: DomMarks }
+
 type MarksLog = {
-  first: Map<AgentElement, DomMarks>
+  first: Map<AgentElement, Sample>
   isInconsistent: boolean
 }
 
@@ -57,9 +59,13 @@ const getIsSame = (one: DomMarks, other: DomMarks) =>
   one.isHidden === other.isHidden &&
   one.isSecret === other.isSecret
 
+/** A DOM element's `isConnected`; `undefined` for any other element. */
+const getIsConnected = (element: AgentElement): unknown =>
+  (element as { isConnected?: unknown }).isConnected
+
 /**
  * Marks an element takes from its DOM ancestors, itself included.
- * Inside `watchDomMarks`, each sample is logged, so the read can tell
+ * Inside `watchPage`, each sample is logged, so the read can tell
  * whether a mark changed while it ran.
  */
 export const getDomMarks = (element: AgentElement) => {
@@ -69,8 +75,11 @@ export const getDomMarks = (element: AgentElement) => {
     const first = log.first.get(element)
 
     if (!first) {
-      log.first.set(element, marks)
-    } else if (!getIsSame(first, marks)) {
+      log.first.set(element, {
+        isConnected: getIsConnected(element),
+        marks,
+      })
+    } else if (!getIsSame(first.marks, marks)) {
       log.isInconsistent = true
     }
   }
@@ -79,23 +88,63 @@ export const getDomMarks = (element: AgentElement) => {
 }
 
 /**
- * Runs one read and reports whether any mark it sampled changed while
- * it ran: an element that answered differently twice, or that answers
- * differently now. A callback such as a `getError` that calls
- * `checkValidity()` can run page code that marks a field secret, and
- * no registry change says so. Each element's marks are read again from
- * the DOM alone, with no descriptor callback. One that throws now
- * counts as changed.
+ * Watches the whole document while one read runs, and returns a check
+ * that says whether anything in it changed: any attribute, any text,
+ * any node added or removed. `null` where there is no DOM.
+ *
+ * The observer exists only during a read. `takeRecords` returns the
+ * mutations a read's own callbacks made, synchronously, and the
+ * observer is disconnected before its callback could ever run.
  */
-export const watchDomMarks = <Value>(
+const observeDocument = () => {
+  if (
+    typeof MutationObserver === "undefined" ||
+    typeof document === "undefined"
+  ) {
+    return null
+  }
+
+  const observer = new MutationObserver(() => {})
+
+  observer.observe(document, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  })
+
+  return () => {
+    const records = observer.takeRecords()
+
+    observer.disconnect()
+
+    return records.length > 0
+  }
+}
+
+/**
+ * Runs one read and reports whether the page changed while it ran.
+ * A callback such as a `getError` that calls `checkValidity()` can run
+ * page code that marks a field secret, replaces it, or hides the text
+ * a computed name came from, and no registry change says so.
+ *
+ * In a DOM, any synchronous mutation of the document counts, and so
+ * does a sampled element that left or joined it. Without one, each
+ * sampled element's marks are read again, with no descriptor
+ * callback: one that answered differently twice, answers differently
+ * now, or throws now counts as changed.
+ */
+export const watchPage = <Value>(
   read: () => Value,
-): { hasMarksChanged: boolean; value: Value } => {
+): { hasPageChanged: boolean; value: Value } => {
   const outer = log
 
   const current: MarksLog = {
     first: new Map(),
     isInconsistent: false,
   }
+
+  const takeChanges = observeDocument()
 
   log = current
 
@@ -104,18 +153,33 @@ export const watchDomMarks = <Value>(
 
     log = outer
 
-    const hasMarksChanged =
-      current.isInconsistent ||
-      [...current.first].some(([element, marks]) => {
-        try {
-          return !getIsSame(marks, readDomMarks(element))
-        } catch {
-          return true
-        }
-      })
+    const samples = [...current.first]
 
-    return { hasMarksChanged, value }
+    const hasLeftOrJoined = samples.some(
+      ([element, sample]) =>
+        getIsConnected(element) !== sample.isConnected,
+    )
+
+    const hasPageChanged = takeChanges
+      ? takeChanges() || hasLeftOrJoined
+      : current.isInconsistent ||
+        hasLeftOrJoined ||
+        samples.some(([element, sample]) => {
+          try {
+            return !getIsSame(
+              sample.marks,
+              readDomMarks(element),
+            )
+          } catch {
+            return true
+          }
+        })
+
+    return { hasPageChanged, value }
   } finally {
     log = outer
+
+    // Never left running: a read that throws disconnects it too.
+    takeChanges?.()
   }
 }
