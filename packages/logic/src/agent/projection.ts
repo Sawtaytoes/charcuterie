@@ -26,10 +26,18 @@
  *     its choices.
  *  6. **Withhold** a value that is a hidden choice. A visible choice
  *     that shares a hidden choice's value is hidden with it.
- *  7. **Scrub, as a backstop only**, every emitted string for values a
- *     secret holds or held earlier. A scrubber cannot find a
- *     three-digit PIN in someone else's text, which is why steps 3
- *     and 4 are the rules and this is not.
+ *  7. **Scrub, as a backstop only**, every string the page supplies
+ *     for values a secret holds or held earlier, field by field, as
+ *     each is read. The engine's own strings — kinds, actions, refs,
+ *     and diagnostics — are never scrubbed, so a secret that spells
+ *     one cannot change it. A scrubber cannot find a three-digit PIN
+ *     in someone else's text, which is why steps 3 and 4 are the rules
+ *     and this is not.
+ *
+ * `canRead` decides first, from the page's own unscrubbed names, so a
+ * secret elsewhere on the page cannot change what the policy sees.
+ * Every callback result is copied inside its guard, so a getter on a
+ * returned object cannot throw later, outside it.
  */
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
@@ -58,6 +66,21 @@ const SECRET_AUTOCOMPLETE = new Set([
   "current-password",
   "new-password",
   "one-time-code",
+])
+
+/** The kinds the engine knows. An entry of any other kind is dropped. */
+const KINDS: ReadonlySet<string> = new Set<AgentKind>([
+  "button",
+  "checkbox",
+  "link",
+  "multiplePicker",
+  "number",
+  "option",
+  "singlePicker",
+  "status",
+  "text",
+  "visibility",
+  "visibilityGroup",
 ])
 
 type EntryRecord = Extract<
@@ -97,6 +120,7 @@ export const createProjectionState =
 export type ReadableEntry = {
   choices: readonly AgentOutputChoice[]
   component: string
+  /** The safe, scrubbed names: what matching and output use. */
   context: AgentReadContext
   description?: string
   error?: string
@@ -114,10 +138,16 @@ export type ReadableEntry = {
   isSecret: boolean
   isShown: boolean
   kind: AgentKind
+  /** The next states for each raw state, scrubbed. Never for a secret. */
+  nextByState?: ReadonlyMap<string, readonly string[]>
   range?: AgentRange
   ref: string
-  transitions?: Readonly<Record<string, readonly string[]>>
+  /** Every state, scrubbed. Never for a secret. */
+  states?: readonly string[]
+  /** The raw value, for comparisons only. Never emitted. */
   value: Attempt<unknown>
+  /** The value as emitted: copied, and scrubbed. */
+  valueForOutput: unknown
 }
 
 const getAncestry = (record: AgentNodeRecord) => {
@@ -196,6 +226,22 @@ const toSecretStrings = (value: unknown): string[] =>
       ? [String(value)].filter((text) => text.trim() !== "")
       : []
 
+/** A value as strings, blanks included: what a choice comparison needs. */
+const toValueStrings = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap(toValueStrings)
+    : typeof value === "string" || typeof value === "number"
+      ? [String(value)]
+      : []
+
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * One pass over the text, longest secret first, so a secret that
+ * contains another is replaced whole, and a marker just written is
+ * never scanned again: a secret `redacted` cannot make `[[redacted]]`.
+ */
 const createScrubber = (
   secretHistory: ReadonlySet<string>,
 ) => {
@@ -203,17 +249,107 @@ const createScrubber = (
     .filter(
       (secret) => secret.length >= SCRUB_MINIMUM_LENGTH,
     )
-    // Longest first, so a secret that contains another is replaced
-    // whole rather than leaving its tail behind.
     .sort((first, second) => second.length - first.length)
 
-  return (text: string) =>
-    secrets.reduce(
-      (current, secret) =>
-        current.split(secret).join(REDACTED),
-      text,
-    )
+  if (secrets.length === 0) {
+    return (text: string) => text
+  }
+
+  const pattern = new RegExp(
+    secrets.map(escapeRegExp).join("|"),
+    "g",
+  )
+
+  return (text: string) => text.replace(pattern, REDACTED)
 }
+
+/** Every string inside a copied value, scrubbed. */
+const scrubValue = (
+  value: unknown,
+  scrub: (text: string) => string,
+): unknown =>
+  typeof value === "string"
+    ? scrub(value)
+    : Array.isArray(value)
+      ? value.map((inner) => scrubValue(inner, scrub))
+      : value !== null && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, inner]) => [
+              key,
+              scrubValue(inner, scrub),
+            ]),
+          )
+        : value
+
+/**
+ * A plain copy, made inside the guard: no getter, proxy, or iterator
+ * on what a callback returned can run, or throw, after it.
+ */
+const copyValue = (value: unknown): unknown =>
+  value === null || typeof value !== "object"
+    ? typeof value === "function"
+      ? undefined
+      : value
+    : Array.isArray(value)
+      ? Array.from(value, copyValue)
+      : Object.fromEntries(
+          Object.entries(value).map(([key, inner]) => [
+            key,
+            copyValue(inner),
+          ]),
+        )
+
+const copyChoices = (
+  choices: readonly AgentChoice[],
+): AgentChoice[] =>
+  Array.from(choices, (choice) => ({
+    label: String(choice.label),
+    value: String(choice.value),
+    ...(choice.isDisabled === true
+      ? { isDisabled: true }
+      : {}),
+    ...(choice.isHidden === true ? { isHidden: true } : {}),
+  }))
+
+const copyRange = (
+  range: AgentRange | undefined,
+): AgentRange | undefined => {
+  if (!range) {
+    return undefined
+  }
+
+  const pick = (number: unknown) =>
+    typeof number === "number" && Number.isFinite(number)
+      ? number
+      : undefined
+
+  const min = pick(range.min)
+
+  const max = pick(range.max)
+
+  const step = pick(range.step)
+
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    ...(step === undefined ? {} : { step }),
+  }
+}
+
+const copyTransitions = (
+  transitions:
+    | Readonly<Record<string, readonly string[]>>
+    | undefined,
+) =>
+  transitions
+    ? Object.entries(transitions).map(
+        ([state, next]) =>
+          [
+            String(state),
+            Array.from(next, String),
+          ] as const,
+      )
+    : undefined
 
 type Classified = {
   isHidden: boolean
@@ -243,7 +379,9 @@ const classify = (
 
     const isSecret = !marks.isOk || marks.value.isSecret
 
-    const value = attempt(() => record.descriptor.read?.())
+    const value = attempt(() =>
+      copyValue(record.descriptor.read?.()),
+    )
 
     if (isSecret && value.isOk) {
       const own =
@@ -263,8 +401,8 @@ const classify = (
     // hidden entry, including one whose marks could not be read, and
     // the hidden choices of the rest.
     if (isHidden || !isSecret) {
-      const choices = attempt(
-        () => record.descriptor.getChoices?.() ?? [],
+      const choices = attempt(() =>
+        copyChoices(record.descriptor.getChoices?.() ?? []),
       )
 
       for (const choice of choices.isOk
@@ -346,23 +484,32 @@ const readEntry = (
 ): ReadableEntry | null => {
   const { descriptor } = record
 
-  const fixed = attempt(() => ({
-    component: String(descriptor.component),
-    hasOpener: descriptor.hasOpener === true,
-    isClearable: descriptor.isClearable === true,
-    isMovable: descriptor.isMovable === true,
-    kind: descriptor.kind,
-  }))
+  const fixed = attempt(() => {
+    const kind = descriptor.kind
+
+    if (!KINDS.has(kind)) {
+      throw new Error("unknown kind")
+    }
+
+    return {
+      component: String(descriptor.component),
+      hasOpener: descriptor.hasOpener === true,
+      isClearable: descriptor.isClearable === true,
+      isMovable: descriptor.isMovable === true,
+      kind,
+    }
+  })
 
   const name = readName(record)
 
   const ancestry = getAncestry(record).slice(1)
 
+  // The page's own names, unscrubbed: what `canRead` decides from.
   const places = attempt(() =>
     ancestry
       .flatMap((one) =>
         one.type === "place"
-          ? [scrub(one.descriptor.label.trim())]
+          ? [String(one.descriptor.label).trim()]
           : [],
       )
       .reverse(),
@@ -371,14 +518,19 @@ const readEntry = (
   const row = attempt(() => {
     const found = ancestry.find((one) => one.type === "row")
 
-    return found?.type === "row"
-      ? {
-          rowKey: String(found.descriptor.rowKey),
-          rowLabel: found.descriptor.rowLabel?.trim()
-            ? scrub(found.descriptor.rowLabel.trim())
-            : undefined,
-        }
-      : undefined
+    if (found?.type !== "row") {
+      return undefined
+    }
+
+    const rowLabel = found.descriptor.rowLabel
+
+    return {
+      rowKey: String(found.descriptor.rowKey),
+      rowLabel:
+        typeof rowLabel === "string" && rowLabel.trim()
+          ? rowLabel.trim()
+          : undefined,
+    }
   })
 
   if (
@@ -406,12 +558,13 @@ const readEntry = (
         getHasPhrase(name.value.text, phrase),
       ))
 
-  const label = isNameWithheld ? "" : scrub(name.value.text)
-
-  const context: AgentReadContext = {
+  // The policy decides first, from the page's own names. A scrubbed
+  // name would let a secret elsewhere on the page change what the
+  // policy sees, and turn a denial into an allow.
+  const policyContext: AgentReadContext = {
     component: fixed.value.component,
     kind: fixed.value.kind,
-    label,
+    label: name.value.text,
     place: places.value.join(" > "),
     ref: record.ref,
     ...(row.value?.rowLabel
@@ -421,10 +574,22 @@ const readEntry = (
   }
 
   // A policy that throws has not said yes.
-  const isReadable = attempt(() => canRead(context))
+  const isReadable = attempt(() => canRead(policyContext))
 
   if (!isReadable.isOk || isReadable.value !== true) {
     return null
+  }
+
+  const context: AgentReadContext = {
+    component: scrub(fixed.value.component),
+    kind: fixed.value.kind,
+    label: isNameWithheld ? "" : scrub(name.value.text),
+    place: places.value.map(scrub).join(" > "),
+    ref: record.ref,
+    ...(row.value?.rowLabel
+      ? { row: scrub(row.value.rowLabel) }
+      : {}),
+    ...(row.value ? { rowKey: row.value.rowKey } : {}),
   }
 
   const isShown = attempt(() =>
@@ -437,7 +602,9 @@ const readEntry = (
 
   const choices = isSecret
     ? ({ isOk: true, value: [] } as const)
-    : attempt(() => descriptor.getChoices?.() ?? [])
+    : attempt(() =>
+        copyChoices(descriptor.getChoices?.() ?? []),
+      )
 
   const { hiddenValues, visible } = splitChoices(
     choices.isOk ? choices.value : [],
@@ -448,15 +615,14 @@ const readEntry = (
   const errorText = isSecret
     ? ({ isOk: true, value: undefined } as const)
     : attempt(
-        () => descriptor.getError?.()?.trim() || undefined,
+        () =>
+          String(descriptor.getError?.() ?? "").trim() ||
+          undefined,
       )
 
+  // A secret says only `getHasError`. Its `getError` is never called.
   const hasError = isSecret
-    ? attempt(() =>
-        descriptor.getHasError
-          ? descriptor.getHasError() === true
-          : Boolean(descriptor.getError?.()?.trim()),
-      )
+    ? attempt(() => descriptor.getHasError?.() === true)
     : ({
         isOk: true,
         value:
@@ -467,8 +633,9 @@ const readEntry = (
     ? ({ isOk: true, value: undefined } as const)
     : attempt(
         () =>
-          descriptor.getDescription?.()?.trim() ||
-          undefined,
+          String(
+            descriptor.getDescription?.() ?? "",
+          ).trim() || undefined,
       )
 
   const isDisabled = attempt(
@@ -479,11 +646,17 @@ const readEntry = (
     () => descriptor.getIsReadOnly?.() === true,
   )
 
-  const range = attempt(() => descriptor.getRange?.())
-
-  const transitions = attempt(() =>
-    descriptor.getTransitions?.(),
+  const range = attempt(() =>
+    copyRange(descriptor.getRange?.()),
   )
+
+  // A secret status offers no states: which `next` it lists would
+  // tell its current state.
+  const transitions = isSecret
+    ? ({ isOk: true, value: undefined } as const)
+    : attempt(() =>
+        copyTransitions(descriptor.getTransitions?.()),
+      )
 
   const reads = [
     value,
@@ -504,7 +677,7 @@ const readEntry = (
       value: scrub(choice.value),
       ...(choice.isDisabled ? { isDisabled: true } : {}),
     })),
-    component: fixed.value.component,
+    component: context.component,
     context,
     ...(errorText.isOk && errorText.value
       ? { error: scrub(errorText.value) }
@@ -526,14 +699,32 @@ const readEntry = (
     isSecret,
     isShown: isShown.isOk && isShown.value,
     kind: fixed.value.kind,
+    ...(transitions.isOk && transitions.value
+      ? {
+          nextByState: new Map(
+            transitions.value.map(([state, next]) => [
+              state,
+              next.map(scrub),
+            ]),
+          ),
+        }
+      : {}),
     ...(range.isOk && range.value
       ? { range: range.value }
       : {}),
     ref: record.ref,
     ...(transitions.isOk && transitions.value
-      ? { transitions: transitions.value }
+      ? {
+          states: transitions.value.map(([state]) =>
+            scrub(state),
+          ),
+        }
       : {}),
     value,
+    valueForOutput:
+      value.isOk && !isSecret
+        ? scrubValue(value.value, scrub)
+        : undefined,
   }
 }
 
@@ -637,11 +828,12 @@ export const projectEntry = (
     : undefined
 
   // Fails closed: a list that could not be read might hide the value.
+  // Compared as is, blanks included: a hidden choice may be "".
   const isValueWithheld =
     !entry.isSecret &&
     raw !== undefined &&
     (entry.isChoiceListUnknown ||
-      toSecretStrings(raw).some((value) =>
+      toValueStrings(raw).some((value) =>
         entry.hiddenChoiceValues.has(value),
       ))
 
@@ -667,9 +859,9 @@ export const projectEntry = (
           value:
             entry.isSecret && !getIsEmpty(raw)
               ? REDACTED
-              : Array.isArray(raw)
-                ? [...raw]
-                : raw,
+              : entry.isSecret
+                ? raw
+                : entry.valueForOutput,
         }),
     ...(isValueWithheld ? { isValueWithheld: true } : {}),
     ...(entry.isSecret
@@ -681,10 +873,12 @@ export const projectEntry = (
           : {}
         : { choiceCount: visibleChoices.length }),
     ...(choiceCount === undefined ? {} : { choiceCount }),
-    ...(entry.transitions
+    ...(entry.states && entry.nextByState
       ? {
-          next: [...(entry.transitions[String(raw)] ?? [])],
-          states: Object.keys(entry.transitions),
+          next: [
+            ...(entry.nextByState.get(String(raw)) ?? []),
+          ],
+          states: [...entry.states],
         }
       : {}),
     ...(entry.range?.min === undefined
@@ -731,37 +925,4 @@ export const getSharedLabels = (
       count > 1 ? [label] : [],
     ),
   )
-}
-
-/** Step 7, over a whole result. */
-export const scrubOutput = <Value>(
-  value: Value,
-  state: ProjectionState,
-): Value => {
-  const scrubText = createScrubber(state.secretHistory)
-
-  const scrub = (current: unknown): unknown => {
-    if (typeof current === "string") {
-      return scrubText(current)
-    }
-
-    if (Array.isArray(current)) {
-      return current.map(scrub)
-    }
-
-    if (current !== null && typeof current === "object") {
-      // A ref is the engine's own text and never a secret, and
-      // rewriting one would break the only handle an agent has.
-      return Object.fromEntries(
-        Object.entries(current).map(([key, inner]) => [
-          key,
-          key === "ref" ? inner : scrub(inner),
-        ]),
-      )
-    }
-
-    return current
-  }
-
-  return scrub(value) as Value
 }

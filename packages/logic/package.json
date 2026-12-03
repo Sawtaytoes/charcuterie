@@ -52,8 +52,16 @@
       "types": "./dist/openapi/index.d.ts",
       "default": "./dist/openapi/index.js"
     },
-    "./src/*": "./src/*",
-    "./src/agent/*": null,
+    "./src/browser/*": "./src/browser/*",
+    "./src/charts/*": "./src/charts/*",
+    "./src/conformance/*": "./src/conformance/*",
+    "./src/core/*": "./src/core/*",
+    "./src/jotai/*": "./src/jotai/*",
+    "./src/openapi/*": "./src/openapi/*",
+    "./src/preact/*": "./src/preact/*",
+    "./src/query/*": "./src/query/*",
+    "./src/react/*": "./src/react/*",
+    "./src/signals/*": "./src/signals/*",
     "./agent": {
       "source": "./src/agent/index.ts",
       "types": "./dist/agent/index.d.ts",

@@ -298,6 +298,12 @@ password field, or when any `autocomplete` token is a password, a one-time code,
 `cc-` value. `query` matches only what `snapshot` would show, and no diagnostic quotes
 the agent's own text.
 
+`canRead` decides first, from the page's own names: the label, the place, and the row
+as the components give them. A secret elsewhere on the page cannot change what the
+policy sees. A secret's error state comes only from `getHasError`, and a secret
+`status` lists no states. The engine never rewrites its own strings, such as kinds,
+actions, and diagnostics, even when a secret spells one.
+
 Names are author text. A `label`, a place's label, and a row's label must hold no user
 data and no text from a hidden region. The engine withholds a secret entry's name that
 holds the entry's own value, and a computed name that holds a secret or hidden text it

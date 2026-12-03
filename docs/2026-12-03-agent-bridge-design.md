@@ -1128,6 +1128,26 @@ and none changes a decision:
 10. A visible choice that shares a hidden choice's value is hidden with it, every `cc-`
     autocomplete token is secret, and the package's `./src/*` export excludes `./src/agent/*`.
 
+Review round 2 of the engine changed these details. None changes a decision.
+
+11. **`canRead` decides from the page's own names**, before any scrubbing. A scrubbed place let a
+    secret that spelled `Billing` turn the README's policy from a denial into an allow.
+12. **A secret `status` lists no `states` and no `next`.** Which next states it lists would tell
+    its current state.
+13. **The engine scrubs each page string as it reads it, and never its own strings.** The final
+    pass over a whole result is gone: a secret that spelled `page`, `setValue`, or `redacted`
+    rewrote a diagnostic, an action, or the marker. The scrubber also makes one pass, so it never
+    rewrites a marker it has just written.
+14. **A value is compared with hidden choices as it is, blanks included**, so a hidden choice
+    whose value is `""` is withheld too.
+15. **A secret's `getError` is never called**, and every callback result is copied inside its
+    guard, so a getter on a returned range, choice, or value cannot throw later. An entry of an
+    unknown `kind` is dropped.
+16. **The package exports one `./src/<directory>/*` pattern for each shipped directory but
+    `agent`**, in place of `./src/*`. Node accepted `./src//agent/...` under the old wildcard. The
+    isolation test now walks every source file that `pnpm pack` ships, the conformance harness
+    included.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

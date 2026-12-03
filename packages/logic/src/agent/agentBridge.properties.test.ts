@@ -107,8 +107,45 @@ const throwArbitrary = fc.constantFrom(
   "read",
 )
 
+/**
+ * Strings the engine writes itself: kinds, actions, the redaction
+ * marker, diagnostics, and a ref. None appears in the page text this
+ * model writes, so a secret that spells one must leave every output
+ * unchanged: the engine never scrubs its own strings.
+ */
+const PROTOCOL_STRINGS = [
+  "[redacted]",
+  "redacted",
+  "page",
+  "setValue",
+  "clear",
+  "press",
+  "toggle",
+  "setChecked",
+  "button",
+  "checkbox",
+  "singlePicker",
+  "multiplePicker",
+  "That ref is not on this page. Read the page again.",
+  "Nothing on this page has that name.",
+  "entries",
+  "Use a ref",
+  "more",
+  "query",
+  "whole number",
+  "gen0c1",
+] as const
+
 const entryArbitrary = fc.record({
   choices: fc.array(choiceArbitrary, { maxLength: 14 }),
+  /** In the first page only, a long secret that spells an engine string. */
+  collides: fc.option(
+    fc.constantFrom(...PROTOCOL_STRINGS),
+    {
+      freq: 3,
+      nil: null,
+    },
+  ),
   echo: fc.option(fc.nat(), { nil: null }),
   hasDescription: fc.boolean(),
   hasError: fc.boolean(),
@@ -438,11 +475,21 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
 
       const shortSecrets = SHORT_SECRETS[salt] ?? []
 
-      const value = isLong
+      // A collision is engine text, so no leak check can find it; the
+      // paired property, whose second page has a token here, does.
+      const collision =
+        isLong && salt === "a" ? entry.collides : null
+
+      // Always drawn, so both pages count tokens alike.
+      const drawn = isLong
         ? token("secret", true)
         : (shortSecrets[index % shortSecrets.length] ?? "")
 
-      forbidden.add(value)
+      const value = collision ?? drawn
+
+      if (collision === null) {
+        forbidden.add(value)
+      }
 
       slots.push({
         isLong,

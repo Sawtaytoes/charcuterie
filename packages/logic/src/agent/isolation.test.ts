@@ -4,15 +4,17 @@
  * imports `@charcuterie/logic/agent` ships none of it, and today's
  * consumers' bundles are unchanged.
  *
- * The `./src/*` export makes every source file an entry point, so the
- * walk starts from **every** file outside `src/agent/`, not only the
- * named exports. It follows relative imports and the package's own
+ * The `./src/<directory>/*` exports make every shipped source file
+ * outside `src/agent/` an entry point, so the walk starts from
+ * **every** file the package ships, as `pnpm pack` lists them, not
+ * only the named exports. It follows relative imports and the package's own
  * name (`@charcuterie/logic/...`), type-only imports included, so
  * neither a type nor a self-import can thread the engine into another
  * entry. `sourceRules.test.ts` in `ui` pins what each entry reaches by
  * bare specifier; this pins the one directory nothing else may reach.
  */
 
+import { execFileSync } from "node:child_process"
 import { readdir, readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
@@ -48,8 +50,9 @@ const readExports = async () =>
 
 /**
  * Where a self-import lands in source: a named export's `source`, or
- * a path the `./src/*` pattern allows. `null` for a path the package
- * refuses, which no bundler can load either.
+ * the file a pattern export maps it to, longest prefix first, as Node
+ * picks. `null` for a path the package refuses, which no bundler can
+ * load either.
  */
 const resolveSelfImport = (
   specifier: string,
@@ -67,14 +70,27 @@ const resolveSelfImport = (
     return join(packageDirectory, target.source)
   }
 
-  if (
-    subpath.startsWith("./src/") &&
-    !subpath.startsWith("./src/agent/")
-  ) {
-    return join(packageDirectory, subpath)
+  const pattern = Object.entries(exports)
+    .filter(
+      ([key]) =>
+        key.endsWith("*") &&
+        subpath.startsWith(key.slice(0, -1)),
+    )
+    .sort(
+      ([first], [second]) => second.length - first.length,
+    )
+    .at(0)
+
+  if (!pattern || typeof pattern[1] !== "string") {
+    return null
   }
 
-  return null
+  const [key, replacement] = pattern
+
+  return join(
+    packageDirectory,
+    replacement.replace("*", subpath.slice(key.length - 1)),
+  )
 }
 
 const getImports = async (file: string) =>
@@ -120,29 +136,41 @@ const collectReachedFiles = async (
   return [...visited]
 }
 
-/** Every file the package ships from source: no tests, no harness. */
-const getShippedSourceFiles = async () =>
-  (await readdir(sourceDirectory, { recursive: true }))
-    .map((file) => join(sourceDirectory, file))
+/** Every source file the package ships, as `pnpm pack` lists them. */
+const getShippedSourceFiles = () =>
+  (
+    JSON.parse(
+      execFileSync(
+        "pnpm",
+        ["pack", "--dry-run", "--json", "--ignore-scripts"],
+        { cwd: packageDirectory, encoding: "utf8" },
+      ),
+    ) as { files: { path: string }[] }
+  ).files
+    .map(({ path }) => path)
     .filter(
-      (file) =>
-        /\.tsx?$/.test(file) &&
-        !/\.test\.tsx?$/.test(file) &&
-        !file.startsWith(
-          join(sourceDirectory, "conformance"),
-        ),
+      (path) =>
+        path.startsWith("src/") && /\.tsx?$/.test(path),
     )
+    .map((path) => join(packageDirectory, path))
 
 test("nothing outside src/agent reaches it, through a relative import or the package's own name", async () => {
   const exports = await readExports()
 
   expect(Object.keys(exports)).toContain("./agent")
 
-  const outside = (await getShippedSourceFiles()).filter(
+  const outside = getShippedSourceFiles().filter(
     (file) => !file.startsWith(`${agentDirectory}/`),
   )
 
   expect(outside.length).toBeGreaterThan(50)
+
+  // The conformance harness ships, so it is walked too.
+  expect(
+    outside.filter((file) =>
+      file.startsWith(join(sourceDirectory, "conformance")),
+    ).length,
+  ).toBeGreaterThan(0)
 
   for (const file of outside) {
     const reachingAgent = (
@@ -182,29 +210,60 @@ test("a self-import is followed, so it cannot hide an edge", async () => {
   ).toBe(join(sourceDirectory, "core/createStatus.ts"))
 })
 
-test("the ./src/* export refuses the agent's internals, so readAgentNodes is reachable from no entry", async () => {
+test("no export pattern covers the agent's internals, in any spelling, so readAgentNodes is reachable from no entry", async () => {
   const exports = await readExports()
 
-  expect(exports["./src/agent/*"]).toBeNull()
+  const directories = (
+    await readdir(sourceDirectory, { withFileTypes: true })
+  )
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => name !== "agent")
+    .sort()
+
+  const patterns = Object.entries(exports).filter(([key]) =>
+    key.includes("*"),
+  )
+
+  // One pattern for each shipped directory but `agent`, each mapping
+  // to itself. A pattern starts with a whole directory name, so no
+  // spelling of a path can match it and land in `src/agent/`: Node
+  // refuses `.` and `..` segments in what a pattern matches.
+  expect(patterns).toEqual(
+    directories.map((name) => [
+      `./src/${name}/*`,
+      `./src/${name}/*`,
+    ]),
+  )
 
   const require = createRequire(
     join(sourceDirectory, "index.ts"),
   )
 
-  for (const internal of [
-    "createAgentRegistry.ts",
-    "projection.ts",
+  for (const spelling of [
+    "src/agent/createAgentRegistry.ts",
+    "src//agent/createAgentRegistry.ts",
+    "src///agent/projection.ts",
+    "src/core/../agent/projection.ts",
   ]) {
-    expect(() =>
-      require.resolve(
-        `${PACKAGE_NAME}/src/agent/${internal}`,
-      ),
+    expect(
+      () => require.resolve(`${PACKAGE_NAME}/${spelling}`),
+      spelling,
     ).toThrow(
       expect.objectContaining({
-        code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+        code: expect.stringMatching(
+          /^ERR_(PACKAGE_PATH_NOT_EXPORTED|INVALID_MODULE_SPECIFIER)$/,
+        ),
       }),
     )
   }
+
+  // Deep imports into the shipped directories still work.
+  expect(
+    require.resolve(
+      `${PACKAGE_NAME}/src/core/createStatus.ts`,
+    ),
+  ).toBe(join(sourceDirectory, "core/createStatus.ts"))
 
   expect(Object.keys(agentEntry)).not.toContain(
     "readAgentNodes",

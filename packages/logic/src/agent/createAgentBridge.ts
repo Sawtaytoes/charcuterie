@@ -10,7 +10,8 @@
  * It decides *which* entries and choices to show, from the safe view
  * `projection.ts` builds, so a query can only find what a snapshot
  * would show, and a diagnostic can only name what a snapshot would
- * name.
+ * name. Every page string in that view is already scrubbed, so this
+ * module adds only its own strings, and nothing rewrites them.
  */
 
 import {
@@ -23,7 +24,6 @@ import {
   getSharedLabels,
   getVisibleChoices,
   projectEntry,
-  scrubOutput,
   selectReadableEntries,
 } from "./projection.ts"
 import type {
@@ -200,13 +200,10 @@ export const createAgentBridge = (
 
     const sharedLabels = getSharedLabels(entries)
 
-    return scrubOutput(
-      capEntries(
-        orderForOutput(entries).map((entry) =>
-          project(entry, sharedLabels),
-        ),
+    return capEntries(
+      orderForOutput(entries).map((entry) =>
+        project(entry, sharedLabels),
       ),
-      state,
     )
   }
 
@@ -280,12 +277,9 @@ export const createAgentBridge = (
     const { entries, generation } = readEntries()
 
     if (within !== undefined) {
-      return scrubOutput(
-        queryWithin(
-          request,
-          resolveTarget(within, entries, generation),
-        ),
-        state,
+      return queryWithin(
+        request,
+        resolveTarget(within, entries, generation),
       )
     }
 
@@ -329,7 +323,7 @@ export const createAgentBridge = (
       },
     )
 
-    return scrubOutput(capEntries(found), state)
+    return capEntries(found)
   }
 
   return { query, snapshot }

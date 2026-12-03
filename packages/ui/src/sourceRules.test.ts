@@ -923,7 +923,7 @@ test.each(Object.keys(ENTRY_POINT_RUNTIMES))(
     const entryPoints = Object.entries(
       manifest.exports ?? {},
     ).flatMap(([name, target]) =>
-      // `null` excludes a subpath, as `./src/agent/*` does.
+      // `null` excludes a subpath; a string target is a file pattern.
       target !== null &&
       typeof target === "object" &&
       target.source

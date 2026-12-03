@@ -76,8 +76,8 @@ export type AgentEntryDescriptor = {
   getError?: () => string | undefined
   /**
    * Whether the field has an error, as a fact. For a secret entry the
-   * engine reads this and never the text. Without it, a secret's
-   * `getError` is read for presence only, and its text is dropped.
+   * engine reads only this, and never calls `getError`. Without it, a
+   * secret reports no error state.
    */
   getHasError?: () => boolean
   getIsDisabled?: () => boolean
@@ -90,7 +90,7 @@ export type AgentEntryDescriptor = {
    */
   getLabel?: () => string | undefined
   getRange?: () => AgentRange
-  /** Status only: the machine's transition table. */
+  /** Status only: the machine's transition table. Never read for a secret entry. */
   getTransitions?: () => Readonly<
     Record<string, readonly string[]>
   >
@@ -172,7 +172,11 @@ export type AgentRegistry = {
   subscribe: (listener: () => void) => Unsubscribe
 }
 
-/** What `canRead` sees: an entry before projection. */
+/**
+ * What `canRead` sees: an entry before projection, with the page's own
+ * names, trimmed and never scrubbed, so a secret elsewhere on the page
+ * cannot change what the policy decides.
+ */
 export type AgentReadContext = {
   component: string
   kind: AgentKind

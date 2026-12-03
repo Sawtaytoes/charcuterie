@@ -359,6 +359,8 @@ test("a secret's value is redacted once filled, and its free text never leaves t
       getElement: () =>
         createElement({ autocomplete: "one-time-code" }),
       getError: () => '"482" is too short',
+      // A secret's error state comes from here, never from getError.
+      getHasError: () => true,
       kind: "text",
       label: "PIN",
       read: () => "482",
