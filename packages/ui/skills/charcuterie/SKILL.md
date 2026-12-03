@@ -13,3 +13,5 @@ Start with the [installed UI docs](../../docs/README.md). Their API and examples
 - To work directly with state, read `node_modules/@charcuterie/logic/docs/README.md` if the app installs logic directly. For tokens, start at `node_modules/@charcuterie/tokens/docs/README.md`.
 
 Use the package entry named on each component page. Check the installed declaration linked there when you need a type the example does not cover.
+
+The app ESLint preset enables the picker rules. Opt into the rest of the component-choice rules with `componentChoice: "all"` and the flex-overflow rules with `flexOverflow: "warn"`. See [app setup](../../docs/building-an-app.md#3-adopt-the-house-lint-config).

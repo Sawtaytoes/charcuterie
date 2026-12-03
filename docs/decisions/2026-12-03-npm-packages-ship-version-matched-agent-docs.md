@@ -17,7 +17,14 @@ The generator reads the package export map and the emitted TypeScript
 declarations. It takes the component-choice table and setup from the app
 guide, component explanations from MDX, and short examples from MDX or
 stories. Keep recipes for APIs without a suitable example in the owning
-package. The README remains the source for package-level background.
+package. Every public component and hook requires a page. Other value
+exports need an explicit index-only entry. The README provides
+package-level background.
+
+The build scans every generated page and shipped skill file for private
+hostname suffixes, private mount paths, and RFC1918 addresses before it
+writes the docs. The pack test checks the published documentation and skill
+paths again.
 
 ## Context
 

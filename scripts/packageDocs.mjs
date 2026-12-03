@@ -18,6 +18,14 @@ import { fileURLToPath } from "node:url"
 
 import ts from "typescript"
 
+import indexOnlyExports from "./packageDocsIndexOnly.json" with {
+  type: "json",
+}
+import {
+  assertPublicPackageDocs,
+  checkPackageDocsDirectory,
+} from "./packageDocsPrivacy.mjs"
+
 const root = resolve(import.meta.dirname, "..")
 const read = (file) => readFileSync(file, "utf8")
 const filesUnder = (directory) =>
@@ -97,19 +105,77 @@ const offline = (text, page, componentPaths) =>
             )
           : label
       }
+      const decision = target.match(
+        /(?:^|\/)docs\/decisions\/([\w-]+\.md)$/,
+      )?.[1]
+      if (decision)
+        return markdownLink(
+          label,
+          `https://github.com/Sawtaytoes/charcuterie/blob/master/docs/decisions/${decision}`,
+        )
       if (/^(?:\.\.?\/|\/)/.test(target)) return label
       return original
     },
   )
 
+const exampleFences =
+  /^```(?:tsx?|jsx?)\n([\s\S]*?)^```[^\n]*$/gm
+const usesExport = (code, name) =>
+  new RegExp(`<${name}(?:\\s|/?>)|\\b${name}[<(]`).test(
+    code,
+  )
+
+const hasEdgeProps = (code) =>
+  /\b(?:isDisabled|isInvalid)\b(?:\s*=\s*\{\s*true\s*\}|(?!\s*=)(?=\s|\/?>))|\b(?:error|anchor)=/.test(
+    code,
+  )
+
+const isCompleteExample = (code, name) => {
+  if (
+    code.includes("…") ||
+    code.split("\n").length > 22 ||
+    !usesExport(code, name)
+  )
+    return false
+
+  // The page provides the documented import. Other imports and bindings
+  // must be present in the snippet. Consumers supply their installed types.
+  const file = "example.tsx"
+  const source = ts.createSourceFile(
+    file,
+    `declare const ${name}: any\ntype File = unknown; type HTMLDivElement = unknown; type HTMLUListElement = unknown; type Pick<T, K> = T;\n${code}`,
+    ts.ScriptTarget.Latest,
+    true,
+  )
+  const options = {
+    jsx: ts.JsxEmit.Preserve,
+    noLib: true,
+    noResolve: true,
+    types: [],
+  }
+  const host = ts.createCompilerHost(options)
+  host.getSourceFile = (path) =>
+    path === file ? source : undefined
+  const program = ts.createProgram([file], options, host)
+  return (
+    program.getSyntacticDiagnostics(source).length === 0 &&
+    !program
+      .getSemanticDiagnostics(source)
+      .some(({ code }) =>
+        [
+          2304, 2552, 2580, 2584, 2591, 2593, 2874, 18004,
+        ].includes(code),
+      )
+  )
+}
+
 const exampleIn = (text, name) =>
-  [...text.matchAll(/^```(?:tsx?|jsx?)\n([\s\S]*?)^```/gm)]
-    .map((match) => match[1].trim())
+  [...text.matchAll(exampleFences)]
+    .map(([, code]) => code.trim())
     .find(
       (code) =>
-        new RegExp(
-          `<${name}(?:\\s|/?>)|\\b${name}[<(]`,
-        ).test(code) && code.split("\n").length <= 18,
+        !hasEdgeProps(code) &&
+        isCompleteExample(code, name),
     )
 
 const readRecipes = (directory) => {
@@ -144,53 +210,83 @@ const storyExample = (file, name) => {
     ts.ScriptTarget.Latest,
     true,
   )
-  const candidates = []
-  const visit = (node) => {
-    if (
-      ts.isJsxElement(node) ||
-      ts.isJsxSelfClosingElement(node)
-    ) {
-      const tag = ts.isJsxElement(node)
-        ? node.openingElement.tagName
-        : node.tagName
-      if (tag.getText(source) === name) {
-        const lines = node.getText(source).split("\n")
-        const indent = lines.at(-1).match(/^\s*/)[0]
-        const code = [
-          lines[0],
-          ...lines
-            .slice(1)
-            .map((line) =>
-              line.replace(new RegExp(`^${indent}`), ""),
-            ),
-        ].join("\n")
-        // Show the props a reader needs to supply.
-        const attributes = ts.isJsxElement(node)
-          ? node.openingElement.attributes
-          : node.attributes
+  const stories = source.statements
+    .filter(ts.isVariableStatement)
+    .filter((statement) =>
+      statement.modifiers?.some(
+        (modifier) =>
+          modifier.kind === ts.SyntaxKind.ExportKeyword,
+      ),
+    )
+    .flatMap((statement) => [
+      ...statement.declarationList.declarations,
+    ])
+    .filter(
+      (story) =>
+        !/disable|error|invalid|context|anchor/i.test(
+          story.name.getText(source),
+        ),
+    )
+  const priority = (story) =>
+    /^(Default|Basic)$/.test(story.name.getText(source))
+      ? 0
+      : 1
+  stories.sort(
+    (left, right) => priority(left) - priority(right),
+  )
+
+  for (const story of stories) {
+    const candidates = []
+    const visit = (node) => {
+      if (
+        ts.isJsxElement(node) ||
+        ts.isJsxSelfClosingElement(node)
+      ) {
+        const opening = ts.isJsxElement(node)
+          ? node.openingElement
+          : node
         if (
-          !attributes.properties.some(
+          opening.tagName.getText(source) === name &&
+          !opening.attributes.properties.some(
             ts.isJsxSpreadAttribute,
-          ) &&
-          !/\bargs\b/.test(code) &&
-          lines.length <= 18
+          )
         ) {
+          const lines = node.getText(source).split("\n")
+          const indent = lines.at(-1).match(/^\s*/)[0]
+          const code = [
+            lines[0],
+            ...lines
+              .slice(1)
+              .map((line) =>
+                line.replace(new RegExp(`^${indent}`), ""),
+              ),
+          ].join("\n")
           candidates.push(code)
         }
       }
+      ts.forEachChild(node, visit)
     }
-    ts.forEachChild(node, visit)
+    visit(story)
+    const example = candidates
+      .sort((left, right) => left.length - right.length)
+      .find(
+        (code) =>
+          !hasEdgeProps(code) &&
+          isCompleteExample(code, name),
+      )
+    if (example) return example
   }
-  visit(source)
-  return candidates.sort(
-    (left, right) => left.length - right.length,
-  )[0]
 }
 
 const readPublicEntries = (directory, manifest) => {
   const declarations = Object.values(manifest.exports)
     .filter((conditions) => typeof conditions !== "string")
     .map(({ types }) => resolve(directory, types))
+  if (declarations.some((file) => !existsSync(file))) {
+    throw new Error(
+      `Missing declarations for ${manifest.name}. Run pnpm build first.`,
+    )
+  }
   const program = ts.createProgram(declarations, {
     noLib: true,
     types: [],
@@ -237,17 +333,20 @@ const readPublicEntries = (directory, manifest) => {
             throw new Error(
               `Cannot resolve ${name} from ${specifier}`,
             )
+          const target =
+            symbol.flags & ts.SymbolFlags.Alias
+              ? checker.getAliasedSymbol(symbol)
+              : symbol
           const isType =
-            ts.isTypeAliasDeclaration(declaration) ||
-            ts.isInterfaceDeclaration(declaration)
+            !(target.flags & ts.SymbolFlags.Value) ||
+            Boolean(
+              checker.getTypeOnlyAliasDeclaration(symbol),
+            )
           const isHook = !isType && /^use[A-Z]/.test(name)
-          const isCallable =
-            ts.isFunctionDeclaration(declaration) ||
-            (ts.isVariableDeclaration(declaration) &&
-              declaration.type &&
-              ts.isFunctionTypeNode(declaration.type))
           const isComponent =
-            !isType && isCallable && /^[A-Z]/.test(name)
+            !isType &&
+            /^[A-Z]/.test(name) &&
+            !/^[A-Z0-9_]+$/.test(name)
           const references = new Set()
           const collectTypes = (node) => {
             if (ts.isTypeReferenceNode(node)) {
@@ -274,6 +373,7 @@ const readPublicEntries = (directory, manifest) => {
             name,
             declaration,
             references,
+            isType,
             isHook,
             isComponent,
           }
@@ -292,12 +392,16 @@ const readPublicEntries = (directory, manifest) => {
 }
 
 const formatDeclaration = (declaration) => {
-  if (ts.isVariableDeclaration(declaration)) {
-    return `const ${declaration.getText()}`
-  }
-  return declaration
+  const text = declaration
     .getText()
-    .replace(/^export (?:declare )?/, "")
+    .replace(
+      /import\(["']\.[^"']+["']\)\.Unsubscribe\b/g,
+      "Unsubscribe",
+    )
+    .replace(/\[([^\]\n]+)\]\((?:\.\.?\/)[^\s)]+\)/g, "$1")
+  return ts.isVariableDeclaration(declaration)
+    ? `const ${text}`
+    : text.replace(/^export (?:declare )?/, "")
 }
 
 const typeDetails = (item) =>
@@ -310,7 +414,8 @@ const packageRules = `## Library conventions
 - Choose \`Picker\` for a short option list with a built-in trigger, \`Listbox\` for a custom trigger, and \`Combobox\` for a searchable list. Native \`Select\` is deprecated.
 - The logic state hooks are uncontrolled. Options such as \`isVisible\`, \`selectedValue\`, and \`activeValue\` initialize state once. Call the returned commands to change state and pass \`onChange\` to observe intent changes.
 - Use \`colour\` in TypeScript names and \`--color-*\` in CSS token names. Keep existing public spellings, such as \`ColorSchemeSwitcher\`.
-- Keep dependencies going from UI to logic and tokens. Logic cannot import UI. Tokens stay dependency-free and React-free.`
+- Keep dependencies going from UI to logic and tokens. Logic cannot import UI. Tokens stay dependency-free and React-free.
+- The app ESLint preset includes picker rules. Set \`componentChoice: "all"\` to opt into the other component-choice rules and \`flexOverflow: "warn"\` to opt into flex-overflow rules. Apply both to app source.`
 
 const buildGuide = (componentPaths) => {
   const guide = fromMdx(
@@ -336,6 +441,15 @@ const buildGuide = (componentPaths) => {
   return `# Build a screen with Charcuterie\n\n${linkedTable.trim()}\n\n${packageRules}\n\n${offline(wiring.trim(), "building-an-app.md", componentPaths)}`
 }
 
+const componentIntros = {
+  Field:
+    "Use Field to give one input a label, description, and validation error. Use FieldGroup for controls that share a legend.",
+  Picker:
+    "Use Picker for a short option list with a built-in trigger. Use Listbox for a custom trigger or Combobox when users need to search.",
+  Select:
+    "Select renders the legacy native picker. Use Picker for new short lists, Listbox for a custom trigger, or Combobox for searchable choices.",
+}
+
 const pageFor = ({
   item,
   entry,
@@ -346,19 +460,32 @@ const pageFor = ({
   componentPaths,
 }) => {
   const { name, declaration } = item
-  const recipe =
+  const authoredRecipe =
     recipes.get(`${entry.specifier} ${name}`) ??
     recipes.get(name)
+  const recipe =
+    entry.specifier === "@charcuterie/logic/preact"
+      ? authoredRecipe
+          ?.replace(
+            'import type { ReactElement } from "react"',
+            'import type { VNode } from "preact"',
+          )
+          .replace(/\bReactElement\b/g, "VNode")
+          .replaceAll('from "react"', 'from "preact/hooks"')
+      : authoredRecipe
   const mdxFile = mdx.get(name)
-  const prose = [
-    mdxFile &&
-      offline(
+  const mdxProse = mdxFile
+    ? offline(
         fromMdx(read(mdxFile)),
         path,
         componentPaths,
-      ).replace(/^# .+\n+/, ""),
-    recipe,
-  ]
+      ).replace(/^# .+\n+/, "")
+    : ""
+  const details =
+    name === "Select"
+      ? mdxProse.replace(/^(?:>[^\n]*\n)+\n*/, "")
+      : mdxProse
+  const prose = [componentIntros[name], details, recipe]
     .filter(Boolean)
     .join("\n\n")
   if (!prose)
@@ -367,7 +494,9 @@ const pageFor = ({
     )
 
   const story = mdxFile?.replace(/\.mdx$/, ".stories.tsx")
-  const documentedExample = exampleIn(prose, name)
+  const documentedExample =
+    exampleIn(recipe ?? "", name) ??
+    exampleIn(mdxProse, name)
   const example =
     documentedExample ??
     (story && storyExample(story, name))
@@ -375,25 +504,40 @@ const pageFor = ({
     throw new Error(
       `Add an example for ${name} from ${entry.specifier}.`,
     )
+  const explanation = prose
+    .replace(exampleFences, (original, code) =>
+      usesExport(code, name) &&
+      code.trim() !== documentedExample &&
+      !isCompleteExample(code.trim(), name)
+        ? ""
+        : original,
+    )
+    .trim()
 
   const source = relative(
     directory,
     declaration.getSourceFile().fileName,
   )
-  const deprecation = ts.getJSDocDeprecatedTag(declaration)
+  const comment =
+    ts.getJSDocDeprecatedTag(declaration)?.comment
+  const deprecation =
+    typeof comment === "string"
+      ? comment
+          .trim()
+          .split(/\n\s*\n/, 1)[0]
+          .replace(/\s+/g, " ")
+      : ""
   const exampleBlock = documentedExample
     ? ""
-    : `\n\n## Example from the stories\n\nSupply your app's equivalents for any sample data and callbacks in this [story excerpt](../../${relative(directory, story)}).\n\n${fence(example)}`
+    : `\n\n## Example from the stories\n\nSee the full [story example](../../${relative(directory, story)}).\n\n${fence(example)}`
   return [
     `# ${name}`,
-    deprecation
-      ? `> **Deprecated.** ${deprecation.comment ?? ""}`
-      : "",
+    deprecation ? `> **Deprecated.** ${deprecation}` : "",
     fence(
       `import { ${name} } from "${entry.specifier}"`,
       "ts",
     ),
-    prose + exampleBlock,
+    explanation + exampleBlock,
     `## Published TypeScript API\n\n${fence(typeDetails(item), "ts")}\n\n[Full declarations](../../${source})`,
   ]
     .filter(Boolean)
@@ -475,6 +619,19 @@ export const createPackageDocs = (directory) => {
         }
         lines.push(`- ${markdownLink(name, path)}`)
       } else {
+        const owner =
+          entry.specifier === "@charcuterie/ui/tokens"
+            ? "@charcuterie/tokens"
+            : manifest.name
+        if (
+          !item.isType &&
+          !indexOnlyExports[owner]?.includes(item.name)
+        ) {
+          errors.push(
+            `Add a documentation page or an index-only entry for ${item.name} from ${entry.specifier}.`,
+          )
+          continue
+        }
         const declarationFile = relative(
           directory,
           item.declaration.getSourceFile().fileName,
@@ -496,6 +653,8 @@ export const createPackageDocs = (directory) => {
       buildGuide(componentPaths),
     )
   pages.set("README.md", index.join("\n\n"))
+  for (const [file, contents] of pages)
+    assertPublicPackageDocs(contents, file)
   return pages
 }
 
@@ -510,6 +669,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     )
   }
   const pages = createPackageDocs(directory)
+  const skills = join(directory, "skills")
+  if (existsSync(skills)) checkPackageDocsDirectory(skills)
   const destination = join(directory, "docs")
   if (existsSync(destination))
     rmSync(destination, { recursive: true })

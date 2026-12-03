@@ -6,7 +6,9 @@
     "pnpm-workspace.yaml",
     "patches/**",
     "scripts/build.mjs",
-    "scripts/packageDocs.mjs"
+    "scripts/packageDocs.mjs",
+    "scripts/packageDocsIndexOnly.json",
+    "scripts/packageDocsPrivacy.mjs"
   ],
   "globalEnv": [
     "CHARCUTERIE_BUILD_RUNTIME",
