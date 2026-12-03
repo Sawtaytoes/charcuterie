@@ -1,5 +1,11 @@
 # @charcuterie/logic
 
+## 2.13.0
+
+### Minor Changes
+
+- 93f636d: Ship version-matched Markdown docs for the React and Preact hooks, with an index for the core and optional entry points.
+
 ## 2.12.0
 
 ### Minor Changes
