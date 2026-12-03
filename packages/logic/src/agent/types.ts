@@ -72,10 +72,22 @@ export type AgentEntryDescriptor = {
   getChoices?: () => readonly AgentChoice[]
   getDescription?: () => string | undefined
   getElement?: () => AgentElement | null
+  /** Read only for an entry that is not secret. */
   getError?: () => string | undefined
+  /**
+   * Whether the field has an error, as a fact. For a secret entry the
+   * engine reads this and never the text. Without it, a secret's
+   * `getError` is read for presence only, and its text is dropped.
+   */
+  getHasError?: () => boolean
   getIsDisabled?: () => boolean
   getIsReadOnly?: () => boolean
-  /** A computed name, used when `label` is absent. */
+  /**
+   * A computed name, used when `label` is absent: the accessible name,
+   * with hidden text removed. The engine cannot see where a computed
+   * name's text came from, so it withholds one that contains a secret
+   * value or hidden text it knows, at any length.
+   */
   getLabel?: () => string | undefined
   getRange?: () => AgentRange
   /** Status only: the machine's transition table. */
@@ -90,7 +102,12 @@ export type AgentEntryDescriptor = {
   isMovable?: boolean
   isSecret?: boolean
   kind: AgentKind
-  /** A string label prop, when the component has one. */
+  /**
+   * A string label prop, when the component has one. **Author text**:
+   * it must hold no user data and no text from a hidden region. The
+   * engine still withholds a secret entry's name that contains the
+   * entry's own value, and scrubs longer secret values from it.
+   */
   label?: string
   ownership: AgentOwnership
   /** The authoritative read. */
@@ -101,12 +118,19 @@ export type AgentPlaceDescriptor = {
   getElement?: () => AgentElement | null
   /** `false` for a closed tab panel or accordion section. */
   getIsShown?: () => boolean
+  /**
+   * **Author text**, such as a tab's title or a legend: never text
+   * from inside a hidden region and never user data. The engine
+   * scrubs secret values of 4 or more characters from it as a
+   * backstop only.
+   */
   label: string
 }
 
 export type AgentRowDescriptor = {
   getElement?: () => AgentElement | null
   rowKey: string
+  /** The row's full name, under the same contract as a place's `label`. */
   rowLabel?: string
 }
 
@@ -177,7 +201,11 @@ export type AgentSnapshotEntry = {
   description?: string
   error?: string
   hasError?: true
+  /** A descriptor callback threw. What it would have read is left out, and so is its message. */
+  hasReadFailure?: true
   isDisabled?: true
+  /** The entry's name held a secret value or hidden text, so `label` is empty. Use the ref. */
+  isNameWithheld?: true
   isReadOnly?: true
   isSecret?: true
   isShown?: false

@@ -6,15 +6,20 @@
  * queue in call order, and a later change from sync to async would
  * break every caller.
  *
- * All output goes through `projection.ts`. This module decides *which*
- * entries and choices to show; it never builds a string an agent reads
- * except through `describeEntry`, which itself reads only projected
- * fields.
+ * This module never calls a descriptor and never sees raw page text.
+ * It decides *which* entries and choices to show, from the safe view
+ * `projection.ts` builds, so a query can only find what a snapshot
+ * would show, and a diagnostic can only name what a snapshot would
+ * name.
  */
 
-import { readAgentNodes } from "./createAgentRegistry.ts"
+import {
+  GENERATION_LENGTH,
+  readAgentNodes,
+} from "./createAgentRegistry.ts"
 import type { ReadableEntry } from "./projection.ts"
 import {
+  createProjectionState,
   getSharedLabels,
   getVisibleChoices,
   projectEntry,
@@ -59,10 +64,31 @@ const describeEntry = (entry: ReadableEntry) => {
   }`
 }
 
-const REF_PATTERN = /^(.+)c(\d+)$/
+/** Any registry's ref, from any page load. */
+const ISSUED_REF_PATTERN = new RegExp(
+  `^[a-z0-9]{${GENERATION_LENGTH}}c[0-9]+$`,
+)
 
-/** The shape `createAgentRegistry` issues: four letters or digits, `c`, a count. */
-const FOREIGN_REF_PATTERN = /^[a-z0-9]{4}c\d+$/
+/**
+ * The ref syntax is reserved: a target shaped like a ref is only ever
+ * a ref, so a stale one can never fall through to a label spelled the
+ * same way.
+ */
+const getIsRefShaped = (
+  target: string,
+  generation: string,
+) =>
+  ISSUED_REF_PATTERN.test(target) ||
+  (target.startsWith(`${generation}c`) &&
+    /^[0-9]+$/.test(target.slice(generation.length + 1)))
+
+/** Every ref the agent cannot use. It names nothing, the agent's text included. */
+export const UNKNOWN_REF_ERROR =
+  "That ref is not on this page. Read the page again."
+
+/** Every name that fits nothing the agent may read. */
+export const UNKNOWN_NAME_ERROR =
+  "Nothing on this page has that name."
 
 /**
  * A ref, or a name with an optional place first: `"Email > Deploy
@@ -70,31 +96,27 @@ const FOREIGN_REF_PATTERN = /^[a-z0-9]{4}c\d+$/
  * exactly** — labels are page text anyone can write, and an exact
  * match winning would let a project named "Save" take a step aimed at
  * the Save button.
+ *
+ * Every ref the agent cannot use — released, hidden, denied, from
+ * another page load, or never issued — gets the same answer, so the
+ * answer says nothing about what exists.
+ *
+ * **No diagnostic quotes the agent's own text.** The scrubber would
+ * redact a quoted secret, and a reply that differs when a guess is
+ * right is an oracle: an agent could test a password by asking for
+ * a name.
  */
 const resolveTarget = (
   target: string,
   entries: readonly ReadableEntry[],
   generation: string,
-  issuedCount: number,
 ): Resolution => {
   const trimmed = target.trim()
 
-  const refMatch = REF_PATTERN.exec(trimmed)
-
-  if (refMatch && refMatch[1] === generation) {
+  if (getIsRefShaped(trimmed, generation)) {
     const entry = entries.find((one) => one.ref === trimmed)
 
-    if (entry) {
-      return { entry }
-    }
-
-    // A ref this registry issued and no longer holds — or one it
-    // holds but may not show, which must read the same way.
-    return Number(refMatch[2]) <= issuedCount
-      ? {
-          error: `${trimmed} is gone. Read the page again.`,
-        }
-      : { error: `${trimmed} is not a ref on this page.` }
+    return entry ? { entry } : { error: UNKNOWN_REF_ERROR }
   }
 
   const segments = trimmed.split(">")
@@ -115,19 +137,11 @@ const resolveTarget = (
   }
 
   if (matches.length === 0) {
-    // Names come first, so a label such as "Arc2" is never mistaken
-    // for a ref; only a miss that looks like one is called one.
-    return FOREIGN_REF_PATTERN.test(trimmed)
-      ? {
-          error: `${trimmed} is not a ref on this page. Read the page again.`,
-        }
-      : {
-          error: `Nothing on this page is named "${trimmed}".`,
-        }
+    return { error: UNKNOWN_NAME_ERROR }
   }
 
   return {
-    error: `"${trimmed}" names ${matches.length} entries: ${matches
+    error: `That name fits ${matches.length} entries: ${matches
       .map(describeEntry)
       .join("; ")}. Use a ref.`,
   }
@@ -159,18 +173,14 @@ export const createAgentBridge = (
   registry: AgentRegistry,
   { canRead = allowEveryRead }: AgentBridgeOptions = {},
 ): AgentBridge => {
-  const state = { secretHistory: new Set<string>() }
+  const state = createProjectionState()
 
   const readEntries = () => {
-    const reader = readAgentNodes(registry)
+    const { generation, nodes } = readAgentNodes(registry)
 
     return {
-      ...reader,
-      entries: selectReadableEntries(
-        reader.nodes,
-        canRead,
-        state,
-      ),
+      entries: selectReadableEntries(nodes, canRead, state),
+      generation,
     }
   }
 
@@ -201,7 +211,7 @@ export const createAgentBridge = (
   }
 
   const queryWithin = (
-    { from = 0, text, within = "" }: AgentQuery,
+    { from = 0, text }: AgentQuery,
     resolution: Resolution,
   ): AgentQueryResult => {
     if ("error" in resolution) {
@@ -229,7 +239,8 @@ export const createAgentBridge = (
 
     if (!Number.isInteger(from) || from < 0) {
       return {
-        error: `"from" must be a whole number of 0 or more, for "${within}".`,
+        error:
+          '"from" must be a whole number of 0 or more.',
       }
     }
 
@@ -266,19 +277,13 @@ export const createAgentBridge = (
       return { error: '"from" needs "within".' }
     }
 
-    const { entries, generation, issuedCount } =
-      readEntries()
+    const { entries, generation } = readEntries()
 
     if (within !== undefined) {
       return scrubOutput(
         queryWithin(
           request,
-          resolveTarget(
-            within,
-            entries,
-            generation,
-            issuedCount,
-          ),
+          resolveTarget(within, entries, generation),
         ),
         state,
       )
@@ -289,8 +294,7 @@ export const createAgentBridge = (
     const found = orderForOutput(entries).flatMap(
       (entry): AgentSnapshotEntry[] => {
         if (
-          (kind !== undefined &&
-            entry.descriptor.kind !== kind) ||
+          (kind !== undefined && entry.kind !== kind) ||
           (place !== undefined &&
             !getHasEveryWord(entry.context.place, place))
         ) {

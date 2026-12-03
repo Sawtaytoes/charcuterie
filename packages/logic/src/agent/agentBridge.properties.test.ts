@@ -6,14 +6,21 @@
  * > is never named.
  *
  * fast-check builds a random page — places inside places, rows, and
- * entries of several kinds, each hidden, secret, or read-denied by
- * every route the engine knows — then runs a random sequence of
- * snapshots, queries, secret changes, and releases against it, and
- * checks **every** output after **every** step.
+ * entries of several kinds, each hidden, secret, read-denied, or
+ * broken by every route the engine knows — then runs a random
+ * sequence of snapshots, queries, secret changes, and releases
+ * against it, and checks **every** output after **every** step.
  *
  * Each piece of text that must never leave the page is a unique token
  * (`zz…zz`), so a leak is a substring search, and the shrunk
  * counterexample names the route.
+ *
+ * The paired property builds the same page twice, with different
+ * unavailable text — other secrets, other hidden text, other denied
+ * names, other exception messages — and runs the same calls on both.
+ * Every output must be identical, so no output can depend on text
+ * the agent may not see: not by quoting it, not by matching it, and
+ * not by answering differently.
  */
 
 import fc from "fast-check"
@@ -22,12 +29,14 @@ import { expect, test } from "vitest"
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
 import type {
+  AgentBridge,
   AgentChoice,
   AgentElement,
+  AgentEntryDescriptor,
   AgentEntryRegistration,
   AgentKind,
   AgentQuery,
-  AgentQueryResult,
+  AgentReadContext,
   AgentRegistration,
 } from "./types.ts"
 
@@ -75,13 +84,37 @@ const rowArbitrary = fc.record({
   place: fc.option(fc.nat(), { nil: null }),
 })
 
+/** A choice may reuse an earlier choice's value: the alias route. */
+const choiceArbitrary = fc.record({
+  isHidden: fc.boolean(),
+  sharesWith: fc.option(fc.nat(), { freq: 3, nil: null }),
+})
+
+/** Which callback throws, with a message that holds a forbidden token. */
+const throwArbitrary = fc.constantFrom(
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "canRead",
+  "getChoices",
+  "getDescription",
+  "getElement",
+  "getError",
+  "getHasError",
+  "getLabel",
+  "read",
+)
+
 const entryArbitrary = fc.record({
-  choices: fc.array(fc.boolean(), { maxLength: 14 }),
+  choices: fc.array(choiceArbitrary, { maxLength: 14 }),
   echo: fc.option(fc.nat(), { nil: null }),
   hasDescription: fc.boolean(),
   hasError: fc.boolean(),
   hide: hideArbitrary,
   isDenied: fc.boolean(),
+  isOwnValueInLabel: fc.boolean(),
   isShortSecret: fc.boolean(),
   kind: fc.constantFrom<AgentKind>(
     "button",
@@ -102,6 +135,7 @@ const entryArbitrary = fc.record({
     }),
   ),
   pick: fc.nat(),
+  quotesHidden: fc.option(fc.nat(), { nil: null }),
   secret: fc.constantFrom(
     "none",
     "none",
@@ -112,6 +146,7 @@ const entryArbitrary = fc.record({
     "password",
     "prop",
   ),
+  throws: throwArbitrary,
 })
 
 const pageArbitrary = fc.record({
@@ -128,8 +163,14 @@ type PageSpec =
     ? Value
     : never
 
-/** Three letters no fixed engine string contains, so a leak is findable. */
-const SHORT_SECRETS = ["qxj", "vqz", "jqx", "zqv", "xjq"]
+/**
+ * Three letters no fixed engine string or token contains, so a leak
+ * is findable. Each salt has its own, so the paired pages differ.
+ */
+const SHORT_SECRETS: Record<string, readonly string[]> = {
+  a: ["qxj", "vqz", "jqx", "zqv", "xjq"],
+  b: ["kwy", "wky", "ykw", "fwk", "kfy"],
+}
 
 type SecretSlot = {
   isLong: boolean
@@ -139,12 +180,20 @@ type SecretSlot = {
   value: string
 }
 
+/** A callback that throws with a forbidden token in its message. */
+const throwing = (message: string) => (): never => {
+  throw new Error(`boom ${message}`)
+}
+
 /**
  * Builds the page and the model of what must never be emitted. The
- * model computes effective hidden and secret status from the spec,
- * independently of the engine.
+ * model computes effective hidden, secret, and dropped status from the
+ * spec, independently of the engine.
+ *
+ * `salt` changes every forbidden token and nothing else, so two pages
+ * built from one spec differ only in text the agent may not see.
  */
-const buildPage = (spec: PageSpec) => {
+const buildPage = (spec: PageSpec, salt: "a" | "b") => {
   const registry = createAgentRegistry({
     generation: "gen0",
   })
@@ -156,31 +205,26 @@ const buildPage = (spec: PageSpec) => {
   const token = (prefix: string, isForbidden: boolean) => {
     tokenCount += 1
 
-    const text = `zz${prefix}${tokenCount}zz`
-
-    if (isForbidden) {
-      forbidden.add(text)
+    if (!isForbidden) {
+      return `zz${prefix}${tokenCount}zz`
     }
+
+    const text = `zz${prefix}${salt}${tokenCount}zz`
+
+    forbidden.add(text)
 
     return text
   }
 
-  const wrapperFor = (
-    hide: string,
-    secret: string,
-    parent: AgentElement | null,
-  ) =>
-    createElement(
-      {
-        ...(hide === "element"
-          ? { "data-agent-hidden": "" }
-          : {}),
-        ...(secret === "element"
-          ? { "data-agent-secret": "" }
-          : {}),
-      },
-      parent,
-    )
+  const wrapperFor = (hide: string, secret: string) =>
+    createElement({
+      ...(hide === "element"
+        ? { "data-agent-hidden": "" }
+        : {}),
+      ...(secret === "element"
+        ? { "data-agent-secret": "" }
+        : {}),
+    })
 
   const places: {
     isHidden: boolean
@@ -200,11 +244,7 @@ const buildPage = (spec: PageSpec) => {
     const isSecret =
       place.secret !== "none" || (parent?.isSecret ?? false)
 
-    const element = wrapperFor(
-      place.hide,
-      place.secret,
-      null,
-    )
+    const element = wrapperFor(place.hide, place.secret)
 
     places.push({
       isHidden,
@@ -243,7 +283,7 @@ const buildPage = (spec: PageSpec) => {
     const isHidden =
       row.hide !== "none" || (place?.isHidden ?? false)
 
-    const element = wrapperFor(row.hide, "none", null)
+    const element = wrapperFor(row.hide, "none")
 
     rows.push({
       isHidden,
@@ -268,6 +308,20 @@ const buildPage = (spec: PageSpec) => {
 
   const echoes: { slot: number | null }[] = []
 
+  /**
+   * Text the engine can know is hidden, for computed names to quote,
+   * with the entry it lives in: a real accessible name cannot quote
+   * text that is no longer on the page.
+   */
+  const hiddenTexts: {
+    entryIndex: number
+    text: string
+  }[] = []
+
+  const quotes: {
+    source: { entryIndex: number; text: string } | null
+  }[] = []
+
   const registrations: {
     isRemovable: boolean
     registration: AgentEntryRegistration
@@ -290,39 +344,103 @@ const buildPage = (spec: PageSpec) => {
     const isSecret =
       entry.secret !== "none" || (parent?.isSecret ?? false)
 
-    // Everything about a hidden or read-denied entry is forbidden;
-    // a secret entry keeps only its label.
-    const isGone = isHidden || entry.isDenied
-
-    const isPrivate = isGone || isSecret
-
     const hasChoices =
       entry.kind === "singlePicker" ||
       entry.kind === "multiplePicker"
 
+    const isSlot = isSecret && entry.kind === "text"
+
+    // A slot's value is what echoes quote; the engine can only scrub
+    // a value it can read, so a slot's `read` never throws.
+    const throws =
+      isSlot && entry.throws === "read"
+        ? "none"
+        : entry.throws
+
+    // Everything about a hidden, read-denied, or unreadable entry is
+    // forbidden; a secret entry keeps only its label.
+    const isGone =
+      isHidden ||
+      entry.isDenied ||
+      throws === "canRead" ||
+      throws === "getElement" ||
+      throws === "getLabel"
+
+    const isPrivate = isGone || isSecret
+
+    // Choices: resolve aliases first, so a visible choice that shares
+    // a hidden choice's value is forbidden before its token exists.
+    const owners = entry.choices.map(
+      (choice, choiceIndex) =>
+        choice.sharesWith === null || choiceIndex === 0
+          ? choiceIndex
+          : choice.sharesWith % choiceIndex,
+    )
+
+    const rootOf = (choiceIndex: number): number => {
+      const owner = owners[choiceIndex] ?? choiceIndex
+
+      return owner === choiceIndex ? owner : rootOf(owner)
+    }
+
+    const hiddenRoots = new Set(
+      entry.choices.flatMap((choice, choiceIndex) =>
+        choice.isHidden ? [rootOf(choiceIndex)] : [],
+      ),
+    )
+
+    const valueTokens = new Map<number, string>()
+
     const choices: AgentChoice[] = hasChoices
-      ? entry.choices.map((isHiddenChoice) => {
-          const isForbidden = isPrivate || isHiddenChoice
+      ? entry.choices.map((choice, choiceIndex) => {
+          const root = rootOf(choiceIndex)
+
+          const isAliasHidden = hiddenRoots.has(root)
+
+          const value =
+            valueTokens.get(root) ??
+            token("value", isPrivate || isAliasHidden)
+
+          valueTokens.set(root, value)
+
+          const label = `Choice ${token(
+            "choice",
+            isPrivate || isAliasHidden,
+          )}`
+
+          // Only what the engine sees as hidden is quotable; an
+          // alias it hides on its own is not hidden text it knows.
+          if (
+            !isSecret &&
+            throws !== "getChoices" &&
+            (isHidden || choice.isHidden)
+          ) {
+            hiddenTexts.push(
+              { entryIndex: index, text: label },
+              { entryIndex: index, text: value },
+            )
+          }
 
           return {
-            ...(isHiddenChoice ? { isHidden: true } : {}),
-            label: `Choice ${token("choice", isForbidden)}`,
-            value: token("value", isForbidden),
+            ...(choice.isHidden ? { isHidden: true } : {}),
+            label,
+            value,
           }
         })
       : []
 
     const slot = (() => {
-      if (!isSecret || entry.kind !== "text") {
+      if (!isSlot) {
         return null
       }
 
       const isLong = !entry.isShortSecret
 
+      const shortSecrets = SHORT_SECRETS[salt] ?? []
+
       const value = isLong
         ? token("secret", true)
-        : (SHORT_SECRETS[index % SHORT_SECRETS.length] ??
-          "qxj")
+        : (shortSecrets[index % shortSecrets.length] ?? "")
 
       forbidden.add(value)
 
@@ -337,11 +455,21 @@ const buildPage = (spec: PageSpec) => {
     })()
 
     const textValue =
-      entry.kind === "text"
-        ? slot === null
-          ? token("text", isGone)
-          : null
+      entry.kind === "text" && slot === null
+        ? token("text", isGone)
         : null
+
+    if (
+      textValue !== null &&
+      isHidden &&
+      !isSecret &&
+      throws !== "read"
+    ) {
+      hiddenTexts.push({
+        entryIndex: index,
+        text: textValue,
+      })
+    }
 
     const pickedChoice =
       choices.length > 0
@@ -380,15 +508,29 @@ const buildPage = (spec: PageSpec) => {
       ? freeText("description")
       : undefined
 
+    const boom = token("boom", true)
+
     const echoIndex = echoes.length
 
     echoes.push({ slot: null })
 
+    const quoteIndex = quotes.length
+
+    quotes.push({ source: null })
+
+    // A computed name: one that quotes hidden text, or one whose
+    // callback throws. Everything else has a static label.
+    const isComputed =
+      throws === "getLabel" ||
+      (entry.quotesHidden !== null && !isGone)
+
     const label = entry.isDenied
       ? `Field zzdenied ${token("label", true)}`
-      : isHidden
-        ? `Field ${token("label", true)}`
-        : `Field ${index}`
+      : throws === "canRead"
+        ? `Field zzthrow ${token("label", true)}`
+        : isHidden || throws === "getElement"
+          ? `Field ${token("label", true)}`
+          : `Field ${index}`
 
     const element = createElement(
       {
@@ -396,46 +538,100 @@ const buildPage = (spec: PageSpec) => {
           ? { type: "password" }
           : {}),
         ...(entry.secret === "autocomplete"
-          ? { autocomplete: "cc-number" }
+          ? {
+              autocomplete: "section-pay billing cc-number",
+            }
           : {}),
       },
-      wrapperFor(entry.hide, entry.secret, null),
+      wrapperFor(entry.hide, entry.secret),
     )
 
-    const registration = registry.register(
-      {
-        component: "Fake",
-        getChoices: hasChoices ? () => choices : undefined,
-        getDescription: () => description,
-        getElement: () => element,
-        // An app bug the scrubber backstops: a public entry's error
-        // quotes another field's long secret, current and earlier.
-        getError: () => {
-          const echoed = echoes[echoIndex]?.slot
+    const getError = () => {
+      const echoed = echoes[echoIndex]?.slot
 
-          const source =
-            echoed === null || echoed === undefined
-              ? undefined
-              : slots[echoed]
+      const source =
+        echoed === null || echoed === undefined
+          ? undefined
+          : slots[echoed]
 
-          return source?.isRegistered
-            ? `Rejected ${[...source.seen, source.value].join(" ")}`
-            : error
-        },
-        isSecret: entry.secret === "prop",
-        kind: entry.kind,
-        label,
-        ownership: "component",
-        read,
+      return source?.isRegistered
+        ? `Rejected ${[...source.seen, source.value].join(" ")}`
+        : error
+    }
+
+    const descriptor: AgentEntryDescriptor = {
+      component: "Fake",
+      getChoices: hasChoices
+        ? throws === "getChoices"
+          ? throwing(boom)
+          : () => choices
+        : undefined,
+      getDescription:
+        throws === "getDescription"
+          ? throwing(boom)
+          : () => description,
+      getElement:
+        throws === "getElement"
+          ? throwing(boom)
+          : () => element,
+      // An app bug the scrubber backstops: a public entry's error
+      // quotes another field's long secret, current and earlier.
+      getError:
+        throws === "getError" ? throwing(boom) : getError,
+      ...(isSecret && entry.pick % 2 === 0
+        ? {
+            getHasError:
+              throws === "getHasError"
+                ? throwing(boom)
+                : () => entry.hasError,
+          }
+        : {}),
+      ...(isComputed
+        ? {
+            getLabel:
+              throws === "getLabel"
+                ? throwing(boom)
+                : () => {
+                    const source =
+                      quotes[quoteIndex]?.source
+
+                    return source &&
+                      registrations[source.entryIndex]
+                        ?.isRemovable
+                      ? `Note ${source.text}`
+                      : `Note Field ${index}`
+                  },
+          }
+        : { label }),
+      isSecret: entry.secret === "prop",
+      kind: entry.kind,
+      ownership: "component",
+      read: throws === "read" ? throwing(boom) : read,
+    }
+
+    if (
+      entry.isOwnValueInLabel &&
+      slot !== null &&
+      !isComputed &&
+      !isGone
+    ) {
+      // A label prop that shows the field's own value, read live, as
+      // the seam's latest-ref reads it. A getter, not a spread, which
+      // would copy the first value.
+      Object.defineProperty(descriptor, "label", {
+        enumerable: true,
+        get: () =>
+          `Field ${index} ${slots[slot]?.value ?? ""}`,
+      })
+    }
+
+    const registration = registry.register(descriptor, {
+      marks: {
+        isHidden: entry.hide === "marks",
+        isSecret: entry.secret === "marks",
       },
-      {
-        marks: {
-          isHidden: entry.hide === "marks",
-          isSecret: entry.secret === "marks",
-        },
-        parent: parent?.registration.node ?? null,
-      },
-    )
+      parent: parent?.registration.node ?? null,
+    })
 
     if (isGone) {
       forbiddenRefs.add(registration.ref)
@@ -448,28 +644,53 @@ const buildPage = (spec: PageSpec) => {
     })
   })
 
-  // Wire echoes now that every slot exists: only a public entry with
-  // no other error echoes, and only a long secret, which the
-  // scrubber can find.
-  spec.entries.forEach((entry, index) => {
-    const longSlots = slots.flatMap((slot, slotIndex) =>
-      slot.isLong ? [slotIndex] : [],
-    )
+  // Wire echoes and quotes now that every slot and hidden text
+  // exists: only a public entry with no other error echoes, and only
+  // a long secret, which the scrubber can find.
+  const longSlots = slots.flatMap((slot, slotIndex) =>
+    slot.isLong ? [slotIndex] : [],
+  )
 
+  spec.entries.forEach((entry, index) => {
     const echo = echoes[index]
 
     if (
       echo &&
       entry.echo !== null &&
       !entry.hasError &&
+      entry.throws !== "getError" &&
       longSlots.length > 0
     ) {
       echo.slot =
         longSlots[entry.echo % longSlots.length] ?? null
     }
+
+    const quote = quotes[index]
+
+    if (
+      quote &&
+      entry.quotesHidden !== null &&
+      hiddenTexts.length
+    ) {
+      quote.source =
+        hiddenTexts[
+          entry.quotesHidden % hiddenTexts.length
+        ] ?? null
+    }
   })
 
+  const policyBoom = token("boom", true)
+
+  const canRead = (entry: AgentReadContext) => {
+    if (entry.label.includes("zzthrow")) {
+      throw new Error(`boom ${policyBoom}`)
+    }
+
+    return !entry.label.includes("zzdenied")
+  }
+
   return {
+    canRead,
     forbidden,
     forbiddenRefs,
     registrations,
@@ -478,6 +699,8 @@ const buildPage = (spec: PageSpec) => {
     token,
   }
 }
+
+type Page = ReturnType<typeof buildPage>
 
 const commandArbitrary = fc.oneof(
   fc.constant({ type: "snapshot" as const }),
@@ -514,14 +737,18 @@ const commandArbitrary = fc.oneof(
   }),
 )
 
-/** Text an agent might send: public words, and every forbidden token. */
-const getVocabulary = (
-  page: ReturnType<typeof buildPage>,
-) => [
+type Command =
+  typeof commandArbitrary extends fc.Arbitrary<infer Value>
+    ? Value
+    : never
+
+/** Text an agent might send: public words, refs, and every forbidden token. */
+const getVocabulary = (page: Page) => [
   "field",
   "choice",
   "note",
   "rejected",
+  "redacted",
   "Field 0",
   "Place 0 > Field 1",
   "gen0c1",
@@ -536,21 +763,12 @@ const getVocabulary = (
 const getRefPattern = (ref: string) =>
   new RegExp(`(?<![a-z0-9])${ref}(?![0-9])`)
 
-/**
- * The check. An error may quote the agent's own `within` back to it;
- * that is the agent's text, not the page's, so it is removed first.
- */
+/** The check, on everything an output holds, diagnostics included. */
 const expectNothingForbidden = (
-  output: readonly unknown[] | AgentQueryResult,
-  page: ReturnType<typeof buildPage>,
-  within: string | undefined,
+  output: unknown,
+  page: Page,
 ) => {
-  const serialized =
-    "error" in output
-      ? within === undefined
-        ? output.error
-        : output.error.split(within.trim()).join("")
-      : JSON.stringify(output)
+  const serialized = JSON.stringify(output)
 
   for (const value of page.forbidden) {
     expect(serialized, `leaked ${value}`).not.toContain(
@@ -564,123 +782,140 @@ const expectNothingForbidden = (
     )
   }
 
-  expect(serialized).not.toContain("zzdenied")
+  expect(serialized).not.toMatch(/zzdenied|zzthrow|boom/)
 }
 
-test("no output holds a secret value, a secret's free text, a hidden choice, hidden text, or a read-denied entry", async () => {
+const toRequest = (
+  command: Extract<Command, { type: "query" }>,
+  vocabulary: readonly string[],
+): AgentQuery => {
+  const pickWord = (index: number | undefined) =>
+    index === undefined
+      ? undefined
+      : vocabulary[index % vocabulary.length]
+
+  return {
+    ...(command.from === undefined
+      ? {}
+      : { from: command.from }),
+    ...(command.kind === undefined
+      ? {}
+      : { kind: command.kind }),
+    ...(command.place === undefined
+      ? {}
+      : { place: command.place }),
+    ...(command.text === undefined
+      ? {}
+      : { text: pickWord(command.text) }),
+    ...(command.within === undefined
+      ? {}
+      : { within: pickWord(command.within) }),
+  }
+}
+
+/**
+ * Runs one command on a page and returns what the bridge said, or
+ * `undefined` for a command that changes the page instead.
+ */
+const runCommand = async (
+  command: Command,
+  page: Page,
+  bridge: AgentBridge,
+  vocabulary: readonly string[],
+) => {
+  if (command.type === "snapshot") {
+    for (const slot of page.slots) {
+      if (slot.isRegistered && slot.value !== "") {
+        slot.seen.add(slot.value)
+      }
+    }
+
+    return bridge.snapshot()
+  }
+
+  if (command.type === "query") {
+    return bridge.query(toRequest(command, vocabulary))
+  }
+
+  const slotted = page.registrations.filter(
+    (one) => one.slot !== null,
+  )
+
+  const target =
+    slotted.length > 0
+      ? slotted[command.index % slotted.length]
+      : undefined
+
+  const slot =
+    target?.slot === null || target?.slot === undefined
+      ? undefined
+      : page.slots[target.slot]
+
+  if (command.type === "replaceSecret" && slot) {
+    // A replaced long secret stays forbidden forever.
+    slot.value = slot.isLong
+      ? page.token("secret", true)
+      : slot.value
+  }
+
+  if (command.type === "clearSecret" && slot) {
+    slot.value = ""
+  }
+
+  if (command.type === "release") {
+    const removable = page.registrations.filter(
+      (one) => one.isRemovable,
+    )
+
+    const released =
+      removable[command.index % (removable.length || 1)]
+
+    if (released) {
+      released.registration.release()
+
+      released.isRemovable = false
+
+      const releasedSlot =
+        released.slot === null
+          ? undefined
+          : page.slots[released.slot]
+
+      if (releasedSlot) {
+        releasedSlot.isRegistered = false
+      }
+    }
+  }
+
+  return undefined
+}
+
+const commandsArbitrary = fc.array(commandArbitrary, {
+  maxLength: 12,
+  minLength: 1,
+})
+
+test("no output holds a secret value, a secret's free text, a hidden choice, hidden text, an exception message, or a read-denied entry", async () => {
   await fc.assert(
     fc.asyncProperty(
       pageArbitrary,
-      fc.array(commandArbitrary, {
-        maxLength: 12,
-        minLength: 1,
-      }),
+      commandsArbitrary,
       async (spec, commands) => {
-        const page = buildPage(spec)
+        const page = buildPage(spec, "a")
 
         const bridge = createAgentBridge(page.registry, {
-          canRead: (entry) =>
-            !entry.label.includes("zzdenied"),
+          canRead: page.canRead,
         })
 
         for (const command of commands) {
-          if (command.type === "snapshot") {
-            for (const slot of page.slots) {
-              if (slot.isRegistered && slot.value !== "") {
-                slot.seen.add(slot.value)
-              }
-            }
-
-            expectNothingForbidden(
-              bridge.snapshot(),
-              page,
-              undefined,
-            )
-          }
-
-          if (command.type === "query") {
-            const vocabulary = getVocabulary(page)
-
-            const pickWord = (index: number | undefined) =>
-              index === undefined
-                ? undefined
-                : vocabulary[index % vocabulary.length]
-
-            const request: AgentQuery = {
-              ...(command.from === undefined
-                ? {}
-                : { from: command.from }),
-              ...(command.kind === undefined
-                ? {}
-                : { kind: command.kind }),
-              ...(command.place === undefined
-                ? {}
-                : { place: command.place }),
-              ...(command.text === undefined
-                ? {}
-                : { text: pickWord(command.text) }),
-              ...(command.within === undefined
-                ? {}
-                : { within: pickWord(command.within) }),
-            }
-
-            expectNothingForbidden(
-              await bridge.query(request),
-              page,
-              request.within,
-            )
-          }
-
-          const slotted = page.registrations.filter(
-            (one) => one.slot !== null,
+          const output = await runCommand(
+            command,
+            page,
+            bridge,
+            getVocabulary(page),
           )
 
-          const target =
-            slotted.length > 0 && "index" in command
-              ? slotted[command.index % slotted.length]
-              : undefined
-
-          const slot =
-            target?.slot === null ||
-            target?.slot === undefined
-              ? undefined
-              : page.slots[target.slot]
-
-          if (command.type === "replaceSecret" && slot) {
-            // A replaced long secret stays forbidden forever.
-            slot.value = slot.isLong
-              ? page.token("secret", true)
-              : slot.value
-          }
-
-          if (command.type === "clearSecret" && slot) {
-            slot.value = ""
-          }
-
-          if (command.type === "release") {
-            const removable = page.registrations.filter(
-              (one) => one.isRemovable,
-            )
-
-            const released =
-              removable[
-                command.index % (removable.length || 1)
-              ]
-
-            if (released) {
-              released.registration.release()
-
-              released.isRemovable = false
-
-              const releasedSlot =
-                released.slot === null
-                  ? undefined
-                  : page.slots[released.slot]
-
-              if (releasedSlot) {
-                releasedSlot.isRegistered = false
-              }
-            }
+          if (output !== undefined) {
+            expectNothingForbidden(output, page)
           }
         }
       },
@@ -689,33 +924,85 @@ test("no output holds a secret value, a secret's free text, a hidden choice, hid
   )
 })
 
-test("a hidden or read-denied name reads exactly like a name that is not on the page", async () => {
+test("two pages that differ only in text the agent may not see answer every call identically", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      pageArbitrary,
+      commandsArbitrary,
+      async (spec, commands) => {
+        const first = buildPage(spec, "a")
+
+        const second = buildPage(spec, "b")
+
+        const firstBridge = createAgentBridge(
+          first.registry,
+          {
+            canRead: first.canRead,
+          },
+        )
+
+        const secondBridge = createAgentBridge(
+          second.registry,
+          {
+            canRead: second.canRead,
+          },
+        )
+
+        for (const command of commands) {
+          // Both pages hear the first page's words, forbidden tokens
+          // included: what the agent guesses must not matter either.
+          const vocabulary = getVocabulary(first)
+
+          const firstOutput = await runCommand(
+            command,
+            first,
+            firstBridge,
+            vocabulary,
+          )
+
+          const secondOutput = await runCommand(
+            command,
+            second,
+            secondBridge,
+            vocabulary,
+          )
+
+          expect(secondOutput).toEqual(firstOutput)
+        }
+      },
+    ),
+    { numRuns: 300 },
+  )
+})
+
+test("a hidden, read-denied, or unreadable name or ref reads exactly like one that is not on the page", async () => {
   await fc.assert(
     fc.asyncProperty(pageArbitrary, async (spec) => {
-      const page = buildPage(spec)
+      const page = buildPage(spec, "a")
 
       const bridge = createAgentBridge(page.registry, {
-        canRead: (entry) =>
-          !entry.label.includes("zzdenied"),
+        canRead: page.canRead,
+      })
+
+      const absentName = await bridge.query({
+        within: "zzabsentzz",
+      })
+
+      const absentRef = await bridge.query({
+        within: "gen0c999999",
       })
 
       for (const value of page.forbidden) {
-        if (!value.startsWith("zzlabel")) {
-          continue
+        if (value.startsWith("zzlabel")) {
+          expect(
+            await bridge.query({ within: value }),
+          ).toEqual(absentName)
         }
-
-        expect(
-          await bridge.query({ within: value }),
-        ).toEqual({
-          error: `Nothing on this page is named "${value}".`,
-        })
       }
 
       for (const ref of page.forbiddenRefs) {
         expect(await bridge.query({ within: ref })).toEqual(
-          {
-            error: `${ref} is gone. Read the page again.`,
-          },
+          absentRef,
         )
       }
     }),

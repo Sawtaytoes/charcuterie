@@ -26,7 +26,7 @@ const packagesDirectory = resolve(packageDirectory, "..")
 
 type PackageManifest = {
   dependencies?: Record<string, string>
-  exports?: Record<string, string | { source?: string }>
+  exports?: Record<string, string | null | { source?: string }>
   peerDependencies?: Record<string, string>
 }
 
@@ -920,7 +920,10 @@ test.each(Object.keys(ENTRY_POINT_RUNTIMES))(
     const entryPoints = Object.entries(
       manifest.exports ?? {},
     ).flatMap(([name, target]) =>
-      typeof target === "object" && target.source
+      // `null` excludes a subpath, as `./src/agent/*` does.
+      target !== null &&
+      typeof target === "object" &&
+      target.source
         ? [[name, target.source] as const]
         : [],
     )

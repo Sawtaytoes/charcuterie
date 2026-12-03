@@ -12,7 +12,6 @@
  * by a remount, and not by the registry a reload builds.
  */
 
-import { createRandomString } from "../core/createRandomString.ts"
 import type {
   AgentEntryDescriptor,
   AgentEntryRegistration,
@@ -20,36 +19,35 @@ import type {
   AgentNode,
   AgentPlaceDescriptor,
   AgentRegisterOptions,
-  AgentRegistration,
   AgentRegistry,
   AgentRowDescriptor,
 } from "./types.ts"
 
-export type AgentNodeRecord =
-  | (AgentNodeBase & {
+type AgentNodeKind =
+  | {
       descriptor: AgentEntryDescriptor
       ref: string
       type: "entry"
-    })
-  | (AgentNodeBase & {
-      descriptor: AgentPlaceDescriptor
-      type: "place"
-    })
-  | (AgentNodeBase & {
-      descriptor: AgentRowDescriptor
-      type: "row"
-    })
+    }
+  | { descriptor: AgentPlaceDescriptor; type: "place" }
+  | { descriptor: AgentRowDescriptor; type: "row" }
 
-type AgentNodeBase = {
+export type AgentNodeRecord = AgentNodeKind & {
   marks: AgentMarks
   node: AgentNode
+  /** Resolved when the engine reads, never when the node registers. */
   parent: AgentNodeRecord | null
+}
+
+/** A node as the registry stores it: its parent named by handle, not resolved. */
+type StoredRecord = AgentNodeKind & {
+  marks: AgentMarks
+  node: AgentNode
+  parentNode: AgentNode | null
 }
 
 export type AgentRegistryReader = {
   generation: string
-  /** How many refs this registry has ever issued. */
-  issuedCount: number
   nodes: readonly AgentNodeRecord[]
 }
 
@@ -74,22 +72,55 @@ export const readAgentNodes = (
 }
 
 export type AgentRegistryOptions = {
-  /** Only for tests that need a known generation. */
+  /** Only for tests that need a known generation. Letters and digits. */
   generation?: string
 }
 
-/** Letters and digits only, so a ref stays one word to an agent. */
-const createGeneration = () =>
-  createRandomString()
-    .replace(/[^a-z0-9]/g, "")
-    .slice(-4) || "g000"
+const GENERATION_ALPHABET =
+  "abcdefghijklmnopqrstuvwxyz0123456789"
+
+/** Twelve characters, about 62 bits: two page loads never share one. */
+export const GENERATION_LENGTH = 12
+
+/**
+ * Letters and digits only, so a ref stays one word to an agent.
+ * `crypto` where it exists, which is every browser and every Node
+ * this package supports.
+ */
+const createGeneration = () => {
+  const bytes = new Uint8Array(GENERATION_LENGTH)
+
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    bytes.forEach((_, index) => {
+      bytes[index] = Math.floor(Math.random() * 256)
+    })
+  }
+
+  return Array.from(
+    bytes,
+    (byte) =>
+      GENERATION_ALPHABET[
+        byte % GENERATION_ALPHABET.length
+      ],
+  ).join("")
+}
 
 export const createAgentRegistry = ({
   generation = createGeneration(),
 }: AgentRegistryOptions = {}): AgentRegistry => {
+  if (!/^[a-z0-9]+$/.test(generation)) {
+    throw new Error(
+      `createAgentRegistry: a generation is letters and digits only; got "${generation}".`,
+    )
+  }
+
+  // Keyed by the handle itself, so a handle from another registry —
+  // or a copy with the same number — never finds a node here.
   // Insertion order is registration order, which is mount order in
   // practice — the same order `registrations.ts` relies on.
-  const records = new Map<number, AgentNodeRecord>()
+  const records = new Map<AgentNode, StoredRecord>()
 
   const listeners = new Set<() => void>()
 
@@ -103,45 +134,96 @@ export const createAgentRegistry = ({
     }
   }
 
-  const findParent = (
-    options: AgentRegisterOptions,
-  ): AgentNodeRecord | null =>
-    options.parent
-      ? (records.get(options.parent.nodeId) ?? null)
-      : null
+  const add = (
+    kind: AgentNodeKind,
+    { marks, parent }: AgentRegisterOptions,
+  ) => {
+    const node: AgentNode = Object.freeze({
+      nodeId: nextNodeId,
+    })
 
-  const add = (record: AgentNodeRecord) => {
-    records.set(record.node.nodeId, record)
+    nextNodeId += 1
+
+    // A spread of a union loses its tag in the type system, though
+    // not at run time: `kind` is one member, whole.
+    records.set(node, {
+      ...kind,
+      marks: { ...marks },
+      node,
+      parentNode: parent ?? null,
+    } as StoredRecord)
 
     notify()
 
     let isReleased = false
 
-    return () => {
-      if (isReleased) {
-        return
-      }
+    return {
+      node,
+      release: () => {
+        if (isReleased) {
+          return
+        }
 
-      isReleased = true
+        isReleased = true
 
-      records.delete(record.node.nodeId)
+        records.delete(node)
 
-      notify()
+        notify()
+      },
     }
   }
 
-  const createBase = (
-    options: AgentRegisterOptions,
-  ): AgentNodeBase => {
-    const node = Object.freeze({ nodeId: nextNodeId })
+  /**
+   * Parents resolve by handle when the engine reads. **A node whose
+   * parent is not registered here is left out**, with everything
+   * under it: a released or foreign parent might be the hidden region
+   * that should cover it, so the registry fails closed rather than
+   * attaching the child at the root.
+   */
+  const resolveRecords = () => {
+    const resolved = new Map<
+      AgentNode,
+      AgentNodeRecord | null
+    >()
 
-    nextNodeId += 1
+    const resolve = (
+      node: AgentNode,
+      visiting: Set<AgentNode>,
+    ): AgentNodeRecord | null => {
+      if (resolved.has(node)) {
+        return resolved.get(node) ?? null
+      }
 
-    return {
-      marks: { ...options.marks },
-      node,
-      parent: findParent(options),
+      const stored = records.get(node)
+
+      if (!stored || visiting.has(node)) {
+        return null
+      }
+
+      visiting.add(node)
+
+      const { parentNode, ...rest } = stored
+
+      const parent =
+        parentNode === null
+          ? null
+          : resolve(parentNode, visiting)
+
+      const record =
+        parentNode !== null && parent === null
+          ? null
+          : ({ ...rest, parent } as AgentNodeRecord)
+
+      resolved.set(node, record)
+
+      return record
     }
+
+    return [...records.keys()].flatMap((node) => {
+      const record = resolve(node, new Set())
+
+      return record ? [record] : []
+    })
   }
 
   const registry: AgentRegistry = {
@@ -153,48 +235,31 @@ export const createAgentRegistry = ({
     ): AgentEntryRegistration => {
       issuedCount += 1
 
-      const record: AgentNodeRecord = {
-        ...createBase(options),
-        descriptor,
-        ref: `${generation}c${issuedCount}`,
-        type: "entry",
-      }
+      const ref = `${generation}c${issuedCount}`
+
+      const registration = add(
+        { descriptor, ref, type: "entry" },
+        options,
+      )
 
       return {
-        node: record.node,
-        ref: record.ref,
-        release: add(record),
+        ...registration,
+        ref,
         update: (nextDescriptor) => {
-          record.descriptor = nextDescriptor
+          const stored = records.get(registration.node)
+
+          if (stored?.type === "entry") {
+            stored.descriptor = nextDescriptor
+          }
         },
       }
     },
 
-    registerPlace: (
-      descriptor,
-      options = {},
-    ): AgentRegistration => {
-      const record: AgentNodeRecord = {
-        ...createBase(options),
-        descriptor,
-        type: "place",
-      }
+    registerPlace: (descriptor, options = {}) =>
+      add({ descriptor, type: "place" }, options),
 
-      return { node: record.node, release: add(record) }
-    },
-
-    registerRow: (
-      descriptor,
-      options = {},
-    ): AgentRegistration => {
-      const record: AgentNodeRecord = {
-        ...createBase(options),
-        descriptor,
-        type: "row",
-      }
-
-      return { node: record.node, release: add(record) }
-    },
+    registerRow: (descriptor, options = {}) =>
+      add({ descriptor, type: "row" }, options),
 
     subscribe: (listener) => {
       listeners.add(listener)
@@ -207,8 +272,7 @@ export const createAgentRegistry = ({
 
   readers.set(registry, () => ({
     generation,
-    issuedCount,
-    nodes: [...records.values()],
+    nodes: resolveRecords(),
   }))
 
   return registry

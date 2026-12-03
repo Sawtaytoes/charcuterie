@@ -53,6 +53,7 @@
       "default": "./dist/openapi/index.js"
     },
     "./src/*": "./src/*",
+    "./src/agent/*": null,
     "./agent": {
       "source": "./src/agent/index.ts",
       "types": "./dist/agent/index.d.ts",

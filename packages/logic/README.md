@@ -284,7 +284,7 @@ const bridge = createAgentBridge(registry, {
 })
 
 bridge.snapshot()
-// [{ ref: "k3x9c1", kind: "checkbox", component: "Checkbox",
+// [{ ref: "k3x9m2q7z4bec1", kind: "checkbox", component: "Checkbox",
 //    label: "Weekly digest", value: true, actions: ["setChecked", "toggle"] }]
 
 await bridge.query({ within: "Region", text: "europe" })
@@ -294,7 +294,18 @@ Every output goes through one projection. It drops entries in a region marked
 `data-agent-hidden` and entries `canRead` refuses, redacts a filled secret's value,
 never emits a secret field's error or description text, and withholds a value that is
 a hidden choice. A field is secret when it is marked `data-agent-secret`, when it is a
-password field, or when its `autocomplete` names a password, a one-time code, or card
-data. The components do not register yet; that arrives with the React seam.
+password field, or when any `autocomplete` token is a password, a one-time code, or a
+`cc-` value. `query` matches only what `snapshot` would show, and no diagnostic quotes
+the agent's own text.
+
+Names are author text. A `label`, a place's label, and a row's label must hold no user
+data and no text from a hidden region. The engine withholds a secret entry's name that
+holds the entry's own value, and a computed name that holds a secret or hidden text it
+knows; such an entry says `isNameWithheld: true` and is reached by its ref. Give a secret
+field `getHasError`, so its error is read as a fact. A callback that throws never puts its
+message in an output: the entry says `hasReadFailure: true`, or is left out when the
+failure is in its marks, its name, its place, or `canRead`.
+
+The components do not register yet; that arrives with the React seam.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

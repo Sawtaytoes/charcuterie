@@ -41,3 +41,28 @@ export const getHasText = (
   query: string,
 ) =>
   toPlainText(candidate).includes(toPlainText(query).trim())
+
+/**
+ * `phrase`'s words appear in `candidate`, in order and next to each
+ * other: `"Staff only"` is in "Staff only notes", not in "Only staff".
+ * A phrase with no words is in nothing.
+ */
+export const getHasPhrase = (
+  candidate: string,
+  phrase: string,
+) => {
+  const phraseWords = toWords(phrase)
+
+  if (phraseWords.length === 0) {
+    return false
+  }
+
+  const candidateWords = toWords(candidate)
+
+  return candidateWords.some((_, start) =>
+    phraseWords.every(
+      (word, offset) =>
+        candidateWords[start + offset] === word,
+    ),
+  )
+}

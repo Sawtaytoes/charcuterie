@@ -201,7 +201,7 @@ test("a ref carries the registry's generation, so a ref from an earlier page loa
 
   expect(before.generation).not.toBe(after.generation)
 
-  expect(before.generation).toMatch(/^[a-z0-9]{4}$/)
+  expect(before.generation).toMatch(/^[a-z0-9]{12}$/)
 
   const { ref } = before.register(
     describe({ kind: "text", label: "Name" }),
@@ -212,11 +212,12 @@ test("a ref carries the registry's generation, so a ref from an earlier page loa
   expect(
     await createAgentBridge(after).query({ within: ref }),
   ).toEqual({
-    error: `${ref} is not a ref on this page. Read the page again.`,
+    error:
+      "That ref is not on this page. Read the page again.",
   })
 })
 
-test("a released ref is gone, and its counter is never issued again", async () => {
+test("a released ref is not on the page, and its counter is never issued again", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -239,11 +240,13 @@ test("a released ref is gone, and its counter is never issued again", async () =
   const bridge = createAgentBridge(registry)
 
   expect(await bridge.query({ within: "testc1" })).toEqual({
-    error: "testc1 is gone. Read the page again.",
+    error:
+      "That ref is not on this page. Read the page again.",
   })
 
   expect(await bridge.query({ within: "testc9" })).toEqual({
-    error: "testc9 is not a ref on this page.",
+    error:
+      "That ref is not on this page. Read the page again.",
   })
 })
 
@@ -335,12 +338,13 @@ test("a hidden target reads as not found, so the agent cannot learn it exists", 
   expect(
     await bridge.query({ within: "Recovery code" }),
   ).toEqual({
-    error: 'Nothing on this page is named "Recovery code".',
+    error: "Nothing on this page has that name.",
   })
 
   // A hidden ref reads exactly like a released one.
   expect(await bridge.query({ within: ref })).toEqual({
-    error: `${ref} is gone. Read the page again.`,
+    error:
+      "That ref is not on this page. Read the page again.",
   })
 })
 
@@ -553,7 +557,7 @@ test("canRead drops an entry from every output, and no diagnostic names it", asy
   expect(
     await bridge.query({ within: "Billing email" }),
   ).toEqual({
-    error: 'Nothing on this page is named "Billing email".',
+    error: "Nothing on this page has that name.",
   })
 })
 
@@ -692,7 +696,7 @@ test("a shared label carries its place, and a place path picks between look-alik
     await bridge.query({ within: "Deploy failures" }),
   ).toEqual({
     error:
-      '"Deploy failures" names 2 entries: testc1 Deploy failures (Email); testc2 Deploy failures (Slack). Use a ref.',
+      "That name fits 2 entries: testc1 Deploy failures (Email); testc2 Deploy failures (Slack). Use a ref.",
   })
 
   expect(
@@ -725,12 +729,12 @@ test("an exact match does not win over a superset, because labels are page text"
 
   expect(await bridge.query({ within: "Tip" })).toEqual({
     error:
-      '"Tip" names 2 entries: testc1 Tip; testc2 Custom tip. Use a ref.',
+      "That name fits 2 entries: testc1 Tip; testc2 Custom tip. Use a ref.",
   })
 
   // Whole words: "Name" does not find "Username".
   expect(await bridge.query({ within: "name" })).toEqual({
-    error: 'Nothing on this page is named "name".',
+    error: "Nothing on this page has that name.",
   })
 })
 

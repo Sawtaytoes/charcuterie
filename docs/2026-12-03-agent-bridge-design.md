@@ -244,7 +244,7 @@ A `status` entry carries `states`, every state in its machine, and `next`, the s
 the current one. Both come from the transition table, which the registering code already has.
 
 ```json
-{ "ref": "k7qc12", "kind": "status", "component": "Status", "label": "Save status",
+{ "ref": "k7q2m9x4b1zac12", "kind": "status", "component": "Status", "label": "Save status",
   "value": "idle", "states": ["idle", "loading", "success", "error"], "next": ["loading"],
   "actions": [] }
 ```
@@ -263,7 +263,7 @@ on `error` (see [Outcomes](#outcomes-completed-pending-and-failed)).
 
 ```ts
 type AgentSnapshotEntry = {
-  ref: string                  // "k7qc7"; never reused, even after a reload
+  ref: string                  // "k7q2m9x4b1zac7"; never reused, even after a reload
   kind: AgentKind
   component: string
   label: string
@@ -275,6 +275,8 @@ type AgentSnapshotEntry = {
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
   error?: string               // the control's error text; never for a secret
+  hasReadFailure?: true        // a descriptor callback threw; its message is never shown
+  isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
   description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
   isValueWithheld?: true       // the current value is a hidden choice
@@ -395,9 +397,11 @@ make every picker ambiguous. So **a composite registers one descriptor**:
 
 ### Refs
 
-A ref names **one registration**. Its form is `<generation>c<counter>`, such as `k7qc12`. The
-generation is random for each document load and each registry, and the counter only grows, so a
-ref is **never reused**, even after a reload or a remount. A stale ref fails as `k7qc12 is gone`.
+A ref names **one registration**. Its form is `<generation>c<counter>`, such as `k7q2m9x4b1zac12`.
+The generation is 12 random letters and digits for each document load and each registry, and the
+counter only grows, so a ref is **never reused**, even after a reload or a remount. A stale ref
+fails exactly as a ref that never existed does: `That ref is not on this page.` A target shaped
+like a ref is only ever read as a ref, never as a name.
 It never retargets to a new entry with the same name. When a row is replaced, its entries get new
 refs, and a step bound to an old ref fails. **Test:** a ref taken before a reload is rejected
 after it.
@@ -467,7 +471,7 @@ and canonical arguments: a choice's label becomes its value, and a row's label b
    already waiting, so this commit-time check is what does. The same check runs before every
    reveal's commit.
    The state checks run here: a status transition must be legal now, and a choice must be
-   enabled now. Any difference fails the step with the reason: `k7qc9 changed while waiting for
+   enabled now. Any difference fails the step with the reason: `k7q2m9x4b1zac9 changed while waiting for
    the person: its row was replaced.` An overlay that turns another overlay `inert` makes the
    lower one's entries fail this check.
 4. **Commits** through the descriptor's commit path, with the change-source flag set.
@@ -1101,6 +1105,28 @@ Building the engine changed three details. None changes a decision.
    offer a choice that `act` must refuse.
 3. Places and rows are their own registry nodes, not an `isPlace` flag on an entry. A row is not
    an entry at all, and a tab panel is a place with no entry of its own.
+
+The first independent review of the engine found nine defects. Their fixes change these details,
+and none changes a decision:
+
+4. **`query` matches only what `snapshot` would show.** The projection builds one safe view of
+   every name, place, row, and choice, and matching and diagnostics use only that view.
+5. **Names have a contract.** A `label` prop, a place's label, and a row's label are author text:
+   no user data, and no text from a hidden region. A secret entry whose name holds its own value,
+   at any length, and a computed name that holds a secret value or hidden text the engine knows,
+   are withheld: `label` is empty and the entry says `isNameWithheld: true`.
+6. **A secret's error is a fact.** The descriptor gains `getHasError`, and the engine never reads
+   a secret's error text.
+7. **A callback that throws never reaches an output.** A failed content read says
+   `hasReadFailure: true`. A failed read of marks, a name, a place, or `canRead` drops the entry. A
+   choice list that cannot be read withholds the value, because the value might be a hidden choice.
+8. **A parent resolves by its handle when the engine reads.** A child under a released or foreign
+   parent is left out, not attached at the root.
+9. **No diagnostic quotes the agent's own text.** The scrubber would redact a quoted secret, and a
+   reply that differs when a guess is right would let an agent test a password. Every ref the agent
+   cannot use gets the same answer.
+10. A visible choice that shares a hidden choice's value is hidden with it, every `cc-`
+    autocomplete token is secret, and the package's `./src/*` export excludes `./src/agent/*`.
 
 ## Sources
 

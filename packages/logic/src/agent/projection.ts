@@ -2,38 +2,48 @@
  * The one output projection.
  *
  * Every byte the bridge emits — a snapshot, a query result, and every
- * diagnostic — is built here, from entries that have already passed
- * the hidden mark, the secret mark, and `canRead`. No other module
+ * diagnostic — is built from the **readable view** this module makes.
+ * No other module calls a descriptor, matches against page text, or
  * builds output, so there is one place to get disclosure right:
  *
- *  1. **Drop** an entry inside a hidden region, logical or DOM, and an
- *     entry `canRead` refuses. Its label, place, row, and ref never
- *     appear anywhere, including in an ambiguity list.
- *  2. **Build** names only from what survived step 1.
- *  3. **Allowlist free text.** An app's error and description text
- *     leave the page only for an entry that is not secret. A secret
- *     says `hasError: true`, never why — however short the secret is,
- *     and after it has been cleared or replaced.
- *  4. **Redact** a secret's value as `"[redacted]"` once it is filled,
- *     and drop its choices.
- *  5. **Withhold** a value that is a hidden choice: the entry omits
- *     `value` and says `isValueWithheld: true`.
- *  6. **Scrub, as a backstop only**, every emitted string for values a
- *     secret field holds or held earlier. A scrubber cannot find a
- *     three-digit PIN, which is why step 3 is the rule and this is not.
+ *  1. **Read every callback once, inside a guard.** A callback that
+ *     throws yields a fixed fact, `hasReadFailure`, and never its
+ *     message. One that decides who may see an entry — its marks, its
+ *     name, its place, or `canRead` — drops the entry when it throws.
+ *  2. **Drop** an entry inside a hidden region, logical or DOM, an
+ *     entry under a parent the registry no longer holds, and an entry
+ *     `canRead` refuses. It never appears anywhere, including in an
+ *     ambiguity list.
+ *  3. **Make names safe before anything matches them.** Labels,
+ *     places, rows, and choices are scrubbed here, so `query` can only
+ *     find what `snapshot` would show. A secret entry whose name holds
+ *     its own value, at any length, and a computed name that holds a
+ *     secret value or hidden text, have their names withheld.
+ *  4. **Allowlist free text.** Error and description text leave the
+ *     page only for an entry that is not secret. A secret says
+ *     `hasError: true`, read through `getHasError`, never why.
+ *  5. **Redact** a filled secret's value as `"[redacted]"`, and drop
+ *     its choices.
+ *  6. **Withhold** a value that is a hidden choice. A visible choice
+ *     that shares a hidden choice's value is hidden with it.
+ *  7. **Scrub, as a backstop only**, every emitted string for values a
+ *     secret holds or held earlier. A scrubber cannot find a
+ *     three-digit PIN in someone else's text, which is why steps 3
+ *     and 4 are the rules and this is not.
  */
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
 import type {
   AgentChoice,
   AgentElement,
-  AgentEntryDescriptor,
   AgentKind,
+  AgentNode,
   AgentOutputChoice,
+  AgentRange,
   AgentReadContext,
   AgentSnapshotEntry,
 } from "./types.ts"
-import { toPlainText } from "./words.ts"
+import { getHasPhrase, toPlainText } from "./words.ts"
 
 export const REDACTED = "[redacted]"
 
@@ -43,12 +53,8 @@ export const INLINE_CHOICE_LIMIT = 10
 /** Shorter than this, a scrubber would mangle ordinary text. */
 const SCRUB_MINIMUM_LENGTH = 4
 
+/** Every `cc-` token is secret too; see `getIsImplicitlySecret`. */
 const SECRET_AUTOCOMPLETE = new Set([
-  "cc-csc",
-  "cc-exp",
-  "cc-exp-month",
-  "cc-exp-year",
-  "cc-number",
   "current-password",
   "new-password",
   "one-time-code",
@@ -59,13 +65,59 @@ type EntryRecord = Extract<
   { type: "entry" }
 >
 
+type Attempt<Value> =
+  | { isOk: true; value: Value }
+  | { isOk: false }
+
+/** A callback's result, or the fact that it threw. Never its message. */
+const attempt = <Value>(
+  read: () => Value,
+): Attempt<Value> => {
+  try {
+    return { isOk: true, value: read() }
+  } catch {
+    return { isOk: false }
+  }
+}
+
+export type ProjectionState = {
+  /** Every value a secret has held while this bridge read it. Never emitted. */
+  secretHistory: Set<string>
+  /** The same, for each secret entry: its own name must not hold them. */
+  secretHistoryByNode: WeakMap<AgentNode, Set<string>>
+}
+
+export const createProjectionState =
+  (): ProjectionState => ({
+    secretHistory: new Set(),
+    secretHistoryByNode: new WeakMap(),
+  })
+
+/** What one read pass knows; every field is already safe to emit. */
 export type ReadableEntry = {
+  choices: readonly AgentOutputChoice[]
+  component: string
   context: AgentReadContext
-  descriptor: AgentEntryDescriptor
+  description?: string
+  error?: string
+  hasError: boolean
+  hasOpener: boolean
+  hasReadFailure: boolean
+  hiddenChoiceValues: ReadonlySet<string>
+  /** `getChoices` threw, so any value might be a hidden choice. */
+  isChoiceListUnknown: boolean
+  isClearable: boolean
+  isDisabled: boolean
+  isMovable: boolean
+  isNameWithheld: boolean
+  isReadOnly: boolean
   isSecret: boolean
   isShown: boolean
-  placeLabels: readonly string[]
+  kind: AgentKind
+  range?: AgentRange
   ref: string
+  transitions?: Readonly<Record<string, readonly string[]>>
+  value: Attempt<unknown>
 }
 
 const getAncestry = (record: AgentNodeRecord) => {
@@ -87,144 +139,446 @@ const getElement = (
 ): AgentElement | null =>
   record.descriptor.getElement?.() ?? null
 
-const getIsImplicitlySecret = (element: AgentElement) => {
-  const autocomplete = (
-    element.getAttribute("autocomplete") ?? ""
-  )
-    .trim()
+/**
+ * The attribute is tokenized, so section and address tokens before
+ * the field name do not hide it: `"section-payment billing cc-name"`.
+ */
+const getIsImplicitlySecret = (element: AgentElement) =>
+  element.getAttribute("type")?.toLowerCase() ===
+    "password" ||
+  (element.getAttribute("autocomplete") ?? "")
     .toLowerCase()
     .split(/\s+/)
-
-  return (
-    element.getAttribute("type")?.toLowerCase() ===
-      "password" ||
-    autocomplete.some((token) =>
-      SECRET_AUTOCOMPLETE.has(token),
+    .some(
+      (token) =>
+        token.startsWith("cc-") ||
+        SECRET_AUTOCOMPLETE.has(token),
     )
-  )
-}
 
 /**
  * Marks resolve through DOM ancestors, then up the logical parent
  * chain, so a portaled dialog under `<body>` still inherits the
- * hidden region its owner sits in.
+ * hidden region its owner sits in. Any callback that throws here
+ * makes the whole read fail, and the caller drops the entry.
  */
-const getMarks = (record: EntryRecord) => {
-  const ancestry = getAncestry(record)
+const readMarks = (record: EntryRecord) =>
+  attempt(() => {
+    const ancestry = getAncestry(record)
 
-  const isHidden = ancestry.some(
-    (one) =>
-      one.marks.isHidden === true ||
-      getElement(one)?.closest("[data-agent-hidden]") !=
-        null,
-  )
-
-  const ownElement = getElement(record)
-
-  const isSecret =
-    record.descriptor.isSecret === true ||
-    (ownElement !== null &&
-      getIsImplicitlySecret(ownElement)) ||
-    ancestry.some(
+    const isHidden = ancestry.some(
       (one) =>
-        one.marks.isSecret === true ||
-        getElement(one)?.closest("[data-agent-secret]") !=
+        one.marks.isHidden === true ||
+        getElement(one)?.closest("[data-agent-hidden]") !=
           null,
     )
 
-  return { isHidden, isSecret }
+    const ownElement = getElement(record)
+
+    const isSecret =
+      record.descriptor.isSecret === true ||
+      (ownElement !== null &&
+        getIsImplicitlySecret(ownElement)) ||
+      ancestry.some(
+        (one) =>
+          one.marks.isSecret === true ||
+          getElement(one)?.closest("[data-agent-secret]") !=
+            null,
+      )
+
+    return { isHidden, isSecret }
+  })
+
+/** The strings a value would show up as in text. */
+const toSecretStrings = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap(toSecretStrings)
+    : typeof value === "string" || typeof value === "number"
+      ? [String(value)].filter((text) => text.trim() !== "")
+      : []
+
+const createScrubber = (
+  secretHistory: ReadonlySet<string>,
+) => {
+  const secrets = [...secretHistory]
+    .filter(
+      (secret) => secret.length >= SCRUB_MINIMUM_LENGTH,
+    )
+    // Longest first, so a secret that contains another is replaced
+    // whole rather than leaving its tail behind.
+    .sort((first, second) => second.length - first.length)
+
+  return (text: string) =>
+    secrets.reduce(
+      (current, secret) =>
+        current.split(secret).join(REDACTED),
+      text,
+    )
 }
 
-/** Outermost first. */
-const getPlaces = (record: EntryRecord) =>
-  getAncestry(record)
-    .slice(1)
-    .flatMap((one) => (one.type === "place" ? [one] : []))
-    .reverse()
-
-const getRow = (record: EntryRecord) =>
-  getAncestry(record)
-    .slice(1)
-    .find((one) => one.type === "row")
-
-const getLabel = (descriptor: AgentEntryDescriptor) =>
-  (descriptor.label ?? descriptor.getLabel?.() ?? "").trim()
+type Classified = {
+  isHidden: boolean
+  isSecret: boolean
+  record: EntryRecord
+  value: Attempt<unknown>
+}
 
 /**
- * Step 1: which entries exist for an agent at all. Everything after
- * this works only from the list it returns.
+ * Pass one, over **every** entry: what is hidden, what is secret, and
+ * the text no output may hold. Secrets are remembered before anything
+ * is dropped, so the scrubber knows a hidden or unread secret too, and
+ * keeps knowing it after the field is cleared.
+ */
+const classify = (
+  records: readonly EntryRecord[],
+  state: ProjectionState,
+) => {
+  const hiddenPhrases = new Set<string>()
+
+  const classified = records.map((record): Classified => {
+    const marks = readMarks(record)
+
+    // Marks that cannot be read are treated as both: dropped, and
+    // remembered as a secret.
+    const isHidden = !marks.isOk || marks.value.isHidden
+
+    const isSecret = !marks.isOk || marks.value.isSecret
+
+    const value = attempt(() => record.descriptor.read?.())
+
+    if (isSecret && value.isOk) {
+      const own =
+        state.secretHistoryByNode.get(record.node) ??
+        new Set()
+
+      for (const text of toSecretStrings(value.value)) {
+        state.secretHistory.add(text)
+
+        own.add(text)
+      }
+
+      state.secretHistoryByNode.set(record.node, own)
+    }
+
+    // Hidden text a computed name must not quote: everything in a
+    // hidden entry, including one whose marks could not be read, and
+    // the hidden choices of the rest.
+    if (isHidden || !isSecret) {
+      const choices = attempt(
+        () => record.descriptor.getChoices?.() ?? [],
+      )
+
+      for (const choice of choices.isOk
+        ? choices.value
+        : []) {
+        if (isHidden || choice.isHidden) {
+          hiddenPhrases.add(choice.label)
+
+          hiddenPhrases.add(choice.value)
+        }
+      }
+    }
+
+    if (isHidden && value.isOk) {
+      for (const text of toSecretStrings(value.value)) {
+        hiddenPhrases.add(text)
+      }
+    }
+
+    return { isHidden, isSecret, record, value }
+  })
+
+  return { classified, hiddenPhrases }
+}
+
+type NameRead = {
+  isComputed: boolean
+  text: string
+}
+
+const readName = (record: EntryRecord) =>
+  attempt((): NameRead => {
+    const label = record.descriptor.label?.trim()
+
+    return label
+      ? { isComputed: false, text: label }
+      : {
+          isComputed: true,
+          text: (
+            record.descriptor.getLabel?.() ?? ""
+          ).trim(),
+        }
+  })
+
+/** Choices with hidden policy applied to every value a hidden one uses. */
+const splitChoices = (choices: readonly AgentChoice[]) => {
+  const hiddenValues = new Set(
+    choices
+      .filter((choice) => choice.isHidden)
+      .map((choice) => choice.value),
+  )
+
+  return {
+    hiddenValues,
+    visible: choices.filter(
+      (choice) =>
+        !choice.isHidden && !hiddenValues.has(choice.value),
+    ),
+  }
+}
+
+/**
+ * Pass two, over what pass one kept: names, places, rows, policy, and
+ * content, each read once and made safe.
+ */
+const readEntry = (
+  { isSecret, record, value }: Classified,
+  {
+    canRead,
+    namePhrases,
+    scrub,
+    state,
+  }: {
+    canRead: (entry: AgentReadContext) => boolean
+    namePhrases: readonly string[]
+    scrub: (text: string) => string
+    state: ProjectionState
+  },
+): ReadableEntry | null => {
+  const { descriptor } = record
+
+  const fixed = attempt(() => ({
+    component: String(descriptor.component),
+    hasOpener: descriptor.hasOpener === true,
+    isClearable: descriptor.isClearable === true,
+    isMovable: descriptor.isMovable === true,
+    kind: descriptor.kind,
+  }))
+
+  const name = readName(record)
+
+  const ancestry = getAncestry(record).slice(1)
+
+  const places = attempt(() =>
+    ancestry
+      .flatMap((one) =>
+        one.type === "place"
+          ? [scrub(one.descriptor.label.trim())]
+          : [],
+      )
+      .reverse(),
+  )
+
+  const row = attempt(() => {
+    const found = ancestry.find((one) => one.type === "row")
+
+    return found?.type === "row"
+      ? {
+          rowKey: String(found.descriptor.rowKey),
+          rowLabel: found.descriptor.rowLabel?.trim()
+            ? scrub(found.descriptor.rowLabel.trim())
+            : undefined,
+        }
+      : undefined
+  })
+
+  if (
+    !fixed.isOk ||
+    !name.isOk ||
+    !places.isOk ||
+    !row.isOk
+  ) {
+    return null
+  }
+
+  const ownSecrets = [
+    ...(state.secretHistoryByNode.get(record.node) ?? []),
+  ]
+
+  const plainName = toPlainText(name.value.text)
+
+  const isNameWithheld =
+    (isSecret &&
+      ownSecrets.some((secret) =>
+        plainName.includes(toPlainText(secret)),
+      )) ||
+    (name.value.isComputed &&
+      namePhrases.some((phrase) =>
+        getHasPhrase(name.value.text, phrase),
+      ))
+
+  const label = isNameWithheld ? "" : scrub(name.value.text)
+
+  const context: AgentReadContext = {
+    component: fixed.value.component,
+    kind: fixed.value.kind,
+    label,
+    place: places.value.join(" > "),
+    ref: record.ref,
+    ...(row.value?.rowLabel
+      ? { row: row.value.rowLabel }
+      : {}),
+    ...(row.value ? { rowKey: row.value.rowKey } : {}),
+  }
+
+  // A policy that throws has not said yes.
+  const isReadable = attempt(() => canRead(context))
+
+  if (!isReadable.isOk || isReadable.value !== true) {
+    return null
+  }
+
+  const isShown = attempt(() =>
+    ancestry.every(
+      (one) =>
+        one.type !== "place" ||
+        one.descriptor.getIsShown?.() !== false,
+    ),
+  )
+
+  const choices = isSecret
+    ? ({ isOk: true, value: [] } as const)
+    : attempt(() => descriptor.getChoices?.() ?? [])
+
+  const { hiddenValues, visible } = splitChoices(
+    choices.isOk ? choices.value : [],
+  )
+
+  // A secret's error is a fact: `getHasError`, or the presence of
+  // text that is then dropped. Never the text.
+  const errorText = isSecret
+    ? ({ isOk: true, value: undefined } as const)
+    : attempt(
+        () => descriptor.getError?.()?.trim() || undefined,
+      )
+
+  const hasError = isSecret
+    ? attempt(() =>
+        descriptor.getHasError
+          ? descriptor.getHasError() === true
+          : Boolean(descriptor.getError?.()?.trim()),
+      )
+    : ({
+        isOk: true,
+        value:
+          errorText.isOk && errorText.value !== undefined,
+      } as const)
+
+  const description = isSecret
+    ? ({ isOk: true, value: undefined } as const)
+    : attempt(
+        () =>
+          descriptor.getDescription?.()?.trim() ||
+          undefined,
+      )
+
+  const isDisabled = attempt(
+    () => descriptor.getIsDisabled?.() === true,
+  )
+
+  const isReadOnly = attempt(
+    () => descriptor.getIsReadOnly?.() === true,
+  )
+
+  const range = attempt(() => descriptor.getRange?.())
+
+  const transitions = attempt(() =>
+    descriptor.getTransitions?.(),
+  )
+
+  const reads = [
+    value,
+    isShown,
+    choices,
+    errorText,
+    hasError,
+    description,
+    isDisabled,
+    isReadOnly,
+    range,
+    transitions,
+  ]
+
+  return {
+    choices: visible.map((choice) => ({
+      label: scrub(choice.label),
+      value: scrub(choice.value),
+      ...(choice.isDisabled ? { isDisabled: true } : {}),
+    })),
+    component: fixed.value.component,
+    context,
+    ...(errorText.isOk && errorText.value
+      ? { error: scrub(errorText.value) }
+      : {}),
+    ...(description.isOk && description.value
+      ? { description: scrub(description.value) }
+      : {}),
+    hasError: hasError.isOk && hasError.value,
+    hasOpener: fixed.value.hasOpener,
+    hasReadFailure: reads.some((read) => !read.isOk),
+    hiddenChoiceValues: hiddenValues,
+    isChoiceListUnknown: !choices.isOk,
+    isClearable: fixed.value.isClearable,
+    // A state that cannot be read offers no verbs.
+    isDisabled: !isDisabled.isOk || isDisabled.value,
+    isMovable: fixed.value.isMovable,
+    isNameWithheld,
+    isReadOnly: isReadOnly.isOk && isReadOnly.value,
+    isSecret,
+    isShown: isShown.isOk && isShown.value,
+    kind: fixed.value.kind,
+    ...(range.isOk && range.value
+      ? { range: range.value }
+      : {}),
+    ref: record.ref,
+    ...(transitions.isOk && transitions.value
+      ? { transitions: transitions.value }
+      : {}),
+    value,
+  }
+}
+
+/**
+ * Steps 1 to 3: which entries exist for an agent at all, and their
+ * safe view. Everything after this works only from the list it
+ * returns.
  */
 export const selectReadableEntries = (
   nodes: readonly AgentNodeRecord[],
   canRead: (entry: AgentReadContext) => boolean,
   state: ProjectionState,
-): ReadableEntry[] =>
-  nodes.flatMap((record) => {
-    if (record.type !== "entry") {
+): ReadableEntry[] => {
+  const records = nodes.filter(
+    (record): record is EntryRecord =>
+      record.type === "entry",
+  )
+
+  const { classified, hiddenPhrases } = classify(
+    records,
+    state,
+  )
+
+  const scrub = createScrubber(state.secretHistory)
+
+  const namePhrases = [
+    ...state.secretHistory,
+    ...hiddenPhrases,
+  ]
+
+  return classified.flatMap((entry) => {
+    if (entry.isHidden) {
       return []
     }
 
-    const { isHidden, isSecret } = getMarks(record)
+    const readable = readEntry(entry, {
+      canRead,
+      namePhrases,
+      scrub,
+      state,
+    })
 
-    // Remembered before anything is dropped, so the scrubber knows a
-    // hidden or unread secret too, and keeps knowing it after the
-    // field is cleared.
-    if (isSecret) {
-      for (const value of toSecretStrings(
-        record.descriptor.read?.(),
-      )) {
-        state.secretHistory.add(value)
-      }
-    }
-
-    if (isHidden) {
-      return []
-    }
-
-    const places = getPlaces(record)
-
-    const placeLabels = places.map((place) =>
-      place.descriptor.label.trim(),
-    )
-
-    const row = getRow(record)
-
-    const rowLabel =
-      row?.type === "row"
-        ? row.descriptor.rowLabel?.trim()
-        : undefined
-
-    const context: AgentReadContext = {
-      component: record.descriptor.component,
-      kind: record.descriptor.kind,
-      label: getLabel(record.descriptor),
-      place: placeLabels.join(" > "),
-      ref: record.ref,
-      ...(rowLabel ? { row: rowLabel } : {}),
-      ...(row?.type === "row"
-        ? { rowKey: row.descriptor.rowKey }
-        : {}),
-    }
-
-    if (!canRead(context)) {
-      return []
-    }
-
-    return [
-      {
-        context,
-        descriptor: record.descriptor,
-        isSecret,
-        isShown: places.every(
-          (place) =>
-            place.type !== "place" ||
-            place.descriptor.getIsShown?.() !== false,
-        ),
-        placeLabels,
-        ref: record.ref,
-      },
-    ]
+    return readable ? [readable] : []
   })
+}
 
 const getIsEmpty = (value: unknown) =>
   value === undefined ||
@@ -232,30 +586,11 @@ const getIsEmpty = (value: unknown) =>
   value === "" ||
   (Array.isArray(value) && value.length === 0)
 
-/** The strings a secret value would show up as in text. */
-const toSecretStrings = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.flatMap(toSecretStrings)
-    : typeof value === "string" || typeof value === "number"
-      ? [String(value)]
-      : []
-
-const toOutputChoice = (
-  choice: AgentChoice,
-): AgentOutputChoice => ({
-  label: choice.label,
-  value: choice.value,
-  ...(choice.isDisabled ? { isDisabled: true } : {}),
-})
-
 /** The verbs a kind offers. Advisory until `act` exists. */
 const getActions = (
-  descriptor: AgentEntryDescriptor,
+  entry: ReadableEntry,
 ): readonly string[] => {
-  if (
-    descriptor.getIsDisabled?.() === true ||
-    descriptor.getIsReadOnly?.() === true
-  ) {
+  if (entry.isDisabled || entry.isReadOnly) {
     return []
   }
 
@@ -266,79 +601,60 @@ const getActions = (
     multiplePicker: ["open", "close", "toggle", "setValue"],
     number: ["setValue"],
     option: ["press"],
-    singlePicker: descriptor.isClearable
+    singlePicker: entry.isClearable
       ? ["setValue", "clear"]
       : ["setValue"],
-    status: descriptor.isMovable
+    status: entry.isMovable
       ? ["transitionTo", "reset"]
       : [],
     text: ["setValue", "clear"],
-    visibility: descriptor.hasOpener
+    visibility: entry.hasOpener
       ? ["open", "close", "toggle"]
       : ["close"],
     visibilityGroup: ["open", "close", "toggle"],
   }
 
-  return byKind[descriptor.kind]
+  return byKind[entry.kind] ?? []
 }
 
-/** The choices an agent may see: the hidden ones are gone. */
+/** The choices an agent may see: hidden ones, and their aliases, are gone. */
 export const getVisibleChoices = (entry: ReadableEntry) =>
-  entry.isSecret
-    ? []
-    : (entry.descriptor.getChoices?.() ?? []).filter(
-        (choice) => !choice.isHidden,
-      )
-
-export type ProjectionState = {
-  /** Every value a secret has held while this bridge read it. Never emitted. */
-  secretHistory: Set<string>
-}
+  entry.choices
 
 export type ProjectOptions = {
-  choices?: readonly AgentChoice[]
   choiceCount?: number
+  choices?: readonly AgentOutputChoice[]
   isPlaceShown: boolean
 }
 
-/** Steps 2 to 5 for one entry. */
+/** Steps 4 to 6 for one entry. */
 export const projectEntry = (
   entry: ReadableEntry,
-  { choices, choiceCount, isPlaceShown }: ProjectOptions,
+  { choiceCount, choices, isPlaceShown }: ProjectOptions,
 ): AgentSnapshotEntry => {
-  const { descriptor } = entry
+  const raw = entry.value.isOk
+    ? entry.value.value
+    : undefined
 
-  const raw = descriptor.read?.()
-
-  const allChoices = descriptor.getChoices?.() ?? []
-
-  const hiddenValues = new Set(
-    allChoices
-      .filter((choice) => choice.isHidden)
-      .map((choice) => choice.value),
-  )
-
+  // Fails closed: a list that could not be read might hide the value.
   const isValueWithheld =
     !entry.isSecret &&
-    toSecretStrings(raw).some((value) =>
-      hiddenValues.has(value),
-    )
+    raw !== undefined &&
+    (entry.isChoiceListUnknown ||
+      toSecretStrings(raw).some((value) =>
+        entry.hiddenChoiceValues.has(value),
+      ))
 
-  const visibleChoices = choices ?? getVisibleChoices(entry)
+  const visibleChoices = choices ?? entry.choices
 
-  const error = descriptor.getError?.()?.trim()
-
-  const description = descriptor.getDescription?.()?.trim()
-
-  const range = descriptor.getRange?.()
-
-  const transitions = descriptor.getTransitions?.()
-
-  const output: AgentSnapshotEntry = {
+  return {
     ref: entry.ref,
-    kind: descriptor.kind,
-    component: descriptor.component,
+    kind: entry.kind,
+    component: entry.component,
     label: entry.context.label,
+    ...(entry.isNameWithheld
+      ? { isNameWithheld: true }
+      : {}),
     ...(isPlaceShown && entry.context.place
       ? { place: entry.context.place }
       : {}),
@@ -361,43 +677,41 @@ export const projectEntry = (
       : choices !== undefined ||
           visibleChoices.length <= INLINE_CHOICE_LIMIT
         ? visibleChoices.length > 0
-          ? {
-              choices: visibleChoices.map(toOutputChoice),
-            }
+          ? { choices: visibleChoices }
           : {}
         : { choiceCount: visibleChoices.length }),
     ...(choiceCount === undefined ? {} : { choiceCount }),
-    ...(transitions
+    ...(entry.transitions
       ? {
-          next: [...(transitions[String(raw)] ?? [])],
-          states: Object.keys(transitions),
+          next: [...(entry.transitions[String(raw)] ?? [])],
+          states: Object.keys(entry.transitions),
         }
       : {}),
-    ...(range?.min === undefined ? {} : { min: range.min }),
-    ...(range?.max === undefined ? {} : { max: range.max }),
-    ...(range?.step === undefined
+    ...(entry.range?.min === undefined
       ? {}
-      : { step: range.step }),
-    ...(error
-      ? entry.isSecret
-        ? { hasError: true }
-        : { error }
+      : { min: entry.range.min }),
+    ...(entry.range?.max === undefined
+      ? {}
+      : { max: entry.range.max }),
+    ...(entry.range?.step === undefined
+      ? {}
+      : { step: entry.range.step }),
+    ...(entry.error ? { error: entry.error } : {}),
+    ...(entry.hasError && !entry.error
+      ? { hasError: true }
       : {}),
-    ...(description && !entry.isSecret
-      ? { description }
+    ...(entry.description
+      ? { description: entry.description }
+      : {}),
+    ...(entry.hasReadFailure
+      ? { hasReadFailure: true }
       : {}),
     ...(entry.isShown ? {} : { isShown: false }),
-    ...(descriptor.getIsDisabled?.() === true
-      ? { isDisabled: true }
-      : {}),
-    ...(descriptor.getIsReadOnly?.() === true
-      ? { isReadOnly: true }
-      : {}),
+    ...(entry.isDisabled ? { isDisabled: true } : {}),
+    ...(entry.isReadOnly ? { isReadOnly: true } : {}),
     ...(entry.isSecret ? { isSecret: true } : {}),
-    actions: getActions(descriptor),
+    actions: getActions(entry),
   }
-
-  return output
 }
 
 /** Labels two readable entries share, so `place` is worth its bytes. */
@@ -419,29 +733,16 @@ export const getSharedLabels = (
   )
 }
 
-/** Step 6, over a whole result. */
+/** Step 7, over a whole result. */
 export const scrubOutput = <Value>(
   value: Value,
   state: ProjectionState,
 ): Value => {
-  const secrets = [...state.secretHistory]
-    .filter(
-      (secret) => secret.length >= SCRUB_MINIMUM_LENGTH,
-    )
-    // Longest first, so a secret that contains another is replaced
-    // whole rather than leaving its tail behind.
-    .sort((first, second) => second.length - first.length)
-
-  if (secrets.length === 0) {
-    return value
-  }
+  const scrubText = createScrubber(state.secretHistory)
 
   const scrub = (current: unknown): unknown => {
     if (typeof current === "string") {
-      return secrets.reduce(
-        (text, secret) => text.split(secret).join(REDACTED),
-        current,
-      )
+      return scrubText(current)
     }
 
     if (Array.isArray(current)) {
