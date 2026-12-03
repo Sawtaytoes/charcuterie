@@ -29,34 +29,43 @@ that later pull requests must not reopen without a new record:
    its core, as the component renders it. A caller-owned value (`Picker`, `CatalogPicker`, and
    overlay visibility) is read from the caller's latest prop. A DOM-owned value is read from the
    element. A change runs the handler a person's action runs, and a caller-owned change counts
-   only when the caller passes the new value back. `Listbox` and `Combobox` used directly
-   register no value entry. A composite registers **one** descriptor, and its parts contribute.
+   only when the caller passes the new value back, and the assembled `Picker` shows only the
+   accepted value, on its trigger and in its reopened list. `Listbox` and `Combobox` used
+   directly register no value entry. A composite registers **one** descriptor, and its parts
+   contribute.
 5. **One verb set for every kind.** `RovingFocus` gets no entry. `Status` is read only by
    default, and it serves as a completion signal.
 6. **`act` has two stages of checks.** Static checks cover every step before any step runs, and
    report every failure at once. State checks (availability, legality, marks, and identity) run
    on each step right before its commit, and again after any wait for approval. Each step binds
-   to a ref and canonical arguments. A deferred step must appear within the scope an earlier
-   step revealed. A full-document navigation must be the last step.
+   to a ref and canonical arguments. A deferred step binds to the instance that an earlier
+   step's **declared reveal edge** opened, and approval binds to that instance and its subject.
+   A full-document navigation must be the last step, and the engine reports before it
+   navigates.
 7. **Outcomes are completed, pending, failed, or navigated.** A pending step stops the call.
-   Durable success comes only from a completion signal the app supplies. There is **no
+   A press can declare an observed completion condition, and durable success comes only from
+   one tied to real persistence. There is **no
    rollback**; a failed step reports the changes it applied.
 8. **Identity.** Labels are a string label prop or the accessible name, built after hidden text
-   is removed. Each overlay keeps its naming contract. Rows are explicit scopes with stable keys.
-   A ref is never reused. A name that fits two entries fails, **even when one fits exactly**.
+   is removed. Each overlay keeps its naming contract. Rows are explicit scopes with stable keys
+   and an opt-in label source. A ref carries a per-document generation and is never reused. A name that fits two entries fails, **even when one fits exactly**.
 9. **Permissions.** `allow` is write policy, `canRead` is read policy, and `askPerson` answers
    confirmations. The marks are `data-agent-confirm`, `data-agent-hidden`, and
    `data-agent-secret`. Item types gain an `agent` field, so a choice carries its policy; a
-   choice without one is reached only on the rendered, checked path. A reveal runs the same
-   policy as a direct step. A `Button` with `intent="danger"` needs a person.
-10. **One output projection** builds every output. It drops hidden text, suppresses a secret's
-    error, description, and choices, and scrubs secret values from every string.
+   choice without one is reached only on the rendered, checked path. Choice policy covers the
+   current value, changes, and diagnostics too. A reveal runs the same policy as a direct step.
+   A write cannot target an entry that read policy denies. A `Button` with `intent="danger"` needs a person.
+10. **One output projection** builds every output. It drops hidden text, discloses app-owned
+    free text only for fields that are not secret, and builds its own diagnostics from structured
+    templates. Scrubbing secret values is a backstop, not the rule.
 11. **Posture.** Writes by the app's own agent are allowed by default inside the opt-in. Every
     exposed transport has its own read **and** write scope, composed with the app's policy, so it
     can narrow and never widen.
 12. **Transports, in this order:** an in-page object for development and test builds only, a
     Playwright helper over it, WebMCP (experimental, scope required), and an MCP server that
-    drives its own headless browser with an authenticated agent session.
+    drives its own headless browser. In production, the object exists only in a session the app's
+    server marks as an agent session, and every call carries a per-session capability that the
+    server issues, scopes, expires, and revokes.
 13. **Wire field names follow the `is`/`has` rule:** `isDisabled`, `isShown`, `isOk`.
 
 ## Context
@@ -101,6 +110,13 @@ made before the call began proves nothing about the moment of the commit.
 **Reads are scoped too.** `snapshot` and `query` disclose values, choices, and row text, so a
 transport that gates only writes still leaks.
 
+**An allowlist for free text.** A scrubber cannot find a short PIN, or an earlier value that an
+error still holds after the field changed. Not disclosing a secret field's free text at all has
+no such gap.
+
+**Policy before mutation.** `act` lands only after write policy, so no build of the library can
+commit a step that policy has not checked.
+
 **Alternatives rejected:** a separate `@charcuterie/agent` package (it would version apart from
 the kinds it reads); the seam in `logic`'s main entry (a subpath keeps the `sourceRules` graph
 exact); an `agent` option on each hook (the entry is the component); remembered off-page entries
@@ -111,13 +127,16 @@ confirmation (it can answer for the person).
 ## Evidence
 
 - The design: [the agent bridge design](../2026-12-03-agent-bridge-design.md), with its delivery
-  plan, its open questions for the owner, and its review round 1 changes.
+  plan, its open questions for the owner, and its changes after review rounds 1 and 2.
 - `Listbox.tsx` creates `useSinglePicker` with no `onChange`, and its `chooseValue` calls
   `picker.select`, `onSelect`, and `onDismiss` in that order. `Picker.tsx` renders the trigger
   from its `value` prop. `Combobox.tsx` keeps `selected` in `useState`.
 - `PanelTabs.tsx` and `AccordionSection.tsx` render closed panels with `hidden` rather than
   unmounting them. `OverlayPanel.tsx` sets `inert` on every overlay panel but the top one.
 - `Menu.tsx`'s `MenuItem` has no policy field, and `MenuAction.tsx` forwards no item attributes.
+- `Listbox.tsx` renders each option's `isSelected` from its seed core, which `chooseValue`
+  changes before it calls `onSelect`.
+- `DataTable.tsx` has `getRowKey` on every table, but `getRowLabel` only inside `selection`.
 - `statusMachines.ts`' `asyncTransitions` allows `idle → loading → success`, so status legality
   must be checked against the state at each step, not against the state when the call began.
 - UI SDK agent docs, <https://ui-sdk.dev/docs/agents>, read from `@ui-sdk/core`
