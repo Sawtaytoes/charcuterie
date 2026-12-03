@@ -33,7 +33,10 @@ export const useVisibilityGroup = <Key = string>({
   const { pendingKey, registeredKeys, visibleKey } =
     useStoreValue(core)
 
+  // `getState` reads the core directly, so a caller — the agent
+  // bridge's engine — sees a command's result before React re-renders.
   return {
+    getState: core.getState,
     hide: core.hide,
     hideAll: core.hideAll,
     pendingKey,

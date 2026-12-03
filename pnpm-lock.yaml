@@ -557,6 +557,9 @@ importers:
       '@vitest/browser-playwright':
         specifier: ^4.1.12
         version: 4.1.12(playwright@1.63.0)(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0))(vitest@4.1.12)
+      expect-type:
+        specifier: ^1.4.0
+        version: 1.4.0
       fast-check:
         specifier: ^4.9.0
         version: 4.9.0

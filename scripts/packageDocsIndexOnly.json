@@ -141,6 +141,7 @@
     "createVisibility",
     "createVisibilityGroup",
     "dataSchemeApplier",
+    "getIsAgentChange",
     "getUnreachableStates",
     "getWizardSteps",
     "isEventHandlerName",

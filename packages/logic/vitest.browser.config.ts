@@ -5,6 +5,8 @@ import {
 import { playwright } from "@vitest/browser-playwright"
 import { defineConfig } from "vitest/config"
 
+import { optimizeDepsInclude } from "./optimizeDeps.js"
+
 /**
  * The DOM half: the React 19 and Preact bindings, running the
  * same conformance suite as the core.
@@ -35,20 +37,9 @@ export default defineConfig({
       }),
     },
   },
-  // Pre-declared so Vite optimises every test dependency at
-  // startup. Discovering them mid-run triggers a re-optimisation
-  // and a page reload, which lands in the middle of a property
-  // and fails it for reasons that have nothing to do with the
-  // code. Same reasoning as `mux-magic/packages/web`.
+  // The list is its own module, so CI can check it against what the
+  // optimizer actually did; see `optimizeDeps.js`.
   optimizeDeps: {
-    include: [
-      "fast-check",
-      "preact",
-      "preact/hooks",
-      "preact/test-utils",
-      "react",
-      "react-dom",
-      "react-dom/client",
-    ],
+    include: [...optimizeDepsInclude],
   },
 })

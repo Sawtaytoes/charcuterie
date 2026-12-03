@@ -209,3 +209,117 @@ Use this React surface to compare values on a shared scale. Use `ChartPlot` for 
 <ComparisonPlot title="Completed jobs" maximum={10} width={400} height={180}
   values={[{ id: "done", label: "Completed", value: 7, colour: "currentColor" }]} />
 ```
+
+## AgentRegistryProvider
+
+Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry.
+
+```tsx
+import { createAgentRegistry } from "@charcuterie/logic/agent/react"
+
+const registry = createAgentRegistry()
+
+const App = () => (
+  <AgentRegistryProvider registry={registry}>
+    <p>Settings</p>
+  </AgentRegistryProvider>
+)
+```
+
+## useAgentRegistry
+
+Read the registry from the nearest `AgentRegistryProvider`. It returns `null` outside a provider, so call it in a component below the provider. Load the engine only when an agent asks, so the page does not ship `snapshot` and `query` up front.
+
+```tsx
+import {
+  AgentRegistryProvider,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
+
+const ConnectAgent = () => {
+  const registry = useAgentRegistry()
+  const connect = async () => {
+    if (!registry) return
+    const { createAgentBridge } = await import("@charcuterie/logic/agent")
+    createAgentBridge(registry).snapshot()
+  }
+  return <button type="button" onClick={connect}>Connect an agent</button>
+}
+
+const App = () => (
+  <AgentRegistryProvider>
+    <ConnectAgent />
+  </AgentRegistryProvider>
+)
+```
+
+## useAgentEntry
+
+Register one control for agents while its component is mounted. The hook reads the descriptor through a live reference, so a snapshot always sees the latest props, and the entry keeps its ref while the props change. A Suspense fallback that hides the control withdraws it until the control shows again. Inside an `AgentCompositeScope`, the hook adds its fields to the composite's one entry instead. Outside a provider, it does nothing.
+
+```tsx
+const SaveButton = ({ onSave }: { onSave: () => void }) => {
+  useAgentEntry({
+    component: "Button",
+    kind: "button",
+    label: "Save",
+    ownership: "dom",
+  })
+  return <button type="button" onClick={onSave}>Save</button>
+}
+```
+
+## AgentCompositeScope
+
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The descriptor's `getElement` is required: it is the composite's anchor, such as its trigger's element, and the whole entry takes the marks around it. A composite whose anchor is missing or `null` is withheld. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
+
+```tsx
+import { useRef } from "react"
+
+const RegionPicker = () => {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  return (
+    <AgentCompositeScope
+      descriptor={{
+        component: "Picker",
+        getElement: () => triggerRef.current,
+        kind: "singlePicker",
+        label: "Region",
+        ownership: "caller",
+      }}
+    >
+      <button ref={triggerRef} type="button">Region</button>
+    </AgentCompositeScope>
+  )
+}
+```
+
+## AgentPlaceScope
+
+Name a place, such as a dialog, a tab, or a section, for the entries inside it. Nested places chain outermost first, and a portal keeps its logical place. Pass `getIsShown` when the place can close, so that a snapshot marks its entries as not shown.
+
+```tsx
+<AgentPlaceScope label="Notifications" getIsShown={() => true}>
+  <p>Email</p>
+</AgentPlaceScope>
+```
+
+## AgentRowScope
+
+Bind entries to one row of a list. `rowKey` gives the row its identity, so a new key gives its entries new refs. `rowLabel` names the row in a snapshot.
+
+```tsx
+<AgentRowScope rowKey="row-1" rowLabel="Quarterly report">
+  <p>Quarterly report</p>
+</AgentRowScope>
+```
+
+## AgentRegion
+
+Mark part of the page as hidden from agents, or as secret. It renders a `div` with `data-agent-hidden` or `data-agent-secret`. Every entry inside it takes its marks, portals included.
+
+```tsx
+<AgentRegion isSecret>
+  <p>API token</p>
+</AgentRegion>
+```

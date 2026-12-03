@@ -393,7 +393,13 @@ make every picker ambiguous. So **a composite registers one descriptor**:
 - The outer component opens an `AgentCompositeScope`.
 - An inner component that finds an enclosing composite **contributes instead of registering**.
   `Listbox` contributes its choices and its `chooseValue` commit, and `Button` contributes its
-  element and its disabled state. `Picker` contributes the label and the authoritative read.
+  disabled state. `Picker` contributes the label and the authoritative read.
+- The composite's own element is its **anchor**, which `Picker` gives: the stable trigger's
+  element, which stays mounted while the panel opens and closes. The whole entry takes its marks
+  from the anchor, and no part gives the composite's element. Each part keeps its own element
+  for its own marks. A field at the control level, such as `Button`'s disabled state, anchors on
+  the trigger. A contribution tied to portaled content, such as a `Listbox` panel that mounts
+  only when open, anchors on the panel or its option elements.
 - A source rule checks that no element is bound to two entries.
 
 ### Refs
@@ -630,6 +636,10 @@ const bridge = createAgentBridge(registry, {
 - **`canRead`** is read policy. An entry it refuses is left out of every output, as if it were
   hidden. **A write cannot target an entry that reads deny.** Target resolution sees only
   readable entries, so naming one fails as "not found", and no ambiguity list or hint names it.
+  **A read started from inside a descriptor callback or `canRead` is refused**, on any registry:
+  `snapshot` returns no entries, `query` returns a fixed error, and neither calls anything.
+  **A read that spans a change to the registry, or any synchronous change to the DOM, is thrown
+  away**, runs once more, and fails closed with the page-changed error if the page changed again.
 
 The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
 `allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
@@ -955,11 +965,31 @@ phase 6, and no transport exists before phase 9.
 4. **Component-owned kinds register**: `Tabs`, `SegmentedControl`, `RadioGroup`, and
    `Accordion`, with label and place resolution, `expectAgentReadable`, `expectAgentNamesUnique`,
    and the identity properties. **Measures** a representative `ui` consumer.
+
+   **Label resolution (phase 4) must:**
+
+   - **Track every DOM source a name is built from**: each `aria-labelledby` target, `<label>`,
+     and text node. Phase 3 builds no label from the DOM: it uses the `label` or `getLabel`
+     string the app gives, so the end-of-read recheck covers marks only. A read must check
+     each source again at its end, as it checks marks, because a validation handler inside a
+     shadow root can hide a label's source text where the document's observer cannot see it.
+   - **Check visibility along the composed tree** for slotted content, and take the root's
+     context from a component that uses a closed shadow root. A slotted node's light-DOM
+     ancestors are not the ancestors it renders under, so `closest` alone misses a `hidden` or
+     `aria-hidden` slot or shadow wrapper. Code outside a closed root cannot reach it, so the
+     component must say where its text sits.
+   - **Resolve a `Text` source through its parent element.** A `Text` node has no `closest`, so
+     an ancestor check that starts at it skips every ancestor's hidden mark.
+   - **Treat a source that left the document, or that read differently twice in one read, as
+     a change**, as the mark log does for elements, so a stale or replaced source can never
+     keep its first answer.
 5. **Caller-owned and DOM-owned controls register**: the `Picker` and `CatalogPicker`
    composites, with `Picker` showing only the accepted value and the human-interaction half of
    the accept-and-ignore tests (rendered state only); `Field` text controls, `Checkbox`, `Switch`, `Button`, `IconButton`, `Slider`, and
    links; and row scopes, with `DataTable`'s top-level `getRowLabel`. **Measures** the same
-   consumer again.
+   consumer again. Wiring: every rendered part keeps an element. A composite and a field at the
+   control level anchor on the stable trigger, and a contribution tied to portaled content, such
+   as a `Listbox` panel that mounts only when open, anchors on the panel or its option elements.
 6. **Write policy**: `allow`, `askPerson`, the confirm mark, the item types' `agent` field,
    choice policy on values and diagnostics, reveal policy, danger defaults, and the phase 6
    properties. Checked through resolution and fake steps; nothing commits yet.
@@ -1191,6 +1221,159 @@ Review round 5 of the engine changed these details. None changes a decision.
 25. **The engine's own text is exempt only where it sits.** The whole-message check tracks where
     each copy of a secret or hidden text sits. A copy wholly inside the engine's own text is not
     counted. A copy that reaches into page text is, even if another copy sits in engine text.
+
+## What changed when phase 3 was built
+
+Building the React seam changed these details. None changes a decision.
+
+1. **A child can name its parent before the parent registers.** React runs a child's effects
+   before its parent's, so the registry gains `createNode`. A scope makes its identity in render
+   and registers it in an effect, and the registry leaves a child out until its parent is
+   registered.
+2. **`AgentPlaceScope`** is the nested context this design gives a place. It is a seam component
+   beside the row and composite scopes.
+3. **`AgentRegion` registers a region node.** A region has marks and no name, so it is not a
+   place, and it never appears in `place`. Changing a mark registers the region again under the
+   same identity, so the entries inside keep their refs.
+4. **The seam exports `createAgentRegistry` and `useAgentRegistry`.** An app can make the
+   registry it later hands to the engine without importing the engine, and the provider accepts
+   it as `registry`.
+5. **The logic browser suite's `optimizeDeps.include` moved to `optimizeDeps.js`**, with the parity
+   check after the suite in CI. Its first cold run found eight entries that the inline list
+   lacked, all from the charts tests, and they are added.
+
+Review round 1 of the seam changed these details. None changes a decision.
+
+6. **A composite takes contributions from its own scope only.** A place, a row, or a region
+   inside a composite starts a new scope, and the entries inside it register on their own. A
+   portaled list inside a hidden or secret region therefore keeps its marks, and an entry in a
+   row keeps its row.
+7. **The seam registers and refreshes its descriptors in layout effects**, with a passive effect
+   on the server, where neither runs. Suspense destroys the layout effects of content it hides, so
+   a fallback withdraws the hidden controls. An ancestor's layout effect also reads the props
+   that the DOM already shows.
+8. **Outside a provider, the seam schedules no effect after the first commit.**
+9. **A browser test imports the public subpaths**, `@charcuterie/logic/agent/react` and
+   `@charcuterie/logic/agent`, and shows that the built files share one registry. `expect-type`
+   is a devDependency of `logic`, so the browser suite's optimizer resolves it at startup.
+
+Review round 2 of the seam changed these details. None changes a decision.
+
+10. **A composite applies each part's own DOM marks before it merges the part.** The engine reads
+    marks from the merged entry's one element, so a part under `data-agent-hidden` gives the
+    composite nothing, and a part under `data-agent-secret`, or a password field, makes the
+    whole entry secret. A part whose element cannot be read counts as hidden. The engine's
+    text guard stays as a second layer.
+11. **A nested provider keeps what the enclosing scope says about privacy.** Given the same
+    registry, it passes the enclosing scope through, so a portal keeps its logical parent. With
+    a new registry, below another provider or an `AgentRegion`, it registers one region in that
+    registry that carries the marks of every `AgentRegion` above it. The marks travel in their
+    own context, so lifting a mark still keeps every ref.
+12. **A composite's part keeps the position it first took** while the composite stays mounted.
+    A part that a Suspense fallback hides leaves the merge, and it comes back to the same
+    position, so it cannot change the winning field for good.
+13. **`@charcuterie/logic/agent` and `@charcuterie/logic/agent/react` are in the logic browser
+    suite's `optimizeDeps.include`**, as the
+    [subpath decision](decisions/2026-08-15-a-new-subpath-import-must-join-the-consumers-optimizedeps-list.md)
+    requires. A cold run prebundles them with the registry in one shared chunk, and the
+    public-subpath test passes. The parity check cannot see a package's imports of itself, so a
+    unit test checks that each Charcuterie subpath a browser test imports is in the list.
+14. **The opt-out test counts effect runs through React's public hooks**, wrapped in a module
+    mock, instead of reading React's internal fiber flags.
+
+Review round 3 of the seam changed these details. None changes a decision.
+
+15. **A composite's part with no element counts as hidden**, whether it has no `getElement`, its
+    `getElement` returns `null`, or it throws. Nothing shows such a part is outside a hidden
+    region, so it adds nothing to the composite.
+16. **A part's identity is the ref the seam already keeps for its latest descriptor**, so stable
+    ordering adds no hook. The opt-out test now records every hook an entry and a composite call
+    without a provider, so a new hook fails it.
+
+Review round 4 of the seam changed these details. None changes a decision.
+
+17. **A composite has its own anchor element.** `AgentCompositeScope` requires `getElement` in
+    its descriptor, such as the trigger's element, and the whole entry takes its marks from it. No
+    part gives the composite's element any more, so a hidden trigger cannot take the element
+    with it and leave the composite readable. An anchor that is missing, `null`, or throws
+    withholds the whole entry. The engine calls the anchor once per read, and that call also reads
+    each part's marks once for the whole read. "One identity per control" above shows the
+    wiring.
+
+Review round 5 of the seam changed these details. None changes a decision.
+
+18. **Each read owns its view of every entry's fields.** The engine copies an entry's fields
+    right after its `getElement`, with no page callback between, and reads only that copy for
+    the rest of the read. Each copied callback keeps the descriptor as its receiver, so a class
+    descriptor that uses `this` or private fields reads as before. `act` must call the same
+    view's callbacks when it exists.
+
+Review round 6 of the seam changed these details. None changes a decision.
+
+19. **A read started inside another read is refused**, on any registry, from `canRead` or from
+    any descriptor callback. It calls nothing, and returns no entries or a fixed error. Two
+    nested reads leaked in a row, each through state the outer read held across a callback, so
+    the engine now supports none. Nothing that shipped used one.
+20. **A composite merges from local state.** Its `getElement` reads each part's marks, calls the
+    anchor, and then merges, all from what that call read. It keeps only that whole result, so
+    no shared map is read across a callback. A live or merged descriptor binds each callback to
+    the object it came from.
+
+Review round 7 of the seam changed these details. None changes a decision.
+
+21. **A read that spans a page change is thrown away.** A callback can commit a change partway
+    through a read, such as a `flushSync` inside an anchor that moves a part under a hidden
+    region, and capture order alone cannot stop the read from pairing what it saw before with
+    what it reads after. Each registry keeps a version that grows when a node registers or
+    releases, when an entry updates, and on `markChanged`. The seam marks every layout-phase
+    refresh and every contribution. A read whose version changed is thrown away and runs once
+    more; if the version changed again, `snapshot` returns no entries and `query` returns "The
+    page changed during the read. Read it again."
+22. **A composite captures each part whole**: its marks, then its fields, with no page callback
+    between them. The merge never mixes one part's captures.
+23. **Every descriptor property is read once per read**, in the engine and in the seam. The
+    engine reads an entry's `getElement` once and copies its other fields once, and reads each
+    place's label and each row's fields once per read, however many entries they hold. A
+    composite reads each of its own fields once, and binds each callback it captures.
+
+Review round 8 of the seam changed these details. None changes a decision.
+
+24. **A read checks its DOM marks again at its end.** A callback can mark an element with no
+    registry change, such as a `getError` that calls `checkValidity()` and a page `invalid`
+    handler that adds `data-agent-secret`. Every element whose marks a read sampled, for an
+    entry, a place, a composite's anchor, or one of its parts, is read again from the DOM alone,
+    with no descriptor callback. A mark that changed, or that answered differently twice, throws
+    the read away as a registry change does.
+25. **A hidden part's fields are never read.** A part classified as hidden gives nothing, so a
+    getter that throws there cannot withhold a public composite.
+26. **Only a kept read adds to the secret history.** Each read stages the secret values it
+    finds, and the bridge commits them only after the read passes both checks. A read thrown
+    away may have read a value under a secret mark that no longer holds, and remembering it
+    would redact public text for good.
+
+Review round 9 of the seam changed these details. None changes a decision.
+
+27. **Any synchronous DOM mutation during a read makes the bridge read again.** Page code can
+    change the DOM in ways no per-element check sees: it can replace a sampled input with a
+    marked copy, or hide text on the page. In a DOM, each read observes the
+    whole document with a `MutationObserver` that exists only while the read runs, with
+    `subtree`, `childList`, `attributes`, and `characterData`. At its end, `takeRecords` returns
+    the read's own mutations, synchronously, and any record throws the read away: once more,
+    then the page-changed error. A sampled element that left or joined the document counts too.
+    Where there is no `MutationObserver`, such as on a server, the per-element mark recheck
+    from item 24 stays. A page that does not change is read once, each callback once. This
+    replaces item 24 in a DOM.
+
+Review round 10 of the seam changed these details. None changes a decision.
+
+28. **Both checks run in a DOM, because the observer cannot see inside a shadow root or an
+    iframe.** A mutation there produces no record on the document's observer. So every read
+    also checks, from the DOM alone, each element whose marks it sampled. Changes inside shadow
+    roots and iframes are caught only through that recheck of sampled marks. Item 27 no longer
+    replaces item 24. Label sources are phase 4's: see "Label resolution (phase 4) must."
+29. **Marks cross shadow roots and iframes.** A mark read for an element is carried on past a
+    shadow root to its host, and past a same-origin iframe's document to its `<iframe>`, so a
+    mark on a host or anything above it covers what is inside.
 
 ## Sources
 
