@@ -1,11 +1,13 @@
 /**
- * The opt-out path, measured through React's public API: `useEffect`
- * and `useLayoutEffect` are wrapped so that each run of an effect's
- * callback is counted. React runs a callback again only when its
- * dependencies change, so the count is the work a re-render costs.
+ * The opt-out path, measured through React's public API. Every hook
+ * is wrapped so each call is recorded by name, and `useEffect` and
+ * `useLayoutEffect` also count each run of an effect's callback. React
+ * runs a callback again only when its dependencies change, so the runs
+ * are the work a re-render costs, and the hook list shows any hook,
+ * with its state or allocation, that the seam adds.
  */
 
-import type { ReactNode } from "react"
+import type { ComponentType, ReactNode } from "react"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeEach, expect, test, vi } from "vitest"
@@ -13,31 +15,64 @@ import { beforeEach, expect, test, vi } from "vitest"
 import { createAgentRegistry } from "../createAgentRegistry.ts"
 import type { AgentRegistry } from "../types.ts"
 import {
+  AgentCompositeScope,
   AgentRegistryProvider,
   useAgentEntry,
 } from "./index.ts"
 
-const effectRuns = vi.hoisted(() => ({ count: 0 }))
+const recorded = vi.hoisted(() => ({
+  effectRuns: 0,
+  hooks: [] as string[],
+}))
 
 vi.mock("react", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("react")>()
 
-  const count =
+  const named =
+    <Hook extends (...args: never[]) => unknown>(
+      name: string,
+      hook: Hook,
+    ) =>
+    (...args: Parameters<Hook>) => {
+      recorded.hooks.push(name)
+
+      return hook(...args)
+    }
+
+  const counted =
     (
+      name: string,
       useAnyEffect: typeof actual.useEffect,
     ): typeof actual.useEffect =>
-    (effect, dependencies) =>
-      useAnyEffect(() => {
-        effectRuns.count += 1
+    (effect, dependencies) => {
+      recorded.hooks.push(name)
+
+      return useAnyEffect(() => {
+        recorded.effectRuns += 1
 
         return effect()
       }, dependencies)
+    }
 
   return {
     ...actual,
-    useEffect: count(actual.useEffect),
-    useLayoutEffect: count(actual.useLayoutEffect),
+    useCallback: named("useCallback", actual.useCallback),
+    useContext: named("useContext", actual.useContext),
+    useEffect: counted("useEffect", actual.useEffect),
+    useId: named("useId", actual.useId),
+    useLayoutEffect: counted(
+      "useLayoutEffect",
+      actual.useLayoutEffect,
+    ),
+    useMemo: named("useMemo", actual.useMemo),
+    useReducer: named("useReducer", actual.useReducer),
+    useRef: named("useRef", actual.useRef),
+    useState: named("useState", actual.useState),
+    useSyncExternalStore: named(
+      "useSyncExternalStore",
+      actual.useSyncExternalStore,
+    ),
   }
 })
 
@@ -46,7 +81,9 @@ vi.mock("react", async (importOriginal) => {
 ).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
-  effectRuns.count = 0
+  recorded.effectRuns = 0
+
+  recorded.hooks = []
 })
 
 const Probe = ({ label }: { label: string }) => {
@@ -60,9 +97,20 @@ const Probe = ({ label }: { label: string }) => {
   return createElement("span", null, label)
 }
 
-/** Effect runs during a re-render that changes only the label. */
-const countRerenderRuns = async (
+const CompositeProbe = ({ label }: { label: string }) =>
+  createElement(AgentCompositeScope, {
+    descriptor: {
+      component: "Picker",
+      kind: "singlePicker",
+      label,
+      ownership: "caller",
+    },
+  })
+
+/** The effect runs and hook calls of a re-render that changes only the label. */
+const recordRerender = async (
   wrap: (child: ReactNode) => ReactNode,
+  Subject: ComponentType<{ label: string }> = Probe,
 ) => {
   const container = document.createElement("div")
 
@@ -72,19 +120,24 @@ const countRerenderRuns = async (
 
   await act(async () => {
     root.render(
-      wrap(createElement(Probe, { label: "First" })),
+      wrap(createElement(Subject, { label: "First" })),
     )
   })
 
-  const before = effectRuns.count
+  const before = recorded.effectRuns
+
+  recorded.hooks = []
 
   await act(async () => {
     root.render(
-      wrap(createElement(Probe, { label: "Second" })),
+      wrap(createElement(Subject, { label: "Second" })),
     )
   })
 
-  const runs = effectRuns.count - before
+  const result = {
+    hooks: recorded.hooks,
+    runs: recorded.effectRuns - before,
+  }
 
   await act(async () => {
     root.unmount()
@@ -92,7 +145,7 @@ const countRerenderRuns = async (
 
   container.remove()
 
-  return runs
+  return result
 }
 
 test("the wrapped hooks count the seam's effects", async () => {
@@ -107,7 +160,7 @@ test("the wrapped hooks count the seam's effects", async () => {
   })
 
   // The first commit runs every effect once, provider or not.
-  expect(effectRuns.count).toBeGreaterThan(0)
+  expect(recorded.effectRuns).toBeGreaterThan(0)
 
   await act(async () => {
     root.unmount()
@@ -117,7 +170,9 @@ test("the wrapped hooks count the seam's effects", async () => {
 })
 
 test("without a provider, a re-render runs no effect for an entry", async () => {
-  expect(await countRerenderRuns((child) => child)).toBe(0)
+  expect(
+    (await recordRerender((child) => child)).runs,
+  ).toBe(0)
 })
 
 test("under a provider, the same re-render refreshes the descriptor", async () => {
@@ -126,12 +181,45 @@ test("under a provider, the same re-render refreshes the descriptor", async () =
   })
 
   expect(
-    await countRerenderRuns((child) =>
-      createElement(
-        AgentRegistryProvider,
-        { registry },
-        child,
-      ),
-    ),
+    (
+      await recordRerender((child) =>
+        createElement(
+          AgentRegistryProvider,
+          { registry },
+          child,
+        ),
+      )
+    ).runs,
   ).toBeGreaterThan(0)
+})
+
+// The whole cost of an entry with no provider: one context read, one
+// ref, and two effects that never run again. A new hook fails this.
+test("without a provider, an entry calls only the hooks it needs", async () => {
+  expect(
+    (await recordRerender((child) => child)).hooks,
+  ).toEqual([
+    "useContext",
+    "useRef",
+    "useLayoutEffect",
+    "useLayoutEffect",
+  ])
+})
+
+test("without a provider, a composite calls only the hooks it needs, and runs no effect", async () => {
+  const recordedComposite = await recordRerender(
+    (child) => child,
+    CompositeProbe,
+  )
+
+  expect(recordedComposite.runs).toBe(0)
+
+  expect(recordedComposite.hooks).toEqual([
+    "useContext",
+    "useRef",
+    "useLayoutEffect",
+    "useState",
+    "useLayoutEffect",
+    "useMemo",
+  ])
 })

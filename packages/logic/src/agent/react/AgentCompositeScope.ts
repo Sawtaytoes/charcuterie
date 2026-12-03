@@ -48,6 +48,7 @@ export const AgentCompositeScope = ({
 }: AgentCompositeScopeProps) => {
   const scope = useContext(AgentScopeContext)
 
+  // Also this composite's identity as a part of an outer composite.
   const latest = useScopedLatestRef(scope, descriptor)
 
   // Each part's place is the order it first mounted in — React runs
@@ -59,9 +60,6 @@ export const AgentCompositeScope = ({
     nextPosition: 0,
     positions: new WeakMap<object, number>(),
   }))
-
-  // This composite's identity as a part of an outer composite.
-  const [part] = useState(() => ({}))
 
   useSeamLayoutEffect(() => {
     if (!scope) {
@@ -82,13 +80,13 @@ export const AgentCompositeScope = ({
     )
 
     if (scope.composite) {
-      return scope.composite.contribute(part, live)
+      return scope.composite.contribute(latest, live)
     }
 
     return scope.registry.register(live, {
       parent: scope.parent,
     }).release
-  }, [scope, latest, parts, part])
+  }, [scope, latest, parts])
 
   const childScope = useMemo(
     (): AgentScope | null =>

@@ -1,4 +1,4 @@
-import { useContext, useState } from "react"
+import { useContext } from "react"
 
 import type { AgentEntryDescriptor } from "../types.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
@@ -28,10 +28,9 @@ export const useAgentEntry = (
 ) => {
   const scope = useContext(AgentScopeContext)
 
+  // Also this component's identity as a composite's part, for its
+  // whole life: the ref object never changes, so it costs nothing more.
   const latest = useScopedLatestRef(scope, descriptor)
-
-  // This component's identity as a composite's part, for its whole life.
-  const [part] = useState(() => ({}))
 
   useSeamLayoutEffect(() => {
     if (!scope) {
@@ -41,11 +40,11 @@ export const useAgentEntry = (
     const live = createLiveDescriptor(() => latest.current)
 
     if (scope.composite) {
-      return scope.composite.contribute(part, live)
+      return scope.composite.contribute(latest, live)
     }
 
     return scope.registry.register(live, {
       parent: scope.parent,
     }).release
-  }, [scope, latest, part])
+  }, [scope, latest])
 }

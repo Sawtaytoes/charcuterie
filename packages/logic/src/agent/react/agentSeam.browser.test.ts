@@ -14,6 +14,7 @@ import {
   act,
   createElement,
   StrictMode,
+  useRef,
   useState,
 } from "react"
 import { createPortal } from "react-dom"
@@ -91,14 +92,22 @@ const getEntries = (registry: AgentRegistry) =>
 const Entry = (
   props: Partial<AgentEntryDescriptor> & { label: string },
 ) => {
+  // A composite's part counts as hidden without an element.
+  const elementRef = useRef<HTMLSpanElement>(null)
+
   useAgentEntry({
     component: "Fake",
+    getElement: () => elementRef.current,
     kind: "button",
     ownership: "dom",
     ...props,
   })
 
-  return createElement("span", null, props.label)
+  return createElement(
+    "span",
+    { ref: elementRef },
+    props.label,
+  )
 }
 
 const withProvider = (

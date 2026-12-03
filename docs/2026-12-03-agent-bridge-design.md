@@ -1251,6 +1251,15 @@ Review round 2 of the seam changed these details. None changes a decision.
 14. **The opt-out test counts effect runs through React's public hooks**, wrapped in a module
     mock, instead of reading React's internal fiber flags.
 
+Review round 3 of the seam changed these details. None changes a decision.
+
+15. **A composite's part with no element counts as hidden**, whether it has no `getElement`, its
+    `getElement` returns `null`, or it throws. Nothing shows such a part is outside a hidden
+    region, so it adds nothing to the composite.
+16. **A part's identity is the ref the seam already keeps for its latest descriptor**, so stable
+    ordering adds no hook. The opt-out test now records every hook an entry and a composite call
+    without a provider, so a new hook fails it.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

@@ -271,7 +271,7 @@ const SaveButton = ({ onSave }: { onSave: () => void }) => {
 
 ## AgentCompositeScope
 
-Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part under `data-agent-hidden` adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
 
 ```tsx
 <AgentCompositeScope

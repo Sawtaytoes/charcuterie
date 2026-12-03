@@ -53,20 +53,24 @@ export const createLiveDescriptor = (
   return live as AgentEntryDescriptor
 }
 
+/** What a part gives when its marks cannot be read. */
+const UNREADABLE_MARKS = { isHidden: true, isSecret: false }
+
 /**
- * A part's own DOM marks, read where it sits. A part whose element
- * cannot be read counts as hidden: failing closed costs a field, and
- * guessing could expose one.
+ * A part's own DOM marks, read where it sits. A part with no element —
+ * no `getElement`, one that returns `null`, or one that throws —
+ * counts as hidden: nothing shows it is outside a hidden region, and
+ * failing closed costs a field where guessing could expose one.
  */
 const readPartMarks = (part: AgentEntryDescriptor) => {
   try {
     const element = part.getElement?.() ?? null
 
     return element === null
-      ? { isHidden: false, isSecret: false }
+      ? UNREADABLE_MARKS
       : getDomMarks(element)
   } catch {
-    return { isHidden: true, isSecret: false }
+    return UNREADABLE_MARKS
   }
 }
 
@@ -79,7 +83,7 @@ const readPartMarks = (part: AgentEntryDescriptor) => {
  *
  * The engine reads marks from the merged entry's one element, so each
  * part's own DOM marks apply here, before its fields merge: a part
- * under `data-agent-hidden` gives nothing, and a part under
+ * under `data-agent-hidden`, or with no element, gives nothing, and a part under
  * `data-agent-secret`, or a password field, makes the whole entry
  * secret.
  */
