@@ -337,7 +337,7 @@ describe("createMqttService", () => {
         })
         return client
       },
-      host: "homeassistant.lan",
+      host: "broker.example.com",
       port: 1883,
     })
     expect(seen).toEqual([{ port: 1883, protocol: "mqtt" }])
