@@ -1,7 +1,15 @@
 import type { ComponentPropsWithoutRef } from "react"
-import { createElement, useContext, useRef } from "react"
+import {
+  createElement,
+  useContext,
+  useMemo,
+  useRef,
+} from "react"
 
-import { AgentScopeContext } from "./AgentScopeContext.ts"
+import {
+  AgentMarksContext,
+  AgentScopeContext,
+} from "./AgentScopeContext.ts"
 import {
   useChildScope,
   useScopeNode,
@@ -56,18 +64,36 @@ export const AgentRegion = ({
 
   const childScope = useChildScope(scope, node)
 
+  const outerMarks = useContext(AgentMarksContext)
+
+  const isHiddenBelow = outerMarks.isHidden || isHidden
+
+  const isSecretBelow = outerMarks.isSecret || isSecret
+
+  const marksBelow = useMemo(
+    () => ({
+      isHidden: isHiddenBelow,
+      isSecret: isSecretBelow,
+    }),
+    [isHiddenBelow, isSecretBelow],
+  )
+
   return createElement(
-    AgentScopeContext.Provider,
-    { value: childScope },
+    AgentMarksContext.Provider,
+    { value: marksBelow },
     createElement(
-      "div",
-      {
-        ...divProps,
-        "data-agent-hidden": isHidden ? "" : undefined,
-        "data-agent-secret": isSecret ? "" : undefined,
-        ref: elementRef,
-      },
-      children,
+      AgentScopeContext.Provider,
+      { value: childScope },
+      createElement(
+        "div",
+        {
+          ...divProps,
+          "data-agent-hidden": isHidden ? "" : undefined,
+          "data-agent-secret": isSecret ? "" : undefined,
+          ref: elementRef,
+        },
+        children,
+      ),
     ),
   )
 }

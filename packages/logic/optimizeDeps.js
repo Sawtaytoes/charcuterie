@@ -11,6 +11,10 @@
  * @see ../../docs/decisions/2026-08-15-the-optimizedeps-list-is-its-own-module-checked-by-ci.md
  */
 export const optimizeDepsInclude = Object.freeze([
+  // The agent bridge's public subpaths, as an app imports them: the
+  // seam's public-subpath test reads one registry through both.
+  "@charcuterie/logic/agent",
+  "@charcuterie/logic/agent/react",
   // The charts bindings' browser tests. Missing from the inline list
   // before it moved here; the parity check found them on its first
   // cold run.

@@ -1,6 +1,7 @@
 /**
  * Review round 1 of the React seam: one test for each defect, in a
- * real render. Each failed before its fix.
+ * real render. Each failed before its fix. Finding 6, the opt-out
+ * path, is measured in `optOutEffects.browser.test.ts`.
  */
 
 import type { ReactNode } from "react"
@@ -12,7 +13,6 @@ import {
   useLayoutEffect,
 } from "react"
 import { createPortal } from "react-dom"
-import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { expect, test } from "vitest"
 
@@ -347,115 +347,4 @@ test("finding 3: an ancestor's layout effect reads the label the DOM already sho
   expect(seen).toEqual(["Old label", "New label"])
 
   await view.unmount()
-})
-
-type EffectNode = { next: EffectNode; tag: number }
-
-type FiberNode = {
-  child: FiberNode | null
-  sibling: FiberNode | null
-  type: unknown
-  updateQueue: { lastEffect: EffectNode | null } | null
-}
-
-/**
- * React's internals, read only here: the committed fiber of a
- * component, and whether any of its effects is set to run in this
- * commit (`HookHasEffect`, bit 1). Pinned to React 19.
- */
-const findFiber = (root: Root, type: unknown) => {
-  const visit = (
-    fiber: FiberNode | null,
-  ): FiberNode | null => {
-    if (!fiber) {
-      return null
-    }
-
-    if (fiber.type === type) {
-      return fiber
-    }
-
-    return visit(fiber.child) ?? visit(fiber.sibling)
-  }
-
-  return visit(
-    (
-      root as unknown as {
-        _internalRoot: { current: FiberNode }
-      }
-    )._internalRoot.current,
-  )
-}
-
-const countScheduledEffects = (fiber: FiberNode | null) => {
-  const last = fiber?.updateQueue?.lastEffect
-
-  if (!last) {
-    return 0
-  }
-
-  let count = 0
-
-  let effect = last.next
-
-  do {
-    count += effect.tag & 1
-
-    effect = effect.next
-  } while (effect !== last.next)
-
-  return count
-}
-
-test("finding 6: without a provider, a re-render schedules no effect for an entry", async () => {
-  const Probe = ({ label }: { label: string }) => {
-    useAgentEntry({
-      component: "Fake",
-      kind: "button",
-      label,
-      ownership: "dom",
-    })
-
-    return createElement("span", null, label)
-  }
-
-  const view = await render(
-    createElement(Probe, { label: "First" }),
-  )
-
-  await view.rerender(
-    createElement(Probe, { label: "Second" }),
-  )
-
-  expect(
-    countScheduledEffects(findFiber(view.root, Probe)),
-  ).toBe(0)
-
-  await view.unmount()
-
-  // The control: under a provider, the same re-render refreshes the
-  // descriptor, so the inspection does see a scheduled effect.
-  const registry = createAgentRegistry({
-    generation: "test",
-  })
-
-  const provided = await render(
-    withProvider(
-      registry,
-      createElement(Probe, { label: "First" }),
-    ),
-  )
-
-  await provided.rerender(
-    withProvider(
-      registry,
-      createElement(Probe, { label: "Second" }),
-    ),
-  )
-
-  expect(
-    countScheduledEffects(findFiber(provided.root, Probe)),
-  ).toBe(1)
-
-  await provided.unmount()
 })

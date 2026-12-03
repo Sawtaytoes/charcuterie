@@ -18,7 +18,7 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 
 import { useMultiplePicker } from "../../react/useMultiplePicker.ts"
 import { useRovingFocus } from "../../react/useRovingFocus.ts"
@@ -447,33 +447,52 @@ test("each React kind hook's getState answers before React re-renders", async ()
     typeof useSinglePicker
   >
 
-  // Outside `act`, so React has not re-rendered: only `getState` can
-  // see the result yet.
-  visibility.show()
+  const errors = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => {})
 
-  status.transitionTo("saving")
+  // Inside one `act`, so React re-renders only when it ends: until
+  // then, only `getState` can see the result.
+  act(() => {
+    visibility.show()
 
-  single.register("eu")
+    status.transitionTo("saving")
 
-  single.select("eu")
+    single.register("eu")
+
+    single.select("eu")
+
+    expect(visibility.isVisible).toBe(false)
+
+    expect(visibility.getState().isVisible).toBe(true)
+
+    expect(status.getState().status).toBe("saving")
+
+    expect(single.getState().selectedValue).toBe("eu")
+
+    for (const name of ["group", "multiple", "roving"]) {
+      const { getState } = results[name] as {
+        getState: () => unknown
+      }
+
+      expect(typeof getState()).toBe("object")
+    }
+  })
+
+  const actWarnings = errors.mock.calls.filter((call) =>
+    String(call[0]).includes("act("),
+  )
+
+  errors.mockRestore()
+
+  // React warns when a state update runs outside `act`.
+  expect(actWarnings).toEqual([])
 
   expect(visibility.isVisible).toBe(false)
 
-  expect(visibility.getState().isVisible).toBe(true)
-
-  expect(status.getState().status).toBe("saving")
-
-  expect(single.getState().selectedValue).toBe("eu")
-
-  for (const name of ["group", "multiple", "roving"]) {
-    const { getState } = results[name] as {
-      getState: () => unknown
-    }
-
-    expect(typeof getState()).toBe("object")
-  }
-
-  await act(async () => {})
+  expect(
+    (results.visibility as typeof visibility).isVisible,
+  ).toBe(true)
 
   await view.unmount()
 })

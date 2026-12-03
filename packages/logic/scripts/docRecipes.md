@@ -212,7 +212,7 @@ Use this React surface to compare values on a shared scale. Use `ChartPlot` for 
 
 ## AgentRegistryProvider
 
-Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either.
+Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry.
 
 ```tsx
 import { createAgentRegistry } from "@charcuterie/logic/agent/react"
@@ -231,7 +231,10 @@ const App = () => (
 Read the registry from the nearest `AgentRegistryProvider`. It returns `null` outside a provider, so call it in a component below the provider. Load the engine only when an agent asks, so the page does not ship `snapshot` and `query` up front.
 
 ```tsx
-import { AgentRegistryProvider } from "@charcuterie/logic/agent/react"
+import {
+  AgentRegistryProvider,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
 
 const ConnectAgent = () => {
   const registry = useAgentRegistry()
@@ -268,7 +271,7 @@ const SaveButton = ({ onSave }: { onSave: () => void }) => {
 
 ## AgentCompositeScope
 
-Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in mount order. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part under `data-agent-hidden` adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
 
 ```tsx
 <AgentCompositeScope

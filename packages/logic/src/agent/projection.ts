@@ -49,6 +49,7 @@
  */
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
+import { getIsImplicitlySecret } from "./marks.ts"
 import type {
   AgentChoice,
   AgentElement,
@@ -73,13 +74,6 @@ export const INLINE_CHOICE_LIMIT = 10
 
 /** Shorter than this, a scrubber would mangle ordinary text. */
 const SCRUB_MINIMUM_LENGTH = 4
-
-/** Every `cc-` token is secret too; see `getIsImplicitlySecret`. */
-const SECRET_AUTOCOMPLETE = new Set([
-  "current-password",
-  "new-password",
-  "one-time-code",
-])
 
 /** The kinds the engine knows. An entry of any other kind is dropped. */
 const KINDS: ReadonlySet<string> = new Set<AgentKind>([
@@ -234,22 +228,6 @@ const createPassReader = (): PassReader => {
       ),
   }
 }
-
-/**
- * The attribute is tokenized, so section and address tokens before
- * the field name do not hide it: `"section-payment billing cc-name"`.
- */
-const getIsImplicitlySecret = (element: AgentElement) =>
-  element.getAttribute("type")?.toLowerCase() ===
-    "password" ||
-  (element.getAttribute("autocomplete") ?? "")
-    .toLowerCase()
-    .split(/\s+/)
-    .some(
-      (token) =>
-        token.startsWith("cc-") ||
-        SECRET_AUTOCOMPLETE.has(token),
-    )
 
 /**
  * Marks resolve through DOM ancestors, then up the logical parent

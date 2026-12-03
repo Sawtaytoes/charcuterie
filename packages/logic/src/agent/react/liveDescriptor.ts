@@ -1,3 +1,4 @@
+import { getDomMarks } from "../marks.ts"
 import type { AgentEntryDescriptor } from "../types.ts"
 
 /**
@@ -53,23 +54,59 @@ export const createLiveDescriptor = (
 }
 
 /**
+ * A part's own DOM marks, read where it sits. A part whose element
+ * cannot be read counts as hidden: failing closed costs a field, and
+ * guessing could expose one.
+ */
+const readPartMarks = (part: AgentEntryDescriptor) => {
+  try {
+    const element = part.getElement?.() ?? null
+
+    return element === null
+      ? { isHidden: false, isSecret: false }
+      : getDomMarks(element)
+  } catch {
+    return { isHidden: true, isSecret: false }
+  }
+}
+
+/**
  * A composite's one descriptor: its own fields win, and each field it
- * leaves out comes from the first contribution, in mount order, that
- * sets it. `Picker` gives the label and the read, `Listbox` the
- * choices, and `Button` the element and the disabled state.
+ * leaves out comes from the first part, in the order the parts first
+ * mounted, that sets it. `Picker` gives the label and the read,
+ * `Listbox` the choices, and `Button` the element and the disabled
+ * state.
+ *
+ * The engine reads marks from the merged entry's one element, so each
+ * part's own DOM marks apply here, before its fields merge: a part
+ * under `data-agent-hidden` gives nothing, and a part under
+ * `data-agent-secret`, or a password field, makes the whole entry
+ * secret.
  */
 export const mergeDescriptors = (
   own: AgentEntryDescriptor,
-  contributions: Iterable<AgentEntryDescriptor>,
+  parts: Iterable<AgentEntryDescriptor>,
 ): AgentEntryDescriptor => {
   const merged: Partial<
     Record<keyof AgentEntryDescriptor, unknown>
   > = {}
 
-  for (const contribution of contributions) {
+  let hasSecretPart = false
+
+  for (const part of parts) {
+    const marks = readPartMarks(part)
+
+    if (marks.isHidden) {
+      continue
+    }
+
+    if (marks.isSecret || part.isSecret === true) {
+      hasSecretPart = true
+    }
+
     for (const key of descriptorKeys) {
       if (merged[key] === undefined) {
-        merged[key] = contribution[key]
+        merged[key] = part[key]
       }
     }
   }
@@ -78,6 +115,10 @@ export const mergeDescriptors = (
     if (own[key] !== undefined) {
       merged[key] = own[key]
     }
+  }
+
+  if (hasSecretPart) {
+    merged.isSecret = true
   }
 
   return merged as AgentEntryDescriptor

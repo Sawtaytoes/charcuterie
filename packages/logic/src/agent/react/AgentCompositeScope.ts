@@ -50,29 +50,45 @@ export const AgentCompositeScope = ({
 
   const latest = useScopedLatestRef(scope, descriptor)
 
-  // Insertion order is mount order: React runs children's layout
-  // effects in tree order.
-  const [contributions] = useState(
-    () => new Set<AgentEntryDescriptor>(),
-  )
+  // Each part's place is the order it first mounted in — React runs
+  // layout effects in tree order — and it keeps that place while the
+  // composite stays mounted. A part that Suspense hides leaves
+  // `active`, so reads skip it, and comes back to the same place.
+  const [parts] = useState(() => ({
+    active: new Map<object, AgentEntryDescriptor>(),
+    nextPosition: 0,
+    positions: new WeakMap<object, number>(),
+  }))
+
+  // This composite's identity as a part of an outer composite.
+  const [part] = useState(() => ({}))
 
   useSeamLayoutEffect(() => {
     if (!scope) {
       return undefined
     }
 
+    const getOrderedParts = () =>
+      [...parts.active]
+        .sort(
+          ([first], [second]) =>
+            (parts.positions.get(first) ?? 0) -
+            (parts.positions.get(second) ?? 0),
+        )
+        .map(([, contribution]) => contribution)
+
     const live = createLiveDescriptor(() =>
-      mergeDescriptors(latest.current, contributions),
+      mergeDescriptors(latest.current, getOrderedParts()),
     )
 
     if (scope.composite) {
-      return scope.composite.contribute(live)
+      return scope.composite.contribute(part, live)
     }
 
     return scope.registry.register(live, {
       parent: scope.parent,
     }).release
-  }, [scope, latest, contributions])
+  }, [scope, latest, parts, part])
 
   const childScope = useMemo(
     (): AgentScope | null =>
@@ -80,17 +96,31 @@ export const AgentCompositeScope = ({
         ? {
             ...scope,
             composite: {
-              contribute: (contribution) => {
-                contributions.add(contribution)
+              contribute: (contributor, contribution) => {
+                if (!parts.positions.has(contributor)) {
+                  parts.positions.set(
+                    contributor,
+                    parts.nextPosition,
+                  )
+
+                  parts.nextPosition += 1
+                }
+
+                parts.active.set(contributor, contribution)
 
                 return () => {
-                  contributions.delete(contribution)
+                  if (
+                    parts.active.get(contributor) ===
+                    contribution
+                  ) {
+                    parts.active.delete(contributor)
+                  }
                 }
               },
             },
           }
         : null,
-    [scope, contributions],
+    [scope, parts],
   )
 
   return createElement(

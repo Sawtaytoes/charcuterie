@@ -1227,6 +1227,30 @@ Review round 1 of the seam changed these details. None changes a decision.
    `@charcuterie/logic/agent`, and shows that the built files share one registry. `expect-type`
    is a devDependency of `logic`, so the browser suite's optimizer resolves it at startup.
 
+Review round 2 of the seam changed these details. None changes a decision.
+
+10. **A composite applies each part's own DOM marks before it merges the part.** The engine reads
+    marks from the merged entry's one element, so a part under `data-agent-hidden` gives the
+    composite nothing, and a part under `data-agent-secret`, or a password field, makes the
+    whole entry secret. A part whose element cannot be read counts as hidden. The engine's
+    text guard stays as a second layer.
+11. **A nested provider keeps what the enclosing scope says about privacy.** Given the same
+    registry, it passes the enclosing scope through, so a portal keeps its logical parent. With
+    a new registry, below another provider or an `AgentRegion`, it registers one region in that
+    registry that carries the marks of every `AgentRegion` above it. The marks travel in their
+    own context, so lifting a mark still keeps every ref.
+12. **A composite's part keeps the position it first took** while the composite stays mounted.
+    A part that a Suspense fallback hides leaves the merge, and it comes back to the same
+    position, so it cannot change the winning field for good.
+13. **`@charcuterie/logic/agent` and `@charcuterie/logic/agent/react` are in the logic browser
+    suite's `optimizeDeps.include`**, as the
+    [subpath decision](decisions/2026-08-15-a-new-subpath-import-must-join-the-consumers-optimizedeps-list.md)
+    requires. A cold run prebundles them with the registry in one shared chunk, and the
+    public-subpath test passes. The parity check cannot see a package's imports of itself, so a
+    unit test checks that each Charcuterie subpath a browser test imports is in the list.
+14. **The opt-out test counts effect runs through React's public hooks**, wrapped in a module
+    mock, instead of reading React's internal fiber flags.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

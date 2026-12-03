@@ -364,10 +364,13 @@ const bridge = createAgentBridge(registry)
   refreshed in the layout phase, so a prop change never re-registers.
 - **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
   entries to a row's key. **`AgentCompositeScope`** makes one control one entry: inner
-  `useAgentEntry` calls in its own scope contribute to it instead of registering. An
-  entry inside a place, a row, or a region within the composite registers on its own.
+  `useAgentEntry` calls in its own scope contribute to it instead of registering, in
+  the order they first mounted. A part under `data-agent-hidden` adds nothing, and a
+  part under `data-agent-secret` makes the entry secret. An entry inside a place, a
+  row, or a region within the composite registers on its own.
 - **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
-  passes the marks through context too, so a portal it opens inherits them.
+  passes the marks through context too, so a portal it opens inherits them, even into
+  a nested `AgentRegistryProvider` with a registry of its own.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
 
