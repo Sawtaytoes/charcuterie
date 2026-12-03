@@ -1,0 +1,29 @@
+{
+  "name": "@charcuterie/agent-benchmark",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "node harness/run.ts",
+    "dev": "node harness/serve.ts",
+    "test:checker": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@charcuterie/tokens": "workspace:*",
+    "@charcuterie/ui": "workspace:*",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@playwright/mcp": "0.0.86",
+    "@tailwindcss/vite": "^4.3.0",
+    "@types/node": "^25.6.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.1.6",
+    "vitest": "^4.1.12"
+  }
+}
