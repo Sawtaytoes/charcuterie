@@ -93,7 +93,7 @@ because it looks deliberate.
 
 Chat: the owner's report above, with a screenshot of Docket's Projects grid.
 
-Measured in a real chromium against `https://docket.octen.dev/projects` before the fix:
+Measured in a real chromium against the deployed Docket projects page before the fix:
 `history.scrollRestoration` is `"auto"`, `main.scrollTop` set to 1800, click a project card,
 press Back — `main.scrollTop` reads `0` at +50ms, +200ms, +600ms and +1500ms, with
 `main.scrollHeight` back at 4,422 the whole time. The content was there; the offset was not.

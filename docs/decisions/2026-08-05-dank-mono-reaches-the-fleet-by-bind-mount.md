@@ -14,14 +14,13 @@ copy off the NAS into the container at deploy time** — read-only — and servi
 own origin. The font file enters **no git repository** (public or private) and **no CI
 image**, and there is **no shared font server**.
 
-The licensed archive lives at
-`/mnt/Bunnies/Kevin/Apps/Fonts/Development/DankMono/Web-PS/` (Regular / Italic / Bold
-woff2). The mount points it at the path the app already serves static assets from — e.g.
-for a TrueNAS custom-compose app:
+Set `DANK_MONO_DIR` to the absolute path of the licensed font directory on the NAS
+(Regular / Italic / Bold woff2). The mount points it at the path the app already serves
+static assets from, as in this TrueNAS custom-compose example:
 
 ```yaml
 volumes:
-  - /mnt/Bunnies/Kevin/Apps/Fonts/Development/DankMono/Web-PS:/app/public/fonts:ro
+  - ${DANK_MONO_DIR}:/app/public/fonts:ro
 ```
 
 and the app adds, in its own CSS, one `@font-face` and one `--font-mono` line:
@@ -98,14 +97,14 @@ time**, not baked into the image (see any consumer's `deploy/docker-compose.yaml
 `rip-deck`). The mount is a deploy-host concern, wholly downstream of whoever built the
 image.
 
-Everything the fleet runs is already LAN-only — public DNS for `*.octen.dev` hands out
-`10.1.0.6` (an RFC1918 address; verified against Google's public resolver). So "the app
+Everything the fleet runs is already LAN-only — public DNS for the fleet’s domain hands out
+a LAN address (an RFC1918 address; verified against Google's public resolver). So "the app
 hosts it, same-origin" is reachable by the owner's phone on the same LAN, and is never
 exposed publicly. That is the owner's stated preference: *"I'd prefer the app hosts it."*
 
 ## Why a bind mount and not a font server
 
-A shared font host (`fonts.octen.dev`) would work and is one config point instead of N.
+A shared font host would work and is one config point instead of N.
 It was rejected: **it stands up a service the fleet otherwise has no need for, just to
 serve one font**, and couples every app's mono rendering to that service's uptime and to
 cross-origin (`crossorigin` on the `<link>`, CORS headers on the host). The owner's
@@ -141,7 +140,7 @@ one on the host. The mount makes none.
 - **Bake it into the image at build time.** The public apps build on off-LAN GitHub
   runners that cannot reach the NAS; and it makes a copy per build against the copying
   clause. Rejected.
-- **Stand up `fonts.octen.dev`.** A standing service and a cross-origin coupling the fleet
+- **Stand up a shared font host.** A standing service and a cross-origin coupling the fleet
   does not otherwise need, for one font. Rejected — see "Why" above. Reachable later if a
   second, unrelated font-hosting need ever appears; the name is right for that, not for
   this.
@@ -161,7 +160,7 @@ one on the host. The mount makes none.
   copying/redistribution forbidden.
 - `gh repo view Sawtaytoes/{castkit,image-viewer,mux-magic,plex-channels} --json
   visibility` → all `PUBLIC`.
-- Public DNS for `plex-channels.octen.dev` → `10.1.0.6` via Google's resolver — the fleet
+- Public DNS for the Plex Channels host returned a LAN address via Google's resolver — the fleet
   is LAN-only, so "same-origin, app-hosted" is never a public exposure.
 
 ## Related

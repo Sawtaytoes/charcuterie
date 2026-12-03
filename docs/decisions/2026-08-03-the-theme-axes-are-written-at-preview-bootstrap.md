@@ -35,7 +35,7 @@ the prose table clears AA. The existing SPA pass stays; it exists for a differen
 
 ## Context
 
-Kevin, looking at the composed site at `storybook.octen.dev`:
+The owner, looking at the composed Storybook site:
 
 > *"the Charcuterie docs pages load in light mode until you click a story, and the tables
 > on those pages are unreadable in dark mode"*

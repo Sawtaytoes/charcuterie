@@ -105,7 +105,7 @@ suite back to **2946/2946**
 
 rip-deck carries the same shape from the same fan-out — `ui@^2.11.0` pins `logic@1.2.0`
 against the `logic@^2.0.0` it took in
-[#31](https://forgejo.octen.dev/sawtaytoes/rip-deck/pulls/31) — fix prepared but unpushed
+Private Forgejo PR #31 — fix prepared but unpushed
 (the repo was archived 2026-08-15T05:50Z). **Any repo taking `logic@2.0.0` should check
 `find node_modules -name package.json -path '*@charcuterie/logic*'` returns exactly one
 line.**

@@ -65,7 +65,7 @@ export type CreateMqttServiceOptions = {
   password?: string
   /**
    * Force TLS. Defaults to on when `port` is 8883, off otherwise —
-   * matching `mqtt.octen.dev:8883` vs a LAN 1883 broker.
+   * matching `mqtt.example.com:8883` vs a LAN 1883 broker.
    */
   isTls?: boolean
   /**

@@ -2,7 +2,7 @@
 
 Date: 2026-10-02. Isolated research in Charcuterie; no shipped package or app dependencies change. All identities and data are fictional.
 
-[Interactive comparison](https://tally-reports-evaluation-9221.temp.t3code.octen.dev/) · [Static SVG/PNG samples](https://tally-reports-evaluation-9221.temp.t3code.octen.dev/static/)
+The temporary preview included an interactive comparison and static SVG and PNG samples. Build and serve the evaluation locally using the reproduction steps below.
 
 The same daily rows use TanStack Charts 0.18.0, Airbnb visx XYChart 4.0.0, Nivo Bar 0.99.0, and the exact existing Charcuterie renderer. Candidates stack signed categories; ours groups bars. Toggle motion, change values, switch light/dark, show values, filter children, compare illustrative periods, and stress 7/30/90/366 days. Task/time examples stay fixed at seven days while chart ranges vary.
 
@@ -68,12 +68,13 @@ npm run build
 node --input-type=module -e "import {build} from 'esbuild'; await build({entryPoints:['static.jsx'],outfile:'static-run.mjs',bundle:true,platform:'node',format:'esm',packages:'external',jsx:'automatic'})"
 node static-run.mjs
 node compatibility.mjs
-# Serve dist/; EVALUATION_URL overrides verify.mjs's public host.
+# Serve dist/ and set EVALUATION_URL to its base URL.
+export EVALUATION_URL=http://localhost:8000
 PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers npm run verify
 PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers node verify-extra.mjs
 ```
 
-Pinned Playwright 1.62.0's Chromium was installed in /tmp/pw-browsers, leaving the image's browser unchanged. `verify-extra.mjs` targets the public preview; adjust its URL for other deployments. The preview is staged outside its worktree, with a persistent start command, no expiration, and no session binding. Stop/restart and fetching the same URL passed.
+Pinned Playwright 1.62.0's Chromium was installed in /tmp/pw-browsers, leaving the image's browser unchanged. Both verification scripts read `EVALUATION_URL`. The original preview was staged outside its worktree, with a persistent start command, no expiration, and no session binding. Stop/restart and fetching the same URL passed.
 
 Motion-off was tested. The demo initializes animation off for reduced motion. A production wrapper must also respond to preference changes and consistently honor them. Values tables remain necessary. This is not a complete accessibility audit, every-chart test, or actual CastKit integration test.
 

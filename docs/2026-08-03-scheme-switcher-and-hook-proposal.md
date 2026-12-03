@@ -3,7 +3,7 @@
 **Status:** Proposal — NOT built. Design + preview only.
 **Date:** 2026-08-03
 **Preview:** `docs/previews/2026-08-03-scheme-switcher.html` (served this session at
-`https://charcuterie-scheme-switcher-aba3.temp.t3code.octen.dev` — session-scoped, dies
+a temporary preview — session-scoped, dies
 with the container). Screenshots in `__screenshots__/2026-08-03-scheme-switcher-*.png`.
 
 A three-mode (**light / dark / system**) scheme control, split into layers so the browser

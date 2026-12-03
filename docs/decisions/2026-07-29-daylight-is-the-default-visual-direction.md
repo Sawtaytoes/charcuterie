@@ -78,7 +78,7 @@ gated, one-attribute switch — which is the thing the fleet has never had.
 > I like Daylight.
 
 — the owner, 2026-07-29, after reviewing the served board at
-`charcuterie-visual-directions-e233.temp.t3code.octen.dev`.
+a temporary preview.
 
 The plan required this record and required the pick to come first:
 

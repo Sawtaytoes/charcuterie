@@ -1,6 +1,7 @@
 import {chromium} from 'playwright'
 import {readFileSync,writeFileSync} from 'node:fs'
-const url='https://tally-reports-evaluation-9221.temp.t3code.octen.dev'
+const url = process.env.EVALUATION_URL?.replace(/\/+$/, '')
+if (!url) throw new Error('Set EVALUATION_URL to the served evaluation base URL')
 const browser=await chromium.launch()
 const results={static:[],preact:[],touch:[]}
 for(const library of ['tanstack','visx','nivo','ours']) {

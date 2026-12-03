@@ -175,7 +175,7 @@ resubscribes `cmd/+` on its own. `reconnectPeriodMs` sets the wait between attem
 (default 5000). `createMqttService.broker.test.ts` proves the round trip with the real
 client against a broker on a socket.
 
-TLS defaults on when the port is `8883` (`mqtt.octen.dev`). Pass `isTls` to override.
+TLS defaults on when the port is `8883` (`mqtt.example.com`). Pass `isTls` to override.
 `truenas-mqtt`'s `trigger`/`status` tree is a legacy special case — new apps use
 `cmd`/`resp`. This does **not** belong in `@charcuterie/streams` (browser, push-only).
 

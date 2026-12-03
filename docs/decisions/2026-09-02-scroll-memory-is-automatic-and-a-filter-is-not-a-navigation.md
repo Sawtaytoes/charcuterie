@@ -84,7 +84,7 @@ read "unseen ⇒ start at the top", so opening a group threw the reader to the t
 they were reading. Before the memory existed the page simply stayed put, which makes this
 strictly worse than the bug it was fixing.
 
-Confirmed live on `docket.octen.dev`, on the shipped build: scrolled the Backlog to 1200,
+Confirmed live on the deployed Docket app, on the shipped build: scrolled the Backlog to 1200,
 pressed a project-group toggle, the URL became `?open=project_…`, the scrollport went to 0.
 
 Comparing the **path** is what separates the two cases, and "leave it alone" has to be a

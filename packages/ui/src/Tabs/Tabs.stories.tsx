@@ -292,7 +292,7 @@ const ROUTED_STATE_TABS: TabLinkItem[] = [
     label: "Reports",
   },
   {
-    href: "https://mkdocs.octen.dev/workspace/docket/",
+    href: "https://example.com/handbook/",
     isExternal: true,
     label: "Handbook",
   },

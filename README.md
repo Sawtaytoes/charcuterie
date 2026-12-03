@@ -1,6 +1,6 @@
 # Charcuterie
 
-**[Browse the components and guides →](https://storybook.octen.dev/)**
+**[Browse the packages and their guides →](#packages)**
 
 Charcuterie is a collection of shared packages for building web apps. It provides design
 tokens, accessible React components, state logic, server helpers, and common development
