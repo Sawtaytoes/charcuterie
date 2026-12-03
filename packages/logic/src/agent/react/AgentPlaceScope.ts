@@ -1,13 +1,16 @@
 import type { ReactNode } from "react"
-import { createElement, useContext, useEffect } from "react"
+import { createElement, useContext } from "react"
 
-import { useLatestRef } from "../../react/useLatestRef.ts"
 import type { AgentElement } from "../types.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import {
   useChildScope,
   useScopeNode,
 } from "./useScopeNode.ts"
+import {
+  useScopedLatestRef,
+  useSeamLayoutEffect,
+} from "./useSeamEffects.ts"
 
 export type AgentPlaceScopeProps = {
   children?: ReactNode
@@ -32,11 +35,11 @@ export const AgentPlaceScope = (
 ) => {
   const scope = useContext(AgentScopeContext)
 
-  const latest = useLatestRef(props)
+  const latest = useScopedLatestRef(scope, props)
 
   const node = useScopeNode(scope)
 
-  useEffect(() => {
+  useSeamLayoutEffect(() => {
     if (!scope || !node) {
       return undefined
     }

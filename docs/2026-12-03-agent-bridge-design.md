@@ -1212,6 +1212,21 @@ Building the React seam changed these details. None changes a decision.
    check after the suite in CI. Its first cold run found eight entries that the inline list
    lacked, all from the charts tests, and they are added.
 
+Review round 1 of the seam changed these details. None changes a decision.
+
+6. **A composite takes contributions from its own scope only.** A place, a row, or a region
+   inside a composite starts a new scope, and the entries inside it register on their own. A
+   portaled list inside a hidden or secret region therefore keeps its marks, and an entry in a
+   row keeps its row.
+7. **The seam registers and refreshes its descriptors in layout effects**, with a passive effect
+   on the server, where neither runs. Suspense destroys the layout effects of content it hides, so
+   a fallback withdraws the hidden controls. An ancestor's layout effect also reads the props
+   that the DOM already shows.
+8. **Outside a provider, the seam schedules no effect after the first commit.**
+9. **A browser test imports the public subpaths**, `@charcuterie/logic/agent/react` and
+   `@charcuterie/logic/agent`, and shows that the built files share one registry. `expect-type`
+   is a devDependency of `logic`, so the browser suite's optimizer resolves it at startup.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

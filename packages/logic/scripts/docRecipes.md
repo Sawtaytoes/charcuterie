@@ -228,31 +228,47 @@ const App = () => (
 
 ## useAgentRegistry
 
-Read the registry from the nearest `AgentRegistryProvider`. It returns `null` outside a provider. Load the engine only when an agent asks, so the page does not ship `snapshot` and `query` up front.
+Read the registry from the nearest `AgentRegistryProvider`. It returns `null` outside a provider, so call it in a component below the provider. Load the engine only when an agent asks, so the page does not ship `snapshot` and `query` up front.
 
 ```tsx
-const registry = useAgentRegistry()
-const loadBridge = async () =>
-  registry &&
-  (await import("@charcuterie/logic/agent")).createAgentBridge(registry)
+import { AgentRegistryProvider } from "@charcuterie/logic/agent/react"
+
+const ConnectAgent = () => {
+  const registry = useAgentRegistry()
+  const connect = async () => {
+    if (!registry) return
+    const { createAgentBridge } = await import("@charcuterie/logic/agent")
+    createAgentBridge(registry).snapshot()
+  }
+  return <button type="button" onClick={connect}>Connect an agent</button>
+}
+
+const App = () => (
+  <AgentRegistryProvider>
+    <ConnectAgent />
+  </AgentRegistryProvider>
+)
 ```
 
 ## useAgentEntry
 
-Register one control for agents while its component is mounted. The hook reads the descriptor through a live reference, so a snapshot always sees the latest props, and the entry keeps its ref while the props change. Inside an `AgentCompositeScope`, the hook adds its fields to the composite's one entry instead. Outside a provider, it does nothing.
+Register one control for agents while its component is mounted. The hook reads the descriptor through a live reference, so a snapshot always sees the latest props, and the entry keeps its ref while the props change. A Suspense fallback that hides the control withdraws it until the control shows again. Inside an `AgentCompositeScope`, the hook adds its fields to the composite's one entry instead. Outside a provider, it does nothing.
 
 ```tsx
-useAgentEntry({
-  component: "Button",
-  kind: "button",
-  label: "Save",
-  ownership: "dom",
-})
+const SaveButton = ({ onSave }: { onSave: () => void }) => {
+  useAgentEntry({
+    component: "Button",
+    kind: "button",
+    label: "Save",
+    ownership: "dom",
+  })
+  return <button type="button" onClick={onSave}>Save</button>
+}
 ```
 
 ## AgentCompositeScope
 
-Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in mount order.
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in mount order. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
 
 ```tsx
 <AgentCompositeScope

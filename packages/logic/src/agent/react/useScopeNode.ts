@@ -42,13 +42,20 @@ export const useScopeNode = (
   return identity.node
 }
 
-/** The scope a node's children see: the same registry, under it. */
+/**
+ * The scope a node's children see: the same registry, under it, and
+ * **outside any composite**. A composite merges contributions into one
+ * entry under its own parent, so an entry under another node must not
+ * contribute: its place, row, and region marks would be lost.
+ */
 export const useChildScope = (
   scope: AgentScope | null,
   node: AgentNode | null,
 ): AgentScope | null =>
   useMemo(
     () =>
-      scope && node ? { ...scope, parent: node } : scope,
+      scope && node
+        ? { ...scope, composite: null, parent: node }
+        : scope,
     [scope, node],
   )

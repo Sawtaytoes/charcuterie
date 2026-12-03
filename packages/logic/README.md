@@ -359,11 +359,13 @@ const { createAgentBridge } = await import("@charcuterie/logic/agent")
 const bridge = createAgentBridge(registry)
 ```
 
-- **`useAgentEntry(descriptor)`** registers in an effect and releases on unmount. It
-  reads the descriptor through a latest-ref, so a prop change never re-registers.
+- **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
+  and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
+  refreshed in the layout phase, so a prop change never re-registers.
 - **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
   entries to a row's key. **`AgentCompositeScope`** makes one control one entry: inner
-  `useAgentEntry` calls contribute to it instead of registering.
+  `useAgentEntry` calls in its own scope contribute to it instead of registering. An
+  entry inside a place, a row, or a region within the composite registers on its own.
 - **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
   passes the marks through context too, so a portal it opens inherits them.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can

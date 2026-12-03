@@ -2,12 +2,10 @@ import type { ReactNode } from "react"
 import {
   createElement,
   useContext,
-  useEffect,
   useMemo,
   useState,
 } from "react"
 
-import { useLatestRef } from "../../react/useLatestRef.ts"
 import type { AgentEntryDescriptor } from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
@@ -15,6 +13,10 @@ import {
   createLiveDescriptor,
   mergeDescriptors,
 } from "./liveDescriptor.ts"
+import {
+  useScopedLatestRef,
+  useSeamLayoutEffect,
+} from "./useSeamEffects.ts"
 
 export type AgentCompositeScopeProps = {
   children?: ReactNode
@@ -33,6 +35,12 @@ export type AgentCompositeScopeProps = {
  *
  * A composite inside another composite contributes its merged
  * descriptor to the outer one.
+ *
+ * Only entries in the composite's **own** scope contribute. A place, a
+ * row, or a region inside the composite starts a new scope, and the
+ * entries inside it register on their own, under it. So a portaled
+ * list inside a hidden region stays hidden: its choices never merge
+ * into a composite that sits outside the region.
  */
 export const AgentCompositeScope = ({
   children,
@@ -40,15 +48,15 @@ export const AgentCompositeScope = ({
 }: AgentCompositeScopeProps) => {
   const scope = useContext(AgentScopeContext)
 
-  const latest = useLatestRef(descriptor)
+  const latest = useScopedLatestRef(scope, descriptor)
 
-  // Insertion order is mount order: React runs children's effects in
-  // tree order.
+  // Insertion order is mount order: React runs children's layout
+  // effects in tree order.
   const [contributions] = useState(
     () => new Set<AgentEntryDescriptor>(),
   )
 
-  useEffect(() => {
+  useSeamLayoutEffect(() => {
     if (!scope) {
       return undefined
     }

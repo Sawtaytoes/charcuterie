@@ -1,30 +1,36 @@
-import { useContext, useEffect } from "react"
+import { useContext } from "react"
 
-import { useLatestRef } from "../../react/useLatestRef.ts"
 import type { AgentEntryDescriptor } from "../types.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
+import {
+  useScopedLatestRef,
+  useSeamLayoutEffect,
+} from "./useSeamEffects.ts"
 
 /**
- * Registers what a component offers an agent, in an effect, and
- * releases it on unmount.
+ * Registers what a component offers an agent, in a layout effect, and
+ * releases it on unmount, and while a Suspense fallback hides it.
  *
  * The descriptor is read through a latest-ref, field by field, so a
  * prop change never re-registers and the entry's ref stays the same
- * while the component stays mounted.
+ * while the component stays mounted. The ref is refreshed in the
+ * layout phase, so a snapshot taken in an ancestor's layout effect
+ * already sees the new props.
  *
  * Inside an `AgentCompositeScope`, the descriptor is **contributed**
  * to the composite instead, so one control is one entry. Outside an
- * `AgentRegistryProvider`, it does nothing.
+ * `AgentRegistryProvider`, it does nothing, and React schedules no
+ * work for it after the first commit.
  */
 export const useAgentEntry = (
   descriptor: AgentEntryDescriptor,
 ) => {
   const scope = useContext(AgentScopeContext)
 
-  const latest = useLatestRef(descriptor)
+  const latest = useScopedLatestRef(scope, descriptor)
 
-  useEffect(() => {
+  useSeamLayoutEffect(() => {
     if (!scope) {
       return undefined
     }

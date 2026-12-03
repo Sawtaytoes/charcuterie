@@ -1,16 +1,12 @@
 import type { ComponentPropsWithoutRef } from "react"
-import {
-  createElement,
-  useContext,
-  useEffect,
-  useRef,
-} from "react"
+import { createElement, useContext, useRef } from "react"
 
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import {
   useChildScope,
   useScopeNode,
 } from "./useScopeNode.ts"
+import { useSeamLayoutEffect } from "./useSeamEffects.ts"
 
 export type AgentRegionProps =
   ComponentPropsWithoutRef<"div"> & {
@@ -43,7 +39,7 @@ export const AgentRegion = ({
 
   const node = useScopeNode(scope)
 
-  useEffect(() => {
+  useSeamLayoutEffect(() => {
     if (!scope || !node) {
       return undefined
     }
