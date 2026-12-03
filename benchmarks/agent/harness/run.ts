@@ -2,12 +2,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import {
-  type Agent,
-  claude,
-  type Measurement,
-} from "./claude.ts"
+import { type Agent, claude } from "./claude.ts"
 import { openScreen } from "./screen.ts"
+import { type Run, summarize } from "./summary.ts"
 import { isCorrect } from "./task.ts"
 import { toolSets } from "./toolSets.ts"
 
@@ -44,11 +41,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stop.abort()
   })
 }
-const runs: (Measurement & {
-  run: number
-  isCorrect: boolean
-  saves: number
-})[] = []
+const runs: Run[] = []
 for (
   let run = 1;
   run <= rounds && !stop.signal.aborted;
@@ -63,7 +56,7 @@ for (
     try {
       const signal = AbortSignal.any([
         stop.signal,
-        AbortSignal.timeout(180_000),
+        AbortSignal.timeout(300_000),
       ])
       const measurement = await agent.run(
         screen.url,
@@ -74,7 +67,9 @@ for (
       runs.push({
         run,
         ...measurement,
-        isCorrect: isCorrect(screen.saves),
+        isCorrect:
+          measurement.status === "completed" &&
+          isCorrect(screen.saves),
         saves: screen.saves.length,
       })
     } finally {
@@ -85,45 +80,21 @@ for (
   }
 }
 
-function median(key: Exclude<keyof Measurement, "status">) {
-  const sorted = runs
-    .map((run) => run[key])
-    .sort((first, second) => (first ?? 0) - (second ?? 0))
-  const middle = Math.floor(sorted.length / 2)
-  if (
-    sorted.length === 0 ||
-    sorted.some((value) => value === null)
-  )
-    return null
-  const lower = sorted[middle - 1]
-  const upper = sorted[middle]
-  return sorted.length % 2 === 0 &&
-    lower !== null &&
-    upper !== null
-    ? (lower + upper) / 2
-    : upper
-}
-
-const medians = {
-  toolCalls: median("toolCalls"),
-  toolErrors: median("toolErrors"),
-  toolOutputChars: median("toolOutputChars"),
-  wallMs: median("wallMs"),
-  inputTokens: median("inputTokens"),
-  outputTokens: median("outputTokens"),
-  totalTokens: median("totalTokens"),
-  costUsd: median("costUsd"),
-}
-const correct = runs.filter((run) => run.isCorrect).length
-
+const { completed, failed, medians, correct } =
+  summarize(runs)
+console.log("Completed runs")
 console.table([
-  ...runs,
+  ...completed,
   {
     run: "median",
     ...medians,
-    isCorrect: `${correct}/${runs.length}`,
+    isCorrect: `${correct}/${completed.length}`,
   },
 ])
+if (failed.length > 0) {
+  console.log("Failed runs")
+  console.table(failed)
+}
 const report = {
   date: new Date().toISOString().slice(0, 10),
   agent: agentName,
@@ -132,6 +103,7 @@ const report = {
   runs,
   medians,
   correct,
+  failedRuns: failed.map(({ run }) => run),
 }
 const output =
   values.out ??

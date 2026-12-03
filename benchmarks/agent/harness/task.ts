@@ -10,7 +10,9 @@ Make Maya Chen an Admin. Remove Sam Rivera and confirm the removal.
 In Email notifications, enable Deployment failures and disable Weekly digest.
 Leave all other settings as they are, and save once.`
 
-export const systemPrompt = `You operate a web app for the user. Use only the provided tools and interact only with the project settings interface at the given URL. Do not inspect source code or call APIs directly. Use the tool schemas exactly. If an action does not return the updated interface inline, refresh the interface with a tool before acting on newly displayed controls. After saving, give a short report of the outcome and any difficulty.`
+export function systemPrompt(addendum: string): string {
+  return `You operate a web app for the user. Use only the provided tools and interact only with the project settings interface at the given URL. Do not inspect source code or call APIs directly. Use the tool schemas exactly. ${addendum ? `${addendum} ` : ""}After saving, give a short report of the outcome and any difficulty.`
+}
 
 export function expectedSettings(): Settings {
   const settings = initialSettings()

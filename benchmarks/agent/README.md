@@ -4,7 +4,7 @@ Measure what it costs an agent to finish one project settings task on Charcuteri
 The fixture uses the library's public components, including tabs, repeated member
 rows, a confirmation dialog, and a closed notification section. The design follows
 the [UI SDK agent benchmark](https://github.com/vercel-labs/ui/tree/main/benchmarks/agent).
-See [the browser baseline](RESULTS.md).
+See [the browser baseline](RESULTS.md) and [the fixture after saving](../../docs/images/agent-benchmark-notifications-after-save.png).
 
 ## Run it
 
@@ -20,11 +20,17 @@ CHROMIUM="$(command -v chromium)" pnpm --filter @charcuterie/agent-benchmark ben
 
 Set `CHROMIUM` to the browser's absolute executable path if it has a different name.
 Use the version recorded in the baseline for comparable results. The runner pins the
-Sonnet model and uses a 1280 × 900 headless browser. It runs trials in series, starting
+Sonnet model and uses a 1280 x 900 headless browser. It runs trials in series, starting
 an isolated browser profile, an empty agent working directory, and a fresh loopback
 Vite server for each trial. The browser tool set allows navigation, snapshots, clicks,
-typing, and key presses. It uses explicit inline snapshots for page text. With no `--out`, the runner writes `results.json` to a
-temporary directory and prints its path.
+typing, and key presses. This arm deliberately passes `--snapshot-mode none`. The
+Playwright MCP default is `full`. In pilot runs with Claude Code 2.1.332, action
+snapshots appeared as links to files. The chosen mode keeps page text in explicit,
+inline snapshot results so the agent can read it through the allowed tools.
+
+The runner uses `--effort medium`, a 60-turn cap, a $1 estimated cost cap, and a 300 s
+timeout per trial. The committed baseline used a 180 s timeout. With no `--out`,
+the runner writes `results.json` to a temporary directory and prints its path.
 
 For a local container that cannot launch Chromium with its sandbox, set
 `BENCHMARK_CHROMIUM_NO_SANDBOX=1` for the loopback fixture. The report records
@@ -34,32 +40,45 @@ To try the screen by hand after building the library, run
 `pnpm --filter @charcuterie/agent-benchmark dev` and open the printed loopback URL.
 Run the checker unit test with `pnpm --filter @charcuterie/agent-benchmark test:checker`.
 CI runs this command without launching the fixture, an agent, or a browser for the benchmark.
+The root `playwright` 1.63.0 pin keeps browser-mode Vitest on the stable Playwright release
+instead of resolving the alpha version that Playwright MCP brings in.
 
 ## Metrics
 
 - **Tool calls** count Claude Code's tool-use requests, including navigation and failed calls.
 - **Tool output characters** count the UTF-16 code units of text in tool results, including errors.
+  `toolOutputChars` counts what the model received, which can be smaller when Claude Code
+  replaces a large result with a file preview.
 - **Wall time** spans Claude Code's launch through process exit. Vite startup is outside that window.
-- **Input tokens** include cache reads and cache writes. **Total tokens** include input and output.
+- **Input tokens** include uncached input, cache reads, and cache writes, which future reports also store separately.
+  **Total tokens** include input and output. Future reports also record the model keys from Claude Code's `modelUsage`.
 - **Cost** is Claude Code's reported USD estimate. Subscription charges may differ.
-- **Correctness** requires exactly one recorded save that matches the full expected state.
+- **Correctness** requires a completed run with exactly one recorded save that matches the full expected state.
   Member order and unchanged fields are part of that state.
 - **Status** records agent process failures and timeouts separately from correctness. Metrics
-  missing from Claude Code's final result are `null`. A median is `null` when any trial
+  missing from Claude Code's final result are `null`. A median is `null` when any completed trial
   lacks that metric.
 
-The runner reports each trial, the medians, and the number of correct trials. The
-JSON contains metrics and versions. It excludes transcripts, credentials, and local paths.
+The runner reports completed trials and failed trials separately. It calculates medians and
+counts correct saves across completed trials. The JSON contains metrics and versions. It excludes transcripts, credentials, and local paths.
 
-## Add a tool set
+## Limits
+
+The task names exact UI labels. This makes label-addressed tools easier to use than
+they may be in real tasks. A future task can use less specific wording.
+
+## Adding a tool set
 
 Register another `ToolSet` in [toolSets.ts](harness/toolSets.ts). Implement
 `versions()` with public version identifiers and `configure(url)` with the MCP
-server definitions and exact Claude tool names to allow. The bridge adapter can
+server definitions, exact Claude tool names to allow, and a `promptAddendum` for
+instructions specific to those tools. The bridge adapter can
 expose `snapshot`, `query`, and `act` through its own MCP server. Its actions
 should go through the same fixture controls and Save action so the saved state
-remains comparable. The runner passes the same URL format, task text, and system
-prompt to every tool set and scores the save independently of the tool responses.
+remains comparable. The runner shares the URL format, task text, and common system
+instructions, and inserts each tool set's own addendum. Scoring uses the captured save.
+
+Fixture options and a shared `vite.config.ts` for a second tool set belong to bridge phase 9.
 
 To compare an agent CLI, implement the `Agent` interface in
 [claude.ts](harness/claude.ts), then register it in [run.ts](harness/run.ts).

@@ -4,6 +4,6 @@ export default defineConfig({
   root: import.meta.dirname,
   test: {
     name: "agent-benchmark",
-    include: ["harness/task.test.ts"],
+    include: ["harness/*.test.ts"],
   },
 })

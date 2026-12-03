@@ -169,8 +169,8 @@ jobs:
           key: ${{ runner.os }}-node26-turbo2-${{ github.sha }}
           restore-keys: ${{ runner.os }}-node26-turbo2-
       - run: pnpm install --frozen-lockfile --store-dir "$HOME/.cache/pnpm/store"
-      # playwright lives in the docs/logic workspaces, not the root — run its
-      # installer from a workspace that has it; browsers land in the shared cache.
+      # The root pin keeps browser-mode Vitest on stable Playwright instead of
+      # Playwright MCP's alpha dependency. Install Chromium for the docs suite.
       - run: pnpm --filter @charcuterie/docs exec playwright install chromium --with-deps
       # A second install, because the lockfile can resolve two Playwright
       # versions and each wants its own Chromium revision. The

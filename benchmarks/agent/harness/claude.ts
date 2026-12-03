@@ -14,6 +14,10 @@ export type Measurement = {
   toolErrors: number
   toolOutputChars: number
   wallMs: number
+  modelKeys: string[] | null
+  uncachedInputTokens: number | null
+  cacheReadInputTokens: number | null
+  cacheWriteInputTokens: number | null
   inputTokens: number | null
   outputTokens: number | null
   totalTokens: number | null
@@ -44,6 +48,7 @@ type Event = {
   message?: { content: Block[] }
   is_error?: boolean
   total_cost_usd?: number
+  modelUsage?: Record<string, unknown>
   usage?: {
     input_tokens: number
     cache_read_input_tokens?: number
@@ -75,7 +80,7 @@ export const claude: Agent = {
   },
   async run(
     url,
-    { mcpServers, allowedTools },
+    { mcpServers, allowedTools, promptAddendum },
     cwd,
     signal,
   ) {
@@ -93,7 +98,7 @@ export const claude: Agent = {
         "stream-json",
         "--verbose",
         "--system-prompt",
-        systemPrompt,
+        systemPrompt(promptAddendum),
         "--setting-sources",
         "",
         "--settings",
@@ -181,11 +186,17 @@ export const claude: Agent = {
     else if (code !== 0 || !result || result.is_error)
       status = "agent-error"
     const usage = result?.usage
-    const inputTokens = usage
-      ? usage.input_tokens +
-        (usage.cache_read_input_tokens ?? 0) +
-        (usage.cache_creation_input_tokens ?? 0)
-      : null
+    const uncachedInputTokens = usage?.input_tokens ?? null
+    const cacheReadInputTokens =
+      usage?.cache_read_input_tokens ?? null
+    const cacheWriteInputTokens =
+      usage?.cache_creation_input_tokens ?? null
+    const inputTokens =
+      uncachedInputTokens === null
+        ? null
+        : uncachedInputTokens +
+          (cacheReadInputTokens ?? 0) +
+          (cacheWriteInputTokens ?? 0)
     const outputTokens = usage?.output_tokens ?? null
 
     return {
@@ -194,6 +205,12 @@ export const claude: Agent = {
       toolErrors,
       toolOutputChars,
       wallMs: Math.round(performance.now() - started),
+      modelKeys: result?.modelUsage
+        ? Object.keys(result.modelUsage).sort()
+        : null,
+      uncachedInputTokens,
+      cacheReadInputTokens,
+      cacheWriteInputTokens,
       inputTokens,
       outputTokens,
       totalTokens:

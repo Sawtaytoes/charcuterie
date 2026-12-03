@@ -25,7 +25,11 @@
       "totalTokens": 401006,
       "costUsd": 0.24482849999999998,
       "isCorrect": true,
-      "saves": 1
+      "saves": 1,
+      "modelKeys": null,
+      "uncachedInputTokens": null,
+      "cacheReadInputTokens": null,
+      "cacheWriteInputTokens": null
     },
     {
       "run": 2,
@@ -39,7 +43,11 @@
       "totalTokens": 338258,
       "costUsd": 0.2089704,
       "isCorrect": true,
-      "saves": 1
+      "saves": 1,
+      "modelKeys": null,
+      "uncachedInputTokens": null,
+      "cacheReadInputTokens": null,
+      "cacheWriteInputTokens": null
     },
     {
       "run": 3,
@@ -53,7 +61,11 @@
       "totalTokens": 896955,
       "costUsd": 0.5345568,
       "isCorrect": true,
-      "saves": 1
+      "saves": 1,
+      "modelKeys": null,
+      "uncachedInputTokens": null,
+      "cacheReadInputTokens": null,
+      "cacheWriteInputTokens": null
     }
   ],
   "medians": {
@@ -61,10 +73,14 @@
     "toolErrors": 5,
     "toolOutputChars": 29066,
     "wallMs": 69230,
+    "uncachedInputTokens": null,
+    "cacheReadInputTokens": null,
+    "cacheWriteInputTokens": null,
     "inputTokens": 398325,
     "outputTokens": 2681,
     "totalTokens": 401006,
     "costUsd": 0.24482849999999998
   },
-  "correct": 3
+  "correct": 3,
+  "failedRuns": []
 }

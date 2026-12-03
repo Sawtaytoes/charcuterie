@@ -20,6 +20,7 @@ export type ToolSet = {
   configure: (url: string) => {
     mcpServers: Record<string, McpServer>
     allowedTools: string[]
+    promptAddendum: string
   }
 }
 
@@ -85,6 +86,8 @@ const playwright: ToolSet = {
         env: telemetryOff,
       },
     },
+    promptAddendum:
+      "If an action does not return the updated interface inline, refresh the interface with a tool before acting on newly displayed controls.",
     allowedTools: [
       "navigate",
       "snapshot",
