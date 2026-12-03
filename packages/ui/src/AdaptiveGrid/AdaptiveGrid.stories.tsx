@@ -63,7 +63,7 @@ const Item = ({ label }: { label: string }) => (
      * the clipping to matter.
      */}
     <p className="truncate text-content-muted text-sm">
-      /mnt/Bunnies/Family/Media/very/long/unbroken/path/that/would/push/a/track/wide
+      /mnt/media/archive/videos/very/long/unbroken/path/that/would/push/a/track/wide
     </p>
   </Card>
 )

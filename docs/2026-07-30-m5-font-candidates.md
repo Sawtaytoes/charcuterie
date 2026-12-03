@@ -130,9 +130,9 @@ tabular byte count fails on the surface the fleet actually has.
 
 ## The Dank Mono problem
 
-Dank Mono is a **paid** font from Grazil Ltd, and the owner holds a personal licence
-(`/mnt/Bunnies/Kevin/Apps/Fonts/Development/DankMono/`, including the `Web-PS/` woff2
-build). The EULA is generous about *use*:
+Dank Mono is a **paid** font from Grazil Ltd, and the owner holds a personal licence.
+The licensed font directory on the NAS includes the `Web-PS/` woff2 build.
+The EULA is generous about *use*:
 
 > The licensee may install and use the font on any number of devices, websites, or use
 > the font on any other media, as long as they are solely responsible for said media.
