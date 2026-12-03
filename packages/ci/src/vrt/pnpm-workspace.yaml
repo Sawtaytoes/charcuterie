@@ -5,9 +5,10 @@ strictPeerDependencies: false
 enableGlobalVirtualStore: false
 verifyDepsBeforeRun: false
 overrides:
+  "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   tmp: 0.2.7
   uuid: 11.1.1
-  "glob@>=9.0.0 <14.0.2": ^14.0.4
-  "minimatch@>=7.0.0 <11.0.1": ^11.0.5
+  "glob@>=9.0.0 <14.0.6": ^14.0.6
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
 patchedDependencies:
   braces@3.0.3: ../../../../patches/braces-npm-3.0.3-582c14023c.patch
