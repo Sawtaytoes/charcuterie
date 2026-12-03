@@ -1192,6 +1192,26 @@ Review round 5 of the engine changed these details. None changes a decision.
     each copy of a secret or hidden text sits. A copy wholly inside the engine's own text is not
     counted. A copy that reaches into page text is, even if another copy sits in engine text.
 
+## What changed when phase 3 was built
+
+Building the React seam changed these details. None changes a decision.
+
+1. **A child can name its parent before the parent registers.** React runs a child's effects
+   before its parent's, so the registry gains `createNode`. A scope makes its identity in render
+   and registers it in an effect, and the registry leaves a child out until its parent is
+   registered.
+2. **`AgentPlaceScope`** is the nested context this design gives a place. It is a seam component
+   beside the row and composite scopes.
+3. **`AgentRegion` registers a region node.** A region has marks and no name, so it is not a
+   place, and it never appears in `place`. Changing a mark registers the region again under the
+   same identity, so the entries inside keep their refs.
+4. **The seam exports `createAgentRegistry` and `useAgentRegistry`.** An app can make the
+   registry it later hands to the engine without importing the engine, and the provider accepts
+   it as `registry`.
+5. **The logic browser suite's `optimizeDeps.include` moved to `optimizeDeps.js`**, with the parity
+   check after the suite in CI. Its first cold run found eight entries that the inline list
+   lacked, all from the charts tests, and they are added.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

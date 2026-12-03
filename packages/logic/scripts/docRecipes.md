@@ -209,3 +209,90 @@ Use this React surface to compare values on a shared scale. Use `ChartPlot` for 
 <ComparisonPlot title="Completed jobs" maximum={10} width={400} height={180}
   values={[{ id: "done", label: "Completed", value: 7, colour: "currentColor" }]} />
 ```
+
+## AgentRegistryProvider
+
+Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either.
+
+```tsx
+import { createAgentRegistry } from "@charcuterie/logic/agent/react"
+
+const registry = createAgentRegistry()
+
+const App = () => (
+  <AgentRegistryProvider registry={registry}>
+    <p>Settings</p>
+  </AgentRegistryProvider>
+)
+```
+
+## useAgentRegistry
+
+Read the registry from the nearest `AgentRegistryProvider`. It returns `null` outside a provider. Load the engine only when an agent asks, so the page does not ship `snapshot` and `query` up front.
+
+```tsx
+const registry = useAgentRegistry()
+const loadBridge = async () =>
+  registry &&
+  (await import("@charcuterie/logic/agent")).createAgentBridge(registry)
+```
+
+## useAgentEntry
+
+Register one control for agents while its component is mounted. The hook reads the descriptor through a live reference, so a snapshot always sees the latest props, and the entry keeps its ref while the props change. Inside an `AgentCompositeScope`, the hook adds its fields to the composite's one entry instead. Outside a provider, it does nothing.
+
+```tsx
+useAgentEntry({
+  component: "Button",
+  kind: "button",
+  label: "Save",
+  ownership: "dom",
+})
+```
+
+## AgentCompositeScope
+
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in mount order.
+
+```tsx
+<AgentCompositeScope
+  descriptor={{
+    component: "Picker",
+    kind: "singlePicker",
+    label: "Region",
+    ownership: "caller",
+  }}
+>
+  <p>Region</p>
+</AgentCompositeScope>
+```
+
+## AgentPlaceScope
+
+Name a place, such as a dialog, a tab, or a section, for the entries inside it. Nested places chain outermost first, and a portal keeps its logical place. Pass `getIsShown` when the place can close, so that a snapshot marks its entries as not shown.
+
+```tsx
+<AgentPlaceScope label="Notifications" getIsShown={() => true}>
+  <p>Email</p>
+</AgentPlaceScope>
+```
+
+## AgentRowScope
+
+Bind entries to one row of a list. `rowKey` gives the row its identity, so a new key gives its entries new refs. `rowLabel` names the row in a snapshot.
+
+```tsx
+<AgentRowScope rowKey="row-1" rowLabel="Quarterly report">
+  <p>Quarterly report</p>
+</AgentRowScope>
+```
+
+## AgentRegion
+
+Mark part of the page as hidden from agents, or as secret. It renders a `div` with `data-agent-hidden` or `data-agent-secret`. Every entry inside it takes its marks, portals included.
+
+```tsx
+<AgentRegion isSecret>
+  <p>API token</p>
+</AgentRegion>
+```

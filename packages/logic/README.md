@@ -12,6 +12,7 @@ bindings. No components — those are `@charcuterie/ui` (M3).
 @charcuterie/logic/query      request/response data layer (TanStack Query)
 @charcuterie/logic/openapi    the typed HTTP seam, for a backend with an OpenAPI spec
 @charcuterie/logic/agent      the agent bridge's engine (read only so far), zero dependencies
+@charcuterie/logic/agent/react  the agent bridge's React seam: the provider and the scopes
 ```
 
 ## `@charcuterie/logic/query` — the data layer
@@ -325,6 +326,51 @@ catch it. The scrub finds only exact matches of 4 or more characters in text, an
 never scrubs a number value, so a quantity of 482 stays visible beside a PIN of 482.
 Mark the field secret, or keep the text out of it.
 
-The components do not register yet; that arrives with the React seam.
+### The React seam
+
+`@charcuterie/logic/agent/react` is how a React tree feeds the registry. It reaches
+`react` alone, and not the engine, so a page can render the provider from its first
+paint and load `@charcuterie/logic/agent` only when an agent connects.
+
+```tsx
+import {
+  AgentPlaceScope,
+  AgentRegion,
+  AgentRegistryProvider,
+  createAgentRegistry,
+  useAgentEntry,
+} from "@charcuterie/logic/agent/react"
+
+const registry = createAgentRegistry()
+
+const App = () => (
+  <AgentRegistryProvider registry={registry}>
+    <AgentPlaceScope label="Notifications">
+      <DigestCheckbox />
+    </AgentPlaceScope>
+    <AgentRegion isHidden>
+      <RecoveryCodes />
+    </AgentRegion>
+  </AgentRegistryProvider>
+)
+
+// Later, when an agent connects:
+const { createAgentBridge } = await import("@charcuterie/logic/agent")
+const bridge = createAgentBridge(registry)
+```
+
+- **`useAgentEntry(descriptor)`** registers in an effect and releases on unmount. It
+  reads the descriptor through a latest-ref, so a prop change never re-registers.
+- **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
+  entries to a row's key. **`AgentCompositeScope`** makes one control one entry: inner
+  `useAgentEntry` calls contribute to it instead of registering.
+- **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
+  passes the marks through context too, so a portal it opens inherits them.
+- **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
+  tell an agent's change from a person's.
+
+Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
+nothing. The React kind hooks also return their core's `getState`. No
+`@charcuterie/ui` component registers yet.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

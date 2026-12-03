@@ -127,6 +127,15 @@ export type AgentPlaceDescriptor = {
   label: string
 }
 
+/**
+ * A region with marks and no name: what `AgentRegion` registers, so
+ * portaled content inherits `isHidden` or `isSecret` through the
+ * logical chain. Not a place; it never appears in `place`.
+ */
+export type AgentRegionDescriptor = {
+  getElement?: () => AgentElement | null
+}
+
 export type AgentRowDescriptor = {
   getElement?: () => AgentElement | null
   rowKey: string
@@ -141,6 +150,12 @@ export type AgentNode = {
 
 export type AgentRegisterOptions = {
   marks?: AgentMarks
+  /**
+   * An identity from `createNode`, so children can name this node as
+   * their parent before it registers: React runs a child's effects
+   * before its parent's. A node may register again after release.
+   */
+  node?: AgentNode
   parent?: AgentNode | null
 }
 
@@ -155,6 +170,11 @@ export type AgentEntryRegistration = AgentRegistration & {
 }
 
 export type AgentRegistry = {
+  /**
+   * A node identity, with no registration and no notification. Safe
+   * in a render: an identity that never registers is never read.
+   */
+  createNode: () => AgentNode
   /** Random for each registry, so a ref from an earlier page load never resolves. */
   generation: string
   register: (
@@ -163,6 +183,10 @@ export type AgentRegistry = {
   ) => AgentEntryRegistration
   registerPlace: (
     descriptor: AgentPlaceDescriptor,
+    options?: AgentRegisterOptions,
+  ) => AgentRegistration
+  registerRegion: (
+    descriptor: AgentRegionDescriptor,
     options?: AgentRegisterOptions,
   ) => AgentRegistration
   registerRow: (

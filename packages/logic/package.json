@@ -67,6 +67,11 @@
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },
+    "./agent/react": {
+      "source": "./src/agent/react/index.ts",
+      "types": "./dist/agent/react/index.d.ts",
+      "default": "./dist/agent/react/index.js"
+    },
     "./charts": {
       "source": "./src/charts/index.ts",
       "types": "./dist/charts/index.d.ts",

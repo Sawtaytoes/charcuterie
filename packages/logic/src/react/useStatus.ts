@@ -37,8 +37,11 @@ export const useStatus = <State extends string>({
 
   const { status } = useStoreValue(core)
 
+  // `getState` reads the core directly, so a caller — the agent
+  // bridge's engine — sees a command's result before React re-renders.
   return {
     can: core.can,
+    getState: core.getState,
     is: core.is,
     reset: core.reset,
     status,
