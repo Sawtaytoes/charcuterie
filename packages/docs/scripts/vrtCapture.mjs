@@ -37,9 +37,20 @@
  */
 
 import { createReadStream } from "node:fs"
-import { mkdir, readFile, rm, stat } from "node:fs/promises"
+import {
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize } from "node:path"
+import {
+  assertScreenshotBudget,
+  pngDimensions,
+  ScreenshotBudgetError,
+} from "@charcuterie/ci/vrt/screenshotBudget.js"
 import {
   chooseSharedMemory,
   readAvailableSharedMemory,
@@ -147,7 +158,11 @@ const selected =
 // drained by a fixed pool of pages so wall-clock is count/CONCURRENCY,
 // not count. Independent stories, so parallel is safe.
 const shots = selected.flatMap((story) =>
-  SCHEMES.map((scheme) => ({ id: story.id, scheme })),
+  SCHEMES.map((scheme) => ({
+    id: story.id,
+    isViewportCapture: story.tags?.includes("vrt:viewport"),
+    scheme,
+  })),
 )
 
 await rm(OUT_DIR, { force: true, recursive: true })
@@ -179,8 +194,12 @@ const browser = await chromium.launch({
 const freezeStyle = FREEZE_MOTION_CSS
 
 const failures = []
+let largestCapture
 
-const capture = async (page, { id, scheme }) => {
+const capture = async (
+  page,
+  { id, isViewportCapture, scheme },
+) => {
   const target =
     `${origin}/iframe.html?viewMode=story` +
     `&id=${encodeURIComponent(id)}` +
@@ -230,15 +249,35 @@ const capture = async (page, { id, scheme }) => {
   await page.waitForTimeout(400)
 
   const root = page.locator("#storybook-root")
-  const box = await root.boundingBox()
+  const box = isViewportCapture
+    ? null
+    : await root.boundingBox()
+  const hasRootBox =
+    box != null && box.width > 0 && box.height > 0
+  const dimensions = hasRootBox
+    ? {
+        width:
+          Math.ceil(box.x + box.width) - Math.floor(box.x),
+        height:
+          Math.ceil(box.y + box.height) - Math.floor(box.y),
+      }
+    : page.viewportSize()
+  const name = `${id}__${scheme}.png`
 
-  await (box != null && box.width > 0 && box.height > 0
-    ? root
-    : page
-  ).screenshot({
+  // Reject a large canvas before Chromium allocates the screenshot.
+  assertScreenshotBudget(name, dimensions)
+  const png = await (hasRootBox ? root : page).screenshot({
     animations: "disabled",
-    path: join(OUT_DIR, `${id}__${scheme}.png`),
   })
+  // Layout can change between measuring the box and taking the shot.
+  const { width, height } = pngDimensions(png, name)
+  assertScreenshotBudget(name, { width, height })
+  await writeFile(join(OUT_DIR, name), png)
+
+  const pixels = width * height
+  if (!largestCapture || pixels > largestCapture.pixels) {
+    largestCapture = { height, name, pixels, width }
+  }
 }
 
 const contexts = await Promise.all(
@@ -263,6 +302,11 @@ const worker = async (context) => {
     try {
       await capture(page, shot)
     } catch (error) {
+      if (error instanceof ScreenshotBudgetError) {
+        cursor = shots.length
+        throw error
+      }
+
       failures.push({
         ...shot,
         message: String(error).split("\n")[0],
@@ -276,16 +320,25 @@ const worker = async (context) => {
   await page.close()
 }
 
-await Promise.all(
-  contexts.map((context) => worker(context)),
-)
-
-await browser.close()
-server.close()
+try {
+  await Promise.all(
+    contexts.map((context) => worker(context)),
+  )
+} finally {
+  await browser.close()
+  server.close()
+}
 
 console.log(
   `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${OUT_DIR}`,
 )
+
+if (largestCapture) {
+  const { height, name, pixels, width } = largestCapture
+  console.log(
+    `[vrt] largest capture: ${name} (${width} × ${height}, ${pixels} pixels)`,
+  )
+}
 
 if (failures.length > 0) {
   // A story that never rendered is a capture bug, not a visual diff —

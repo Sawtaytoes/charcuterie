@@ -1,6 +1,6 @@
 import { playgroundParameters } from "@charcuterie/storybook-config/story-parameters"
 import type { Meta, StoryObj } from "@storybook/react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { getColumnChoices } from "../AdaptiveGrid/chooseColumns.ts"
 import type { BlockSizeResolver } from "../AdaptiveGrid/useAdaptiveColumns.ts"
@@ -75,6 +75,27 @@ const Item = ({ label }: { label: string }) => (
   </Card>
 )
 
+/**
+ * Give each long example a scroll window with a height before any rows
+ * mount. A max-height alone leaves the virtualizer an empty viewport.
+ */
+const GridExampleWindow = ({
+  children,
+  label,
+}: {
+  children: ReactNode
+  label: string
+}) => (
+  <section
+    aria-label={label}
+    className="h-96 overflow-auto"
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus the list's scroll region.
+    tabIndex={0}
+  >
+    {children}
+  </section>
+)
+
 const meta = {
   title: "Components/Layout/VirtualizedGrid",
   component: VirtualizedGrid<Bay>,
@@ -110,6 +131,9 @@ type Story = StoryObj<typeof meta>
  */
 export const Playground: Story = {
   parameters: playgroundParameters,
+  // Preserve window scrolling here. VRT captures the browser viewport
+  // because the canvas includes the spacer for all 2,000 items.
+  tags: ["vrt:viewport"],
 }
 
 /**
@@ -225,12 +249,16 @@ export const AllVariants: Story = {
             {panel.label}
           </span>
 
-          <VirtualizedGrid
-            {...gridProps}
-            blockSizeResolver={fixedBlockSize(
-              panel.blockSize,
-            )}
-          />
+          <GridExampleWindow
+            label={`Bays at ${panel.blockSize}px window height`}
+          >
+            <VirtualizedGrid
+              {...gridProps}
+              blockSizeResolver={fixedBlockSize(
+                panel.blockSize,
+              )}
+            />
+          </GridExampleWindow>
         </div>
       ))}
     </StorySection>
@@ -265,10 +293,19 @@ export const AllStates: Story = {
             {panel.label}
           </span>
 
-          <VirtualizedGrid
-            {...gridProps}
-            items={panel.items}
-          />
+          {panel.items === MANY_ITEMS ? (
+            <GridExampleWindow label="2,000 bays">
+              <VirtualizedGrid
+                {...gridProps}
+                items={panel.items}
+              />
+            </GridExampleWindow>
+          ) : (
+            <VirtualizedGrid
+              {...gridProps}
+              items={panel.items}
+            />
+          )}
         </div>
       ))}
     </div>
@@ -286,12 +323,6 @@ export const Responsive: Story = {
   args: {
     blockSizeResolver: fixedBlockSize(600),
     minColumnInlineSize: 160,
-    // Every row mounted. This story is about the column count, not
-    // the window, and the VRT shot of the whole root is taller than
-    // the viewport: the grids re-window while it is taken, so which
-    // rows were drawn depended on the runner's timing (release PR
-    // #319 drew 13 rows where the baseline drew 5).
-    overscanRows: 60,
   },
   render: (gridProps) => (
     <div className="flex flex-wrap items-start gap-6">
@@ -311,10 +342,14 @@ export const Responsive: Story = {
             {panel.label}
           </span>
 
-          <VirtualizedGrid
-            {...gridProps}
-            items={MANY_ITEMS.slice(0, 60)}
-          />
+          <GridExampleWindow
+            label={`Bays in a ${panel.label}`}
+          >
+            <VirtualizedGrid
+              {...gridProps}
+              items={MANY_ITEMS.slice(0, 60)}
+            />
+          </GridExampleWindow>
         </div>
       ))}
     </div>
@@ -345,12 +380,14 @@ export const Interactive: Story = {
           selectedValue={choice}
         />
 
-        <VirtualizedGrid
-          {...gridProps}
-          columns={
-            choice === "auto" ? undefined : Number(choice)
-          }
-        />
+        <GridExampleWindow label="Bays with selectable column count">
+          <VirtualizedGrid
+            {...gridProps}
+            columns={
+              choice === "auto" ? undefined : Number(choice)
+            }
+          />
+        </GridExampleWindow>
       </StorySection>
     )
   },
