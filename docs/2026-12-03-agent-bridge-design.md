@@ -1163,6 +1163,13 @@ Review round 3 of the engine changed these details. None changes a decision.
 20. **Every callback runs once per read.** `getChoices` is read once, and that one result decides
     hidden values, value withholding, and output.
 
+CI found one more detail after round 3. It does not change a decision.
+
+21. **An ambiguity message checks each entry's own description**, its name and where it sits, and
+    not the refs or the text between entries. The engine writes those, so a secret that spells a
+    ref no longer changes the answer. The leak property also counts text that a secret or a
+    hidden label repeats as forbidden only after the engine has read it there.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

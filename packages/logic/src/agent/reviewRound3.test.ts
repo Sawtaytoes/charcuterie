@@ -133,6 +133,42 @@ test("an ambiguity message never spells a secret from a label and a place", asyn
   )
 })
 
+// Found by CI after round 3: the guard read the ambiguity message's
+// refs, which are engine text, so a secret that spelled a ref changed
+// the answer, and the answer told an agent so.
+test("a secret that spells a ref leaves an ambiguity message as it was", async () => {
+  const askWithSecret = async (secret: string) => {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    addSecret(registry, secret)
+
+    registry.register(
+      describe({ kind: "button", label: "Save" }),
+    )
+
+    registry.register(
+      describe({ kind: "button", label: "Save" }),
+    )
+
+    return createAgentBridge(registry).query({
+      within: "Save",
+    })
+  }
+
+  const spellsRef = await askWithSecret("testc2")
+
+  expect(spellsRef).toEqual({
+    error:
+      "That name fits 2 entries: testc2 Save; testc3 Save. Use a ref.",
+  })
+
+  expect(spellsRef).toEqual(
+    await askWithSecret("unrelated phrase"),
+  )
+})
+
 // Finding 2: an object-valued read emitted its property names.
 
 test("a read that is not its kind's wire shape is a read failure, and its keys never leave the page", async () => {

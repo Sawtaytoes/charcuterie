@@ -57,14 +57,31 @@ type Resolution =
   | { error: string }
 
 /** How a diagnostic names an entry: ref, label, then where it is. */
-const describeEntry = (entry: ReadableEntry) => {
-  const where = [entry.context.place, entry.context.row]
+const getWhere = (entry: ReadableEntry) =>
+  [entry.context.place, entry.context.row]
     .filter(Boolean)
     .join(", ")
+
+const describeEntry = (entry: ReadableEntry) => {
+  const where = getWhere(entry)
 
   return `${entry.ref} ${entry.context.label || "(no name)"}${
     where ? ` (${where})` : ""
   }`
+}
+
+/**
+ * The page's own text in one entry's description: its name and where
+ * it sits, joined as the message joins them. The ref, `(no name)`, and
+ * the text between entries are the engine's, so they are left out: a
+ * secret that happens to spell a ref must not change the answer.
+ */
+const getDescribedText = (entry: ReadableEntry) => {
+  const where = getWhere(entry)
+
+  return [entry.context.label, where ? `(${where})` : ""]
+    .filter(Boolean)
+    .join(" ")
 }
 
 /** Any registry's ref, from any page load. */
@@ -144,16 +161,18 @@ const resolveTarget = (
     return { error: UNKNOWN_NAME_ERROR }
   }
 
-  // Each label, place, and row is safe alone; the list joins them, so
-  // it is checked whole. If it spells a secret or hidden text, the
-  // answer names refs only, which are the engine's own text.
-  const described = matches.map(describeEntry).join("; ")
+  // Each label, place, and row is safe alone; a description joins
+  // them, so each is checked whole. If one spells a secret or hidden
+  // text, the answer names refs only, which are the engine's own text.
+  const isWithheld = matches.some((entry) =>
+    guard.isUnsafe(getDescribedText(entry)),
+  )
 
   return {
     error: `That name fits ${matches.length} entries: ${
-      guard.isUnsafe(described)
+      isWithheld
         ? matches.map((entry) => entry.ref).join("; ")
-        : described
+        : matches.map(describeEntry).join("; ")
     }. Use a ref.`,
   }
 }

@@ -395,6 +395,14 @@ const buildPage = (
    * so only a check of the whole string can keep it out.
    */
   const composing: {
+    /** Whether the page still holds `text` where it was set. */
+    getIsHeld: (text: string) => boolean
+    /**
+     * A secret's value stays in the engine's history once read, so
+     * it stays forbidden. A hidden label is withheld only while it is
+     * on the page.
+     */
+    isRemembered: boolean
     pick: number
     set: (text: string) => void
   }[] = []
@@ -529,6 +537,10 @@ const buildPage = (
       // Set once the whole page exists; see `compositions` below.
       if (isComposingSlot && entry.composes !== null) {
         composing.push({
+          getIsHeld: (text) =>
+            slots[slotIndex]?.isRegistered === true &&
+            slots[slotIndex]?.value === text,
+          isRemembered: true,
           pick: entry.composes,
           set: (text) => {
             const composed = slots[slotIndex]
@@ -671,6 +683,10 @@ const buildPage = (
 
     if (isComposingLabel && entry.composes !== null) {
       composing.push({
+        // One registration for each entry, in order.
+        getIsHeld: () =>
+          registrations[index]?.isRemovable === true,
+        isRemembered: false,
         pick: entry.composes,
         set: (text) => {
           hiddenLabel.text = text
@@ -806,14 +822,59 @@ const buildPage = (
     ...descriptions,
   ]
 
-  for (const { pick, set } of composing) {
-    const text =
-      compositions[pick % (compositions.length || 1)]
+  // Public page text that a secret or a hidden label repeats. It is
+  // forbidden only once the engine has read it there: a value
+  // replaced, cleared, or released before any read never was a
+  // secret, and the same text elsewhere is the page's own.
+  const composed: {
+    getIsHeld: () => boolean
+    isRemembered: boolean
+    text: string
+  }[] = []
+
+  for (const {
+    getIsHeld,
+    isRemembered,
+    pick,
+    set,
+  } of composing) {
+    // Half the hidden labels spell how an ambiguity message names a
+    // shown entry, since only a query can show that message.
+    const isDescribing =
+      !isRemembered &&
+      pick % 2 === 1 &&
+      descriptions.length > 0
+
+    const text = isDescribing
+      ? descriptions[(pick >> 1) % descriptions.length]
+      : compositions[pick % (compositions.length || 1)]
 
     if (text !== undefined) {
       set(text)
 
-      forbidden.add(text)
+      composed.push({
+        getIsHeld: () => getIsHeld(text),
+        isRemembered,
+        text,
+      })
+    }
+  }
+
+  /** What one read may not show, beyond `forbidden`. */
+  const readForbidden = new Set<string>()
+
+  /** Called just before each bridge read. */
+  const noteRead = () => {
+    readForbidden.clear()
+
+    for (const one of composed) {
+      if (one.getIsHeld()) {
+        if (one.isRemembered) {
+          forbidden.add(one.text)
+        } else {
+          readForbidden.add(one.text)
+        }
+      }
     }
   }
 
@@ -864,8 +925,11 @@ const buildPage = (
 
   return {
     canRead,
+    composedTexts: composed.map(({ text }) => text),
     forbidden,
     forbiddenRefs,
+    noteRead,
+    readForbidden,
     registrations,
     registry,
     slots,
@@ -894,7 +958,11 @@ const commandArbitrary = fc.oneof(
     }),
     text: fc.option(fc.nat(), { nil: undefined }),
     type: fc.constant("query" as const),
-    within: fc.option(fc.nat(), { nil: undefined }),
+    // Often 0, the vocabulary's "field", which every shown entry's
+    // name has: an ambiguity message, which joins their names.
+    within: fc.option(fc.oneof(fc.constant(0), fc.nat()), {
+      nil: undefined,
+    }),
   }),
   fc.record({
     index: fc.nat(),
@@ -931,6 +999,7 @@ const getVocabulary = (page: Page) => [
     ({ registration }) => registration.ref,
   ),
   ...page.forbidden,
+  ...page.composedTexts,
 ]
 
 const getRefPattern = (ref: string) =>
@@ -943,7 +1012,10 @@ const expectNothingForbidden = (
 ) => {
   const serialized = JSON.stringify(output)
 
-  for (const value of page.forbidden) {
+  for (const value of [
+    ...page.forbidden,
+    ...page.readForbidden,
+  ]) {
     expect(serialized, `leaked ${value}`).not.toContain(
       value,
     )
@@ -1003,11 +1075,28 @@ const runCommand = async (
       }
     }
 
+    page.noteRead()
+
     return bridge.snapshot()
   }
 
   if (command.type === "query") {
-    return bridge.query(toRequest(command, vocabulary))
+    const request = toRequest(command, vocabulary)
+
+    // A request the bridge refuses up front reads nothing.
+    const isRead =
+      (request.text !== undefined ||
+        request.within !== undefined ||
+        request.kind !== undefined ||
+        request.place !== undefined) &&
+      (request.from === undefined ||
+        request.within !== undefined)
+
+    if (isRead) {
+      page.noteRead()
+    }
+
+    return bridge.query(request)
   }
 
   const slotted = page.registrations.filter(
