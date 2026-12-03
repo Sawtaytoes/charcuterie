@@ -126,8 +126,8 @@ for (const [name, require, regSuitRequire] of [
     assert.ok(
       globMajor > 14 ||
         (globMajor === 14 &&
-          (globMinor > 0 || globPatch >= 2)),
-      "glob must be 14.0.2 or later (GHSA-3g3m-2fjr-6pw4)",
+          (globMinor > 0 || globPatch >= 6)),
+      "glob must be 14.0.6 or later",
     )
     const [minimatchMajor, minimatchMinor, minimatchPatch] =
       createRequire(globRequire.resolve("glob"))(
@@ -138,8 +138,8 @@ for (const [name, require, regSuitRequire] of [
     assert.ok(
       minimatchMajor > 11 ||
         (minimatchMajor === 11 &&
-          (minimatchMinor > 0 || minimatchPatch >= 1)),
-      "minimatch must be 11.0.1 or later (GHSA-g3hv-75wg-m249)",
+          (minimatchMinor > 0 || minimatchPatch >= 8)),
+      "minimatch must be 11.0.8 or later",
     )
 
     const root = mkdtempSync(
