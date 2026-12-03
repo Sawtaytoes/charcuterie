@@ -24,7 +24,7 @@
  */
 
 import fc from "fast-check"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
@@ -893,6 +893,11 @@ const commandsArbitrary = fc.array(commandArbitrary, {
   maxLength: 12,
   minLength: 1,
 })
+
+// Each property takes about half a second alone, but CI runs this file
+// beside the browser projects: the first property took 5.4 seconds there
+// and failed Vitest's 5-second default. A minute keeps ten times that.
+vi.setConfig({ testTimeout: 60_000 })
 
 test("no output holds a secret value, a secret's free text, a hidden choice, hidden text, an exception message, or a read-denied entry", async () => {
   await fc.assert(
