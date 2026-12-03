@@ -1,0 +1,43 @@
+/**
+ * Name matching: whole words, ignoring case and accents.
+ *
+ * `"Name"` finds "Display name" but not "Username", and `"Région"`
+ * matches `"region"`. Matching is by word set, not by position, so a
+ * place path such as `"Notifications Email"` finds `"Email"` under
+ * `"Notifications"` in either order.
+ */
+
+export const toPlainText = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/ß/g, "ss")
+    .toLowerCase()
+
+export const toWords = (text: string): readonly string[] =>
+  toPlainText(text).match(/[\p{L}\p{N}]+/gu) ?? []
+
+/** Every word of `query` is a whole word of `candidate`. */
+export const getHasEveryWord = (
+  candidate: string,
+  query: string,
+) => {
+  const queryWords = toWords(query)
+
+  if (queryWords.length === 0) {
+    return false
+  }
+
+  const candidateWords = new Set(toWords(candidate))
+
+  return queryWords.every((word) =>
+    candidateWords.has(word),
+  )
+}
+
+/** Case- and accent-insensitive substring, for choice text. */
+export const getHasText = (
+  candidate: string,
+  query: string,
+) =>
+  toPlainText(candidate).includes(toPlainText(query).trim())

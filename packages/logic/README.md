@@ -11,6 +11,7 @@ bindings. No components — those are `@charcuterie/ui` (M3).
 @charcuterie/logic/signals    optional store adapter
 @charcuterie/logic/query      request/response data layer (TanStack Query)
 @charcuterie/logic/openapi    the typed HTTP seam, for a backend with an OpenAPI spec
+@charcuterie/logic/agent      the agent bridge's engine (read only so far), zero dependencies
 ```
 
 ## `@charcuterie/logic/query` — the data layer
@@ -255,3 +256,45 @@ still break lines, isolated observations remain visible, negative values remain
 in the domain, and the title and description remain accessible. Full charts keep
 their existing default presentation. Interactive chart facades continue to render
 full detail; `isSparkline` applies to the portable renderer.
+
+## The agent bridge engine
+
+`@charcuterie/logic/agent` is the engine of the [agent bridge](../../docs/2026-12-03-agent-bridge-design.md):
+a registry of what a page offers, and the reads an agent uses to see it. This
+release is the read half — `snapshot` and `query`. Nothing here can change a page.
+
+```ts
+import {
+  createAgentBridge,
+  createAgentRegistry,
+} from "@charcuterie/logic/agent"
+
+const registry = createAgentRegistry()
+
+registry.register({
+  component: "Checkbox",
+  kind: "checkbox",
+  label: "Weekly digest",
+  ownership: "dom",
+  read: () => true,
+})
+
+const bridge = createAgentBridge(registry, {
+  canRead: (entry) => entry.place !== "Billing",
+})
+
+bridge.snapshot()
+// [{ ref: "k3x9c1", kind: "checkbox", component: "Checkbox",
+//    label: "Weekly digest", value: true, actions: ["setChecked", "toggle"] }]
+
+await bridge.query({ within: "Region", text: "europe" })
+```
+
+Every output goes through one projection. It drops entries in a region marked
+`data-agent-hidden` and entries `canRead` refuses, redacts a filled secret's value,
+never emits a secret field's error or description text, and withholds a value that is
+a hidden choice. A field is secret when it is marked `data-agent-secret`, when it is a
+password field, or when its `autocomplete` names a password, a one-time code, or card
+data. The components do not register yet; that arrives with the React seam.
+
+No other entry point imports this one, so an app that never opts in bundles none of it.

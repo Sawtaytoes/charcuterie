@@ -148,7 +148,7 @@ type AgentEntryDescriptor = {
   getChoices?: () => readonly AgentChoice[]
   getCompletion?: () => AgentCompletion | undefined  // see "Outcomes"
   opener?: () => Element | null     // only when a real opener exists
-  isPlace?: boolean                 // this entry names a place for what is inside it
+  // plus read-only getters: the computed name, error, description, range, and status table
 }
 
 type AgentChoice = {
@@ -163,7 +163,9 @@ type AgentChoice = {
 `useAgentEntry` registers the descriptor in an effect and releases it on unmount. It reads the
 descriptor through a latest-ref, so it never re-registers when props change. A place, such as a
 tab panel or an accordion section, provides a nested context, so an entry knows its **logical**
-parent even when a portal moves it in the DOM.
+parent even when a portal moves it in the DOM. The registry holds places and rows as their own
+nodes, and an entry names one as its parent. A component that is also a place, such as a dialog,
+registers both.
 
 ### The authoritative read and the commit path
 
@@ -268,11 +270,12 @@ type AgentSnapshotEntry = {
   place?: string               // "Notifications > Email", when it disambiguates or is closed
   row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value: string; label: string; confirm?: string }[]  // 10 or fewer
+  choices?: readonly { value: string; label: string; isDisabled?: true; confirm?: string }[]  // 10 or fewer
   choiceCount?: number         // more than 10; read them with query({ within })
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
   error?: string               // the control's error text; never for a secret
+  description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
   isValueWithheld?: true       // the current value is a hidden choice
   confirm?: string             // the sentence a person must agree to
@@ -1087,6 +1090,17 @@ code:
 
 Phase 7 also gains a test that an earlier Save's success cannot complete a new press. Phase 8
 gains a check that the first snapshot lets a model find the deferred confirmation.
+
+## What changed when phase 2 was built
+
+Building the engine changed three details. None changes a decision.
+
+1. The snapshot entry gains `description`. The projection already treats description text as
+   allowlisted free text, so the entry needs a field for it. A secret never gets one.
+2. A choice gains `isDisabled`, which `AgentChoice` already carried. Without it, an agent would
+   offer a choice that `act` must refuse.
+3. Places and rows are their own registry nodes, not an `isPlace` flag on an entry. A row is not
+   an entry at all, and a tab panel is a place with no entry of its own.
 
 ## Sources
 

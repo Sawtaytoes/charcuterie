@@ -740,6 +740,10 @@ const ENTRY_POINT_RUNTIMES: Record<
       "@tanstack/charts/tooltip",
       "react",
     ],
+    // The agent bridge's engine. It reaches nothing, like the core,
+    // and no other entry reaches it: `isolation.test.ts` in `logic`
+    // walks every other entry and proves that.
+    "./agent": [],
     "./browser": [],
     "./core": [],
     "./jotai": ["jotai"],
