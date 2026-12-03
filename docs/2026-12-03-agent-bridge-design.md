@@ -1180,6 +1180,18 @@ decision.
     hidden choice's label is hidden with it. Numbers that equal a secret number stay, and the
     4-character threshold stays.
 
+Review round 5 of the engine changed these details. None changes a decision.
+
+23. **Every node callback runs once per read.** One projection pass reads each node's `getElement`
+    and each place's `getIsShown` once, and reuses the answer for the hidden check, the secret
+    check, and every entry under that node. An element that changes between calls can no longer
+    give the secret check a different answer from the hidden check.
+24. **A visible choice that repeats a hidden choice's label is withheld as a value too**, as one
+    that repeats a hidden choice's value already was.
+25. **The engine's own text is exempt only where it sits.** The whole-message check tracks where
+    each copy of a secret or hidden text sits. A copy wholly inside the engine's own text is not
+    counted. A copy that reaches into page text is, even if another copy sits in engine text.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

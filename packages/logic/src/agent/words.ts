@@ -71,3 +71,75 @@ export const getHasPhrase = (
     ),
   )
 }
+
+type Span = readonly [start: number, end: number]
+
+/** Each word of `text` in plain form, with where it sits in `text`. */
+const toWordSpans = (text: string) =>
+  [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].flatMap(
+    (match) =>
+      toWords(match[0]).map((word) => ({
+        end: match.index + match[0].length,
+        start: match.index,
+        word,
+      })),
+  )
+
+/**
+ * Where each match of `getHasPhrase` sits in `candidate`, as character
+ * spans. If the words cannot be placed, which normalization can cause,
+ * a match spans the whole candidate, so no part of it is exempt.
+ */
+export const getPhraseSpans = (
+  candidate: string,
+  phrase: string,
+): readonly Span[] => {
+  const phraseWords = toWords(phrase)
+
+  if (phraseWords.length === 0) {
+    return getHasPhrase(candidate, phrase)
+      ? [[0, candidate.length]]
+      : []
+  }
+
+  const spans = toWordSpans(candidate)
+
+  if (
+    spans.map(({ word }) => word).join(" ") !==
+    toWords(candidate).join(" ")
+  ) {
+    return getHasPhrase(candidate, phrase)
+      ? [[0, candidate.length]]
+      : []
+  }
+
+  return spans.flatMap((first, start) => {
+    const last = spans[start + phraseWords.length - 1]
+
+    return last &&
+      phraseWords.every(
+        (word, offset) =>
+          spans[start + offset]?.word === word,
+      )
+      ? [[first.start, last.end] as const]
+      : []
+  })
+}
+
+/** Where each copy of `text` sits in `candidate`, overlaps included. */
+export const getTextSpans = (
+  candidate: string,
+  text: string,
+): readonly Span[] => {
+  const spans: Span[] = []
+
+  for (
+    let start = candidate.indexOf(text);
+    start !== -1;
+    start = candidate.indexOf(text, start + 1)
+  ) {
+    spans.push([start, start + text.length])
+  }
+
+  return spans
+}

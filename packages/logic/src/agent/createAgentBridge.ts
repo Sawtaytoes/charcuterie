@@ -56,19 +56,11 @@ type Resolution =
   | { entry: ReadableEntry }
   | { error: string }
 
-/** How a diagnostic names an entry: ref, label, then where it is. */
+/** Where a diagnostic says an entry sits: its place, then its row. */
 const getWhere = (entry: ReadableEntry) =>
   [entry.context.place, entry.context.row]
     .filter(Boolean)
     .join(", ")
-
-const describeEntry = (entry: ReadableEntry) => {
-  const where = getWhere(entry)
-
-  return `${entry.ref} ${entry.context.label || "(no name)"}${
-    where ? ` (${where})` : ""
-  }`
-}
 
 /**
  * The page's own text in one entry's description: its name and where
@@ -170,25 +162,56 @@ const resolveTarget = (
 
   const closing = ". Use a ref."
 
-  const described = matches.map(describeEntry).join("; ")
+  // The message as pieces, each the engine's or the page's, so the
+  // check knows where the engine's own text sits.
+  const pieces = [
+    { isEngine: true, text: opening },
+    ...matches.flatMap((entry, index) => {
+      const where = getWhere(entry)
+
+      return [
+        ...(index > 0
+          ? [{ isEngine: false, text: "; " }]
+          : []),
+        { isEngine: true, text: entry.ref },
+        { isEngine: false, text: " " },
+        entry.context.label
+          ? { isEngine: false, text: entry.context.label }
+          : { isEngine: true, text: "(no name)" },
+        ...(where
+          ? [{ isEngine: false, text: ` (${where})` }]
+          : []),
+      ]
+    }),
+    { isEngine: true, text: closing },
+  ]
+
+  const message = pieces.map(({ text }) => text).join("")
+
+  const engineSpans = pieces.flatMap(
+    ({ isEngine, text }, index) => {
+      const start = pieces
+        .slice(0, index)
+        .reduce(
+          (length, piece) => length + piece.text.length,
+          0,
+        )
+
+      return isEngine
+        ? [[start, start + text.length] as const]
+        : []
+    },
+  )
 
   const isWithheld =
     matches.some((entry) =>
       guard.isUnsafe(getDescribedText(entry)),
-    ) ||
-    guard.isUnsafe(`${opening}${described}${closing}`, [
-      opening,
-      closing,
-      "(no name)",
-      ...matches.map((entry) => entry.ref),
-    ])
+    ) || guard.isUnsafe(message, engineSpans)
 
   return {
-    error: `${opening}${
-      isWithheld
-        ? matches.map((entry) => entry.ref).join("; ")
-        : described
-    }${closing}`,
+    error: isWithheld
+      ? `${opening}${matches.map((entry) => entry.ref).join("; ")}${closing}`
+      : message,
   }
 }
 

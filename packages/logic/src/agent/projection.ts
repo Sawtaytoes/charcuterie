@@ -59,7 +59,12 @@ import type {
   AgentReadContext,
   AgentSnapshotEntry,
 } from "./types.ts"
-import { getHasPhrase, toPlainText } from "./words.ts"
+import {
+  getHasPhrase,
+  getPhraseSpans,
+  getTextSpans,
+  toPlainText,
+} from "./words.ts"
 
 export const REDACTED = "[redacted]"
 
@@ -174,10 +179,61 @@ const getAncestry = (record: AgentNodeRecord) => {
   return chain
 }
 
-const getElement = (
-  record: AgentNodeRecord,
-): AgentElement | null =>
-  record.descriptor.getElement?.() ?? null
+/**
+ * One projection pass's reads of node callbacks that many entries
+ * share: each node's `getElement`, and each place's `getIsShown`. Each
+ * runs at most once per pass, so a callback that changes its answer
+ * between calls cannot give one check one answer and the next another.
+ * A callback that threw throws again for every entry that asks.
+ */
+type PassReader = {
+  getElement: (
+    record: AgentNodeRecord,
+  ) => AgentElement | null
+  getIsShown: (record: AgentNodeRecord) => boolean
+}
+
+const createPassReader = (): PassReader => {
+  const elements = new Map<
+    AgentNodeRecord,
+    Attempt<AgentElement | null>
+  >()
+
+  const shown = new Map<AgentNodeRecord, Attempt<boolean>>()
+
+  const readOnce = <Value>(
+    cache: Map<AgentNodeRecord, Attempt<Value>>,
+    record: AgentNodeRecord,
+    read: () => Value,
+  ): Value => {
+    const cached = cache.get(record) ?? attempt(read)
+
+    cache.set(record, cached)
+
+    if (!cached.isOk) {
+      throw new Error("callback failed")
+    }
+
+    return cached.value
+  }
+
+  return {
+    getElement: (record) =>
+      readOnce(
+        elements,
+        record,
+        () => record.descriptor.getElement?.() ?? null,
+      ),
+    getIsShown: (record) =>
+      readOnce(
+        shown,
+        record,
+        () =>
+          record.type !== "place" ||
+          record.descriptor.getIsShown?.() !== false,
+      ),
+  }
+}
 
 /**
  * The attribute is tokenized, so section and address tokens before
@@ -201,27 +257,32 @@ const getIsImplicitlySecret = (element: AgentElement) =>
  * hidden region its owner sits in. Any callback that throws here
  * makes the whole read fail, and the caller drops the entry.
  */
-const readMarks = (record: EntryRecord) =>
+const readMarks = (record: EntryRecord, pass: PassReader) =>
   attempt(() => {
     const ancestry = getAncestry(record)
 
+    // Each element once, for both checks.
+    const elements = ancestry.map((one) =>
+      pass.getElement(one),
+    )
+
     const isHidden = ancestry.some(
-      (one) =>
+      (one, index) =>
         one.marks.isHidden === true ||
-        getElement(one)?.closest("[data-agent-hidden]") !=
+        elements[index]?.closest("[data-agent-hidden]") !=
           null,
     )
 
-    const ownElement = getElement(record)
+    const ownElement = elements[0] ?? null
 
     const isSecret =
       record.descriptor.isSecret === true ||
       (ownElement !== null &&
         getIsImplicitlySecret(ownElement)) ||
       ancestry.some(
-        (one) =>
+        (one, index) =>
           one.marks.isSecret === true ||
-          getElement(one)?.closest("[data-agent-secret]") !=
+          elements[index]?.closest("[data-agent-secret]") !=
             null,
       )
 
@@ -278,13 +339,15 @@ export type TextGuard = {
    * A string built from several pieces of page text holds a secret, of
    * the length the scrubber knows, or hidden text as whole words.
    *
-   * `engineTexts` are the engine's own pieces of `text`, such as refs.
-   * A secret or hidden text that one of them already holds is not
-   * counted, so a secret that spells a ref cannot change the answer.
+   * `engineSpans` are where the engine's own pieces of `text` sit,
+   * such as refs. A match that lies wholly inside one is not counted,
+   * so a secret that spells a ref cannot change the answer. A match
+   * that reaches into page text is counted, even where the same
+   * secret also sits inside engine text.
    */
   isUnsafe: (
     text: string,
-    engineTexts?: readonly string[],
+    engineSpans?: readonly (readonly [number, number])[],
   ) => boolean
   /**
    * A computed name holds any secret, of any length and any
@@ -311,21 +374,27 @@ const createTextGuard = (
     phrases.some((phrase) => getHasPhrase(text, phrase))
 
   return {
-    isUnsafe: (text, engineTexts = []) =>
-      longSecrets.some(
-        (secret) =>
-          text.includes(secret) &&
-          !engineTexts.some((engineText) =>
-            engineText.includes(secret),
+    isUnsafe: (text, engineSpans = []) => {
+      const isOutsideEngine = ([start, end]: readonly [
+        number,
+        number,
+      ]) =>
+        !engineSpans.some(
+          ([engineStart, engineEnd]) =>
+            engineStart <= start && end <= engineEnd,
+        )
+
+      return (
+        longSecrets.some((secret) =>
+          getTextSpans(text, secret).some(isOutsideEngine),
+        ) ||
+        phrases.some((phrase) =>
+          getPhraseSpans(text, phrase).some(
+            isOutsideEngine,
           ),
-      ) ||
-      phrases.some(
-        (phrase) =>
-          getHasPhrase(text, phrase) &&
-          !engineTexts.some((engineText) =>
-            getHasPhrase(engineText, phrase),
-          ),
-      ),
+        )
+      )
+    },
     isUnsafeName: (text) =>
       allSecrets.some((secret) => text.includes(secret)) ||
       hasHiddenText(text),
@@ -475,11 +544,12 @@ type Classified = {
 const classify = (
   records: readonly EntryRecord[],
   state: ProjectionState,
+  pass: PassReader,
 ) => {
   const hiddenPhrases = new Set<string>()
 
   const classified = records.map((record): Classified => {
-    const marks = readMarks(record)
+    const marks = readMarks(record, pass)
 
     // Marks that cannot be read are treated as both: dropped, and
     // remembered as a secret.
@@ -584,21 +654,25 @@ const readName = (record: EntryRecord) =>
 const splitChoices = (choices: readonly AgentChoice[]) => {
   const hidden = choices.filter((choice) => choice.isHidden)
 
-  const hiddenValues = new Set(
-    hidden.map((choice) => choice.value),
-  )
-
   const hiddenLabels = new Set(
     hidden.map((choice) => choice.label),
+  )
+
+  // A visible alias of a hidden label is hidden too, so its value is
+  // withheld when it is selected, as a hidden choice's value is.
+  const hiddenValues = new Set(
+    choices
+      .filter(
+        (choice) =>
+          choice.isHidden || hiddenLabels.has(choice.label),
+      )
+      .map((choice) => choice.value),
   )
 
   return {
     hiddenValues,
     visible: choices.filter(
-      (choice) =>
-        !choice.isHidden &&
-        !hiddenValues.has(choice.value) &&
-        !hiddenLabels.has(choice.label),
+      (choice) => !hiddenValues.has(choice.value),
     ),
   }
 }
@@ -618,11 +692,13 @@ const readEntry = (
   {
     canRead,
     guard,
+    pass,
     scrub,
     state,
   }: {
     canRead: (entry: AgentReadContext) => boolean
     guard: TextGuard
+    pass: PassReader
     scrub: (text: string) => string
     state: ProjectionState
   },
@@ -740,11 +816,7 @@ const readEntry = (
   }
 
   const isShown = attempt(() =>
-    ancestry.every(
-      (one) =>
-        one.type !== "place" ||
-        one.descriptor.getIsShown?.() !== false,
-    ),
+    ancestry.every((one) => pass.getIsShown(one)),
   )
 
   const choices =
@@ -890,9 +962,12 @@ export const selectReadableEntries = (
       record.type === "entry",
   )
 
+  const pass = createPassReader()
+
   const { classified, hiddenPhrases } = classify(
     records,
     state,
+    pass,
   )
 
   const scrub = createScrubber(state.secretHistory)
@@ -910,6 +985,7 @@ export const selectReadableEntries = (
     const readable = readEntry(entry, {
       canRead,
       guard,
+      pass,
       scrub,
       state,
     })
