@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - benchmarks/agent
 # Preserve Yarn's existing peer and dependency-script policy.
 autoInstallPeers: false
 strictPeerDependencies: false
