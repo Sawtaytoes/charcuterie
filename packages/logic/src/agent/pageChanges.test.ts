@@ -112,3 +112,63 @@ test.each(["register", "release", "update"] as const)(
     expect(bridge.snapshot()).toEqual([])
   },
 )
+
+/**
+ * A field whose `read` toggles its own element's secret mark, with no
+ * registry change, as a page's `invalid` handler might in a callback.
+ */
+const registerSelfMarkingField = (marksPerRead: number) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  let isMarkedSecret = false
+
+  let marks = 0
+
+  const element: AgentElement = {
+    closest: (selector) =>
+      isMarkedSecret && selector === "[data-agent-secret]"
+        ? element
+        : null,
+    getAttribute: () => null,
+  }
+
+  registry.register({
+    component: "Fake",
+    getElement: () => element,
+    getError: () => "Rejected PIN: 4417",
+    kind: "text",
+    label: "PIN",
+    ownership: "component",
+    read: () => {
+      if (marks < marksPerRead) {
+        marks += 1
+
+        isMarkedSecret = !isMarkedSecret
+      }
+
+      return "4417"
+    },
+  })
+
+  return createAgentBridge(registry)
+}
+
+test("a read whose element is marked secret partway through reads again, with no registry change", () => {
+  const output = registerSelfMarkingField(1).snapshot()
+
+  expect(output).toMatchObject([
+    { isSecret: true, label: "PIN", value: "[redacted]" },
+  ])
+
+  expect(JSON.stringify(output)).not.toContain("4417")
+})
+
+test("a page whose marks change during both reads fails closed", async () => {
+  expect(
+    await registerSelfMarkingField(2).query({
+      kind: "text",
+    }),
+  ).toEqual({ error: PAGE_CHANGED_ERROR })
+})

@@ -256,8 +256,9 @@ export const createAgentBridge = (
   const state = createProjectionState()
 
   /**
-   * One read, checked against the registry's version: a callback that
-   * commits a change partway through a read can pair what the read saw
+   * One read, checked against the registry's version and the DOM marks
+   * it sampled: a callback that commits a change partway through a
+   * read, or that marks an element secret, can pair what the read saw
    * before it with what it reads after, so a read that spans a change
    * is thrown away whole. It runs once more, and fails closed with the
    * reason, a fixed diagnostic, if the page changed again.
@@ -278,7 +279,13 @@ export const createAgentBridge = (
         return NESTED_READ_ERROR
       }
 
-      if (readAgentVersion(registry) === version) {
+      if (
+        !read.hasMarksChanged &&
+        readAgentVersion(registry) === version
+      ) {
+        // Only a read that is kept adds to the secret history.
+        read.commit()
+
         return { ...read, generation }
       }
     }

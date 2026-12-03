@@ -173,3 +173,37 @@ test("a part's fields come from the moment its marks were read, though the ancho
 
   expect(composite.getDescription?.()).toBe("Pick a region")
 })
+
+test("a hidden part's fields are never read, so a getter that throws there keeps the composite", () => {
+  const hiddenPart = {
+    component: "Listbox",
+    get getDescription(): () => string {
+      throw new Error("not readable while hidden")
+    },
+    getElement: () => createElement("hidden"),
+    kind: "button",
+    ownership: "dom",
+  } as const
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register(
+    createCompositeDescriptor(
+      () => ({
+        component: "Picker",
+        getElement: () => createElement("none"),
+        kind: "singlePicker",
+        label: "Region",
+        ownership: "caller",
+        read: () => "eu",
+      }),
+      () => [hiddenPart],
+    ),
+  )
+
+  expect(
+    createAgentBridge(registry).snapshot(),
+  ).toMatchObject([{ label: "Region", value: "eu" }])
+})

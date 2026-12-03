@@ -638,8 +638,8 @@ const bridge = createAgentBridge(registry, {
   readable entries, so naming one fails as "not found", and no ambiguity list or hint names it.
   **A read started from inside a descriptor callback or `canRead` is refused**, on any registry:
   `snapshot` returns no entries, `query` returns a fixed error, and neither calls anything.
-  **A read that spans a change to the registry is thrown away**, runs once more, and fails closed
-  the same way if the page changed again.
+  **A read that spans a change to the registry, or to a DOM privacy mark it sampled, is thrown
+  away**, runs once more, and fails closed the same way if the page changed again.
 
 The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
 `allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
@@ -1317,6 +1317,21 @@ Review round 7 of the seam changed these details. None changes a decision.
     engine reads an entry's `getElement` once and copies its other fields once, and reads each
     place's label and each row's fields once per read, however many entries they hold. A
     composite reads each of its own fields once, and binds each callback it captures.
+
+Review round 8 of the seam changed these details. None changes a decision.
+
+24. **A read checks its DOM marks again at its end.** A callback can mark an element with no
+    registry change, such as a `getError` that calls `checkValidity()` and a page `invalid`
+    handler that adds `data-agent-secret`. Every element whose marks a read sampled, for an
+    entry, a place, a composite's anchor, or one of its parts, is read again from the DOM alone,
+    with no descriptor callback. A mark that changed, or that answered differently twice, throws
+    the read away as a registry change does.
+25. **A hidden part's fields are never read.** A part classified as hidden gives nothing, so a
+    getter that throws there cannot withhold a public composite.
+26. **Only a kept read adds to the secret history.** Each read stages the secret values it
+    finds, and the bridge commits them only after the read passes both checks. A read thrown
+    away may have read a value under a secret mark that no longer holds, and remembering it
+    would redact public text for good.
 
 ## Sources
 

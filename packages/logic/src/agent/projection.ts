@@ -50,7 +50,7 @@
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
 import { agentDescriptorKeys } from "./descriptorKeys.ts"
-import { getIsImplicitlySecret } from "./marks.ts"
+import { getDomMarks, watchDomMarks } from "./marks.ts"
 import type {
   AgentChoice,
   AgentElement,
@@ -125,6 +125,60 @@ export const createProjectionState =
     secretHistoryByNode: new WeakMap(),
   })
 
+/**
+ * One pass's view of the secret history: what the bridge knew before
+ * it, and what it adds. The additions reach the bridge only through
+ * `commit`, once the pass is kept: a pass thrown away for a page
+ * change may have read a value under a secret mark that no longer
+ * holds, and remembering it would redact public text for good.
+ */
+type PassHistory = {
+  add: (node: AgentNode, text: string) => void
+  commit: () => void
+  getOwn: (node: AgentNode) => ReadonlySet<string>
+  secretHistory: ReadonlySet<string>
+}
+
+const stageHistory = (
+  state: ProjectionState,
+): PassHistory => {
+  const secretHistory = new Set(state.secretHistory)
+
+  const added = new Map<AgentNode, Set<string>>()
+
+  return {
+    add: (node, text) => {
+      secretHistory.add(text)
+
+      const own = added.get(node) ?? new Set()
+
+      own.add(text)
+
+      added.set(node, own)
+    },
+    commit: () => {
+      for (const [node, texts] of added) {
+        const own =
+          state.secretHistoryByNode.get(node) ?? new Set()
+
+        for (const text of texts) {
+          state.secretHistory.add(text)
+
+          own.add(text)
+        }
+
+        state.secretHistoryByNode.set(node, own)
+      }
+    },
+    getOwn: (node) =>
+      new Set([
+        ...(state.secretHistoryByNode.get(node) ?? []),
+        ...(added.get(node) ?? []),
+      ]),
+    secretHistory,
+  }
+}
+
 /** What one read pass knows; every field is already safe to emit. */
 export type ReadableEntry = {
   choices: readonly AgentOutputChoice[]
@@ -193,6 +247,10 @@ type PassReader = {
     record: AgentNodeRecord,
   ) => AgentElement | null
   getIsShown: (record: AgentNodeRecord) => boolean
+  /** The DOM marks around a node's element; `null` with no element. */
+  getMarks: (
+    record: AgentNodeRecord,
+  ) => ReturnType<typeof getDomMarks> | null
   /** A place's label, as the page gave it, trimmed. */
   getPlaceLabel: (record: AgentNodeRecord) => string
   getRow: (record: AgentNodeRecord) => RowRead
@@ -259,6 +317,11 @@ const createPassReader = (): PassReader => {
 
   const views = new Map<EntryRecord, AgentEntryDescriptor>()
 
+  const marks = new Map<
+    AgentNodeRecord,
+    Attempt<ReturnType<typeof getDomMarks> | null>
+  >()
+
   const readOnce = <Value>(
     cache: Map<AgentNodeRecord, Attempt<Value>>,
     record: AgentNodeRecord,
@@ -292,6 +355,14 @@ const createPassReader = (): PassReader => {
           record.type !== "place" ||
           record.descriptor.getIsShown?.() !== false,
       ),
+    getMarks: (record) =>
+      readOnce(marks, record, () => {
+        const element = getElement(record)
+
+        return element === null
+          ? null
+          : getDomMarks(element)
+      }),
     getPlaceLabel: (record) =>
       readOnce(placeLabels, record, () =>
         record.type === "place"
@@ -344,29 +415,23 @@ const readMarks = (record: EntryRecord, pass: PassReader) =>
   attempt(() => {
     const ancestry = getAncestry(record)
 
-    // Each element once, for both checks.
-    const elements = ancestry.map((one) =>
-      pass.getElement(one),
+    // Each element's marks once a pass, for every entry under it.
+    const domMarks = ancestry.map((one) =>
+      pass.getMarks(one),
     )
 
     const isHidden = ancestry.some(
       (one, index) =>
         one.marks.isHidden === true ||
-        elements[index]?.closest("[data-agent-hidden]") !=
-          null,
+        domMarks[index]?.isHidden === true,
     )
-
-    const ownElement = elements[0] ?? null
 
     const isSecret =
       pass.getView(record).isSecret === true ||
-      (ownElement !== null &&
-        getIsImplicitlySecret(ownElement)) ||
       ancestry.some(
         (one, index) =>
           one.marks.isSecret === true ||
-          elements[index]?.closest("[data-agent-secret]") !=
-            null,
+          domMarks[index]?.isSecret === true,
       )
 
     return { isHidden, isSecret }
@@ -626,7 +691,7 @@ type Classified = {
  */
 const classify = (
   records: readonly EntryRecord[],
-  state: ProjectionState,
+  history: PassHistory,
   pass: PassReader,
 ) => {
   const hiddenPhrases = new Set<string>()
@@ -651,17 +716,9 @@ const classify = (
     const name = readName(descriptor)
 
     if (isSecret && value.isOk) {
-      const own =
-        state.secretHistoryByNode.get(record.node) ??
-        new Set()
-
       for (const text of toSecretStrings(value.value)) {
-        state.secretHistory.add(text)
-
-        own.add(text)
+        history.add(record.node, text)
       }
-
-      state.secretHistoryByNode.set(record.node, own)
     }
 
     // Read once, for every use: a list that changed between two calls
@@ -772,15 +829,15 @@ const readEntry = (
   {
     canRead,
     guard,
+    history,
     pass,
     scrub,
-    state,
   }: {
     canRead: (entry: AgentReadContext) => boolean
     guard: TextGuard
+    history: PassHistory
     pass: PassReader
     scrub: (text: string) => string
-    state: ProjectionState
   },
 ): ReadableEntry | null => {
   // This pass's view, taken in pass one: nothing `canRead` does can
@@ -831,9 +888,7 @@ const readEntry = (
     return null
   }
 
-  const ownSecrets = [
-    ...(state.secretHistoryByNode.get(record.node) ?? []),
-  ]
+  const ownSecrets = [...history.getOwn(record.node)]
 
   const plainName = toPlainText(name.value.text)
 
@@ -1030,16 +1085,18 @@ const readPass = (
 
   const pass = createPassReader()
 
+  const history = stageHistory(state)
+
   const { classified, hiddenPhrases } = classify(
     records,
-    state,
+    history,
     pass,
   )
 
-  const scrub = createScrubber(state.secretHistory)
+  const scrub = createScrubber(history.secretHistory)
 
   const guard = createTextGuard(
-    state.secretHistory,
+    history.secretHistory,
     hiddenPhrases,
   )
 
@@ -1051,15 +1108,15 @@ const readPass = (
     const readable = readEntry(entry, {
       canRead,
       guard,
+      history,
       pass,
       scrub,
-      state,
     })
 
     return readable ? [readable] : []
   })
 
-  return { entries, guard }
+  return { commit: history.commit, entries, guard }
 }
 
 /** A pass is running, on any registry: see `selectReadableEntries`. */
@@ -1075,14 +1132,21 @@ let isPassRunning = false
  * and calls nothing. A nested read could change state the outer read
  * holds between two of its callbacks, such as a composite's part
  * marks, so the engine supports none.
+ *
+ * `hasMarksChanged` says a DOM mark the pass sampled, for an entry, a
+ * place, a composite's anchor, or one of its parts, changed while it
+ * ran. The caller throws such a pass away, as it does one that spans a
+ * registry change, and calls `commit` only for a pass it keeps.
  */
 export const selectReadableEntries = (
   nodes: readonly AgentNodeRecord[],
   canRead: (entry: AgentReadContext) => boolean,
   state: ProjectionState,
 ): {
+  commit: () => void
   entries: ReadableEntry[]
   guard: TextGuard
+  hasMarksChanged: boolean
 } | null => {
   if (isPassRunning) {
     return null
@@ -1091,7 +1155,11 @@ export const selectReadableEntries = (
   isPassRunning = true
 
   try {
-    return readPass(nodes, canRead, state)
+    const { hasMarksChanged, value } = watchDomMarks(() =>
+      readPass(nodes, canRead, state),
+    )
+
+    return { ...value, hasMarksChanged }
   } finally {
     isPassRunning = false
   }

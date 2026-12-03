@@ -107,7 +107,12 @@ const capturePart = (
     }
   })()
 
-  return { fields: captureFields(part), marks }
+  // A hidden part gives nothing, so its fields are never read: a
+  // getter that throws there cannot fail a composite it is not in.
+  return {
+    fields: marks.isHidden ? {} : captureFields(part),
+    marks,
+  }
 }
 
 /**
