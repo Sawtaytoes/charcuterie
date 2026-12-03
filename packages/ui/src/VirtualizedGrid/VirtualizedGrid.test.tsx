@@ -38,6 +38,7 @@ import * as stories from "./VirtualizedGrid.stories.tsx"
 
 const {
   AllStates,
+  AllVariants,
   Playground,
   InHiddenTabPanel,
   InShellScrollRegion,
@@ -355,6 +356,34 @@ test("a screen reader is told the real length", async () => {
   await expect(
     firstCell?.getAttribute("aria-posinset"),
   ).toBe("1")
+})
+
+test("each column variant shows a window of rows", async () => {
+  const { canvasElement } = await mountStory(AllVariants)
+
+  await waitFor(async () => {
+    const lists = getLists(canvasElement)
+    await expect(lists).toHaveLength(3)
+
+    for (const list of lists) {
+      const scrollRegion = list.closest(
+        "section[aria-label]",
+      )
+      await expect(scrollRegion).not.toBeNull()
+      await expect(
+        scrollRegion?.clientHeight,
+      ).toBeGreaterThan(0)
+      await expect(scrollRegion?.clientHeight).toBeLessThan(
+        500,
+      )
+      await expect(
+        scrollRegion?.scrollHeight,
+      ).toBeGreaterThan(scrollRegion?.clientHeight ?? 0)
+      const cellCount = list.querySelectorAll("li").length
+      await expect(cellCount).toBeGreaterThan(0)
+      await expect(cellCount).toBeLessThan(100)
+    }
+  })
 })
 
 test("an empty list reserves no space and mounts no rows", async () => {
