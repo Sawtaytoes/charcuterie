@@ -16,7 +16,6 @@
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
-export { readAgentText } from "../marks.ts"
 export type {
   AgentChoice,
   AgentElement,

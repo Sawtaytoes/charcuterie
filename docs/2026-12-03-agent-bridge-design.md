@@ -965,6 +965,24 @@ phase 6, and no transport exists before phase 9.
 4. **Component-owned kinds register**: `Tabs`, `SegmentedControl`, `RadioGroup`, and
    `Accordion`, with label and place resolution, `expectAgentReadable`, `expectAgentNamesUnique`,
    and the identity properties. **Measures** a representative `ui` consumer.
+
+   **Label resolution (phase 4) must:**
+
+   - **Track every DOM source a name is built from**: each `aria-labelledby` target, `<label>`,
+     and text node. Phase 3 builds no label from the DOM: it uses the `label` or `getLabel`
+     string the app gives, so the end-of-read recheck covers marks only. A read must check
+     each source again at its end, as it checks marks, because a validation handler inside a
+     shadow root can hide a label's source text where the document's observer cannot see it.
+   - **Check visibility along the composed tree** for slotted content, and take the root's
+     context from a component that uses a closed shadow root. A slotted node's light-DOM
+     ancestors are not the ancestors it renders under, so `closest` alone misses a `hidden` or
+     `aria-hidden` slot or shadow wrapper. Code outside a closed root cannot reach it, so the
+     component must say where its text sits.
+   - **Resolve a `Text` source through its parent element.** A `Text` node has no `closest`, so
+     an ancestor check that starts at it skips every ancestor's hidden mark.
+   - **Treat a source that left the document, or that read differently twice in one read, as
+     a change**, as the mark log does for elements, so a stale or replaced source can never
+     keep its first answer.
 5. **Caller-owned and DOM-owned controls register**: the `Picker` and `CatalogPicker`
    composites, with `Picker` showing only the accepted value and the human-interaction half of
    the accept-and-ignore tests (rendered state only); `Field` text controls, `Checkbox`, `Switch`, `Button`, `IconButton`, `Slider`, and
@@ -1337,7 +1355,7 @@ Review round 9 of the seam changed these details. None changes a decision.
 
 27. **Any synchronous DOM mutation during a read makes the bridge read again.** Page code can
     change the DOM in ways no per-element check sees: it can replace a sampled input with a
-    marked copy, or hide the text a computed name came from. In a DOM, each read observes the
+    marked copy, or hide text on the page. In a DOM, each read observes the
     whole document with a `MutationObserver` that exists only while the read runs, with
     `subtree`, `childList`, `attributes`, and `characterData`. At its end, `takeRecords` returns
     the read's own mutations, synchronously, and any record throws the read away: once more,
@@ -1350,17 +1368,12 @@ Review round 10 of the seam changed these details. None changes a decision.
 
 28. **Both checks run in a DOM, because the observer cannot see inside a shadow root or an
     iframe.** A mutation there produces no record on the document's observer. So every read
-    also checks, from the DOM alone, each element whose marks it sampled, and each node a
-    computed name's text came from. Changes inside shadow roots and iframes are caught only
-    through that recheck. Item 27 no longer replaces item 24.
+    also checks, from the DOM alone, each element whose marks it sampled. Changes inside shadow
+    roots and iframes are caught only through that recheck of sampled marks. Item 27 no longer
+    replaces item 24. Label sources are phase 4's: see "Label resolution (phase 4) must."
 29. **Marks cross shadow roots and iframes.** A mark read for an element is carried on past a
     shadow root to its host, and past a same-origin iframe's document to its `<iframe>`, so a
     mark on a host or anything above it covers what is inside.
-30. **A computed name is built with `readAgentText`.** It returns a node's text without any
-    element that is `hidden`, `aria-hidden="true"`, or inside `data-agent-hidden`, across shadow
-    roots and iframes. During a read, it remembers each node and its text, and the read checks
-    them again at its end. This is the first piece of the narrow naming function in "Where a
-    label comes from"; a `getLabel` built any other way is not rechecked.
 
 ## Sources
 

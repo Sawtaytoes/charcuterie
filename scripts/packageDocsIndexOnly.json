@@ -154,7 +154,6 @@
     "nextColorSchemeMode",
     "parsePrefixCommand",
     "rankWordPrefixMatches",
-    "readAgentText",
     "renderChartSvg",
     "selectActiveIndex",
     "selectActiveValue",

@@ -310,9 +310,8 @@ registry, such as a commit inside a callback, or any synchronous change to the D
 as an `invalid` handler that adds `data-agent-secret`, is thrown away and runs once more.
 If the page changed again, it fails closed: `snapshot` returns no entries, and `query`
 returns "The page changed during the read. Read it again." Changes inside a shadow root
-or an iframe are caught only by checking again, at the end of the read, the marks it
-read and the text a computed name came from. Build `getLabel` with `readAgentText` so
-that its text is checked too. Call `registry.markChanged()` when a
+or an iframe are caught only by checking again, at the end of the read, the privacy
+marks it read. Call `registry.markChanged()` when a
 registered descriptor's fields change without `update`; the React seam does this for you.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,

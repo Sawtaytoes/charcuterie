@@ -112,8 +112,6 @@ type Sample = { isConnected: unknown; marks: DomMarks }
 type PageLog = {
   first: Map<AgentElement, Sample>
   isInconsistent: boolean
-  /** Each node a name's text came from, and the text it gave. */
-  texts: Map<TextSource, string>
 }
 
 /** What the running read sampled; `null` outside a read. */
@@ -150,68 +148,6 @@ export const getDomMarks = (element: AgentElement) => {
   }
 
   return marks
-}
-
-/** A DOM node, as far as reading its text needs. */
-type TextSource = {
-  childNodes?: ArrayLike<TextSource>
-  getAttribute?: (name: string) => string | null
-  nodeType?: number
-  nodeValue?: string | null
-}
-
-/** Text that hides itself and everything inside it from a name. */
-const HIDDEN_TEXT =
-  '[hidden], [aria-hidden="true"], [data-agent-hidden]'
-
-const ELEMENT_NODE = 1
-
-const TEXT_NODE = 3
-
-const getIsHiddenElement = (node: TextSource) =>
-  node.getAttribute?.("hidden") != null ||
-  node.getAttribute?.("aria-hidden") === "true" ||
-  node.getAttribute?.("data-agent-hidden") != null
-
-const readText = (node: TextSource): string =>
-  node.nodeType === TEXT_NODE
-    ? (node.nodeValue ?? "")
-    : node.nodeType === ELEMENT_NODE &&
-        getIsHiddenElement(node)
-      ? ""
-      : Array.from(node.childNodes ?? [], readText).join("")
-
-const readVisibleText = (node: TextSource) => {
-  // A node inside hidden text gives nothing, though the mark sits on a
-  // shadow host or an iframe above it.
-  const isInsideHidden =
-    node.nodeType === ELEMENT_NODE &&
-    getClosestAcrossRoots(
-      node as unknown as AgentElement,
-      HIDDEN_TEXT,
-    ) != null
-
-  return isInsideHidden
-    ? ""
-    : readText(node).replace(/\s+/g, " ").trim()
-}
-
-/**
- * The text of a DOM node that a computed name may use: its own text and
- * its descendants', without any element that is `hidden`,
- * `aria-hidden="true"`, or inside `data-agent-hidden`, across shadow
- * roots and iframes. Build `getLabel` from it: inside a read, each node
- * is remembered with its text, and the read checks it again at its end,
- * so text hidden partway through a read never stays in a name.
- */
-export const readAgentText = (node: TextSource): string => {
-  const text = readVisibleText(node)
-
-  if (log && !log.texts.has(node)) {
-    log.texts.set(node, text)
-  }
-
-  return text
 }
 
 /**
@@ -262,27 +198,19 @@ const getHasSampleChanged = (current: PageLog) =>
     } catch {
       return true
     }
-  }) ||
-  [...current.texts].some(([node, text]) => {
-    try {
-      return readVisibleText(node) !== text
-    } catch {
-      return true
-    }
   })
 
 /**
  * Runs one read and reports whether the page changed while it ran.
  * A callback such as a `getError` that calls `checkValidity()` can run
- * page code that marks a field secret, replaces it, or hides the text
- * a computed name came from, and no registry change says so.
+ * page code that marks a field secret or replaces it, and no registry
+ * change says so.
  *
  * Two checks, both with no descriptor callback:
  *
  * - In a DOM, any synchronous mutation of the main document, seen by
  *   an observer that exists only during the read.
- * - Everywhere, each element whose marks the read sampled, and each
- *   node a name's text came from through `readAgentText`, read again
+ * - Everywhere, each element whose marks the read sampled, read again
  *   at the end. This is the only check that sees inside a shadow root
  *   or an iframe's document. A sample that answered differently twice,
  *   answers differently now, left or joined the document, or throws
@@ -296,7 +224,6 @@ export const watchPage = <Value>(
   const current: PageLog = {
     first: new Map(),
     isInconsistent: false,
-    texts: new Map(),
   }
 
   const takeChanges = observeDocument()
