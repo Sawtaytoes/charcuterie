@@ -1,5 +1,13 @@
 # @charcuterie/ui
 
+## 4.31.1
+
+### Patch Changes
+
+- Updated dependencies [be821aa]
+- Updated dependencies [4f5658d]
+  - @charcuterie/logic@2.14.0
+
 ## 4.31.0
 
 ### Minor Changes

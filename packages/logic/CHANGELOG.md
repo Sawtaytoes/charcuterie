@@ -1,5 +1,27 @@
 # @charcuterie/logic
 
+## 2.14.0
+
+### Minor Changes
+
+- be821aa: Adds `@charcuterie/logic/agent`, the read half of the agent bridge's engine. `createAgentRegistry` holds what a page offers an agent, and `createAgentBridge` reads it through `snapshot` and `query`. Neither can change a page.
+
+  - Every output goes through one projection. An entry in a `data-agent-hidden` region, or one that `canRead` refuses, never appears, not even in a diagnostic. A filled secret's value reads `"[redacted]"`, a secret's error and description text never leave the page, and a value that is a hidden choice is withheld. `canRead` decides from the page's own names, and the engine never rewrites its own strings. A `read` must return its kind's wire shape, and a place path or an ambiguity message that joins safe names into a secret is withheld (`isPlaceWithheld: true`).
+  - A field is secret when it is marked `data-agent-secret`, when it is a password field, or when any `autocomplete` token is a password, a one-time code, or a `cc-` value.
+  - `query` matches only what `snapshot` would show, and no diagnostic quotes the agent's own text. A name that holds a secret or hidden text is withheld (`isNameWithheld: true`), a secret's error is read through `getHasError`, and a callback that throws never puts its message in an output (`hasReadFailure: true`).
+  - The entry reaches no package, and no other entry imports it, so today's bundles are unchanged.
+
+  No component registers yet. The React seam and the components' registrations arrive in a later release.
+
+- 4f5658d: Adds `@charcuterie/logic/agent/react`, the agent bridge's React seam. `AgentRegistryProvider` is the opt-in: below it, `useAgentEntry` registers what a component offers an agent, and `AgentPlaceScope`, `AgentRowScope`, `AgentCompositeScope`, and `AgentRegion` give each entry its place, its row, its one identity, and its marks. `getIsAgentChange()` lets an app's `onChange` tell an agent's change from a person's.
+
+  - Outside the provider, every piece is a no-op, and a server render registers nothing.
+  - The seam reaches `react` alone, and not the engine: an app can render the provider from the first paint and load `@charcuterie/logic/agent` only when an agent connects.
+  - The React kind hooks (`useVisibility`, `useVisibilityGroup`, `useSinglePicker`, `useMultiplePicker`, `useRovingFocus`, and `useStatus`) also return their core's `getState`, which reads a command's result before React re-renders. The Preact hooks are unchanged.
+  - The registry gains `createNode` and `registerRegion`, so a child can name its parent before the parent registers.
+
+  No `@charcuterie/ui` component registers yet.
+
 ## 2.13.0
 
 ### Minor Changes
