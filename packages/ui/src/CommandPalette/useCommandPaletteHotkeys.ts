@@ -47,6 +47,32 @@ const NON_TEXT_INPUT_TYPES = new Set([
   "submit",
 ])
 
+/**
+ * A key the query can accept: one non-space character, with no
+ * Ctrl, Alt, or Meta, not composing, and not already claimed.
+ *
+ * Space is not one of these. It activates the focused control, and
+ * the type-to-open hook leaves it alone for the same reason. The
+ * opening buffer uses this same test, so the two cannot drift.
+ */
+export const getIsCommandPaletteQueryKey = (
+  event: KeyboardEvent,
+): boolean => {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey
+  ) {
+    return false
+  }
+
+  return (
+    [...event.key].length === 1 && /\S/u.test(event.key)
+  )
+}
+
 export const getIsTypingTarget = (
   target: EventTarget | null,
 ): boolean => {
@@ -141,8 +167,7 @@ export const useCommandPaletteHotkeys = ({
       // printable but presses the focused button.
       if (
         isOpenedByTyping &&
-        [...event.key].length === 1 &&
-        /\S/u.test(event.key)
+        getIsCommandPaletteQueryKey(event)
       ) {
         event.preventDefault()
         onOpenRef.current(event.key)
