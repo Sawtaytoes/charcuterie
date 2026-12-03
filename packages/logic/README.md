@@ -319,6 +319,12 @@ field `getHasError`, so its error is read as a fact. A callback that throws neve
 message in an output: the entry says `hasReadFailure: true`, or is left out when the
 failure is in its marks, its name, its place, or `canRead`.
 
+The cross-field check is a backstop with limits. Text a page echoes from a secret or a
+hidden region into a field that is not secret is the app's bug, and the engine may not
+catch it. The scrub finds only exact matches of 4 or more characters in text, and it
+never scrubs a number value, so a quantity of 482 stays visible beside a PIN of 482.
+Mark the field secret, or keep the text out of it.
+
 The components do not register yet; that arrives with the React seam.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

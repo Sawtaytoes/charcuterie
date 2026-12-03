@@ -25,7 +25,7 @@
  *  5. **Redact** a filled secret's value as `"[redacted]"`, and drop
  *     its choices.
  *  6. **Withhold** a value that is a hidden choice. A visible choice
- *     that shares a hidden choice's value is hidden with it.
+ *     that shares a hidden choice's value or label is hidden with it.
  *  7. **Scrub, as a backstop only**, every string the page supplies
  *     for values a secret holds or held earlier, field by field, as
  *     each is read. The engine's own strings — kinds, actions, refs,
@@ -277,8 +277,15 @@ export type TextGuard = {
   /**
    * A string built from several pieces of page text holds a secret, of
    * the length the scrubber knows, or hidden text as whole words.
+   *
+   * `engineTexts` are the engine's own pieces of `text`, such as refs.
+   * A secret or hidden text that one of them already holds is not
+   * counted, so a secret that spells a ref cannot change the answer.
    */
-  isUnsafe: (text: string) => boolean
+  isUnsafe: (
+    text: string,
+    engineTexts?: readonly string[],
+  ) => boolean
   /**
    * A computed name holds any secret, of any length and any
    * characters, or hidden text as whole words.
@@ -304,9 +311,21 @@ const createTextGuard = (
     phrases.some((phrase) => getHasPhrase(text, phrase))
 
   return {
-    isUnsafe: (text) =>
-      longSecrets.some((secret) => text.includes(secret)) ||
-      hasHiddenText(text),
+    isUnsafe: (text, engineTexts = []) =>
+      longSecrets.some(
+        (secret) =>
+          text.includes(secret) &&
+          !engineTexts.some((engineText) =>
+            engineText.includes(secret),
+          ),
+      ) ||
+      phrases.some(
+        (phrase) =>
+          getHasPhrase(text, phrase) &&
+          !engineTexts.some((engineText) =>
+            getHasPhrase(engineText, phrase),
+          ),
+      ),
     isUnsafeName: (text) =>
       allSecrets.some((secret) => text.includes(secret)) ||
       hasHiddenText(text),
@@ -557,19 +576,29 @@ const readName = (record: EntryRecord) =>
         }
   })
 
-/** Choices with hidden policy applied to every value a hidden one uses. */
+/**
+ * Choices with hidden policy applied to every value and every label a
+ * hidden one uses: a visible choice that repeats a hidden choice's
+ * label would print it.
+ */
 const splitChoices = (choices: readonly AgentChoice[]) => {
+  const hidden = choices.filter((choice) => choice.isHidden)
+
   const hiddenValues = new Set(
-    choices
-      .filter((choice) => choice.isHidden)
-      .map((choice) => choice.value),
+    hidden.map((choice) => choice.value),
+  )
+
+  const hiddenLabels = new Set(
+    hidden.map((choice) => choice.label),
   )
 
   return {
     hiddenValues,
     visible: choices.filter(
       (choice) =>
-        !choice.isHidden && !hiddenValues.has(choice.value),
+        !choice.isHidden &&
+        !hiddenValues.has(choice.value) &&
+        !hiddenLabels.has(choice.label),
     ),
   }
 }

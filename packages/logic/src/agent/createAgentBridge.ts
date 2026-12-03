@@ -162,18 +162,33 @@ const resolveTarget = (
   }
 
   // Each label, place, and row is safe alone; a description joins
-  // them, so each is checked whole. If one spells a secret or hidden
-  // text, the answer names refs only, which are the engine's own text.
-  const isWithheld = matches.some((entry) =>
-    guard.isUnsafe(getDescribedText(entry)),
-  )
+  // them, and the message joins the descriptions, so each description
+  // and the whole message are checked. The engine's own text is left
+  // out of both checks. If one hits, the answer names refs only,
+  // which are the engine's own text.
+  const opening = `That name fits ${matches.length} entries: `
+
+  const closing = ". Use a ref."
+
+  const described = matches.map(describeEntry).join("; ")
+
+  const isWithheld =
+    matches.some((entry) =>
+      guard.isUnsafe(getDescribedText(entry)),
+    ) ||
+    guard.isUnsafe(`${opening}${described}${closing}`, [
+      opening,
+      closing,
+      "(no name)",
+      ...matches.map((entry) => entry.ref),
+    ])
 
   return {
-    error: `That name fits ${matches.length} entries: ${
+    error: `${opening}${
       isWithheld
         ? matches.map((entry) => entry.ref).join("; ")
-        : matches.map(describeEntry).join("; ")
-    }. Use a ref.`,
+        : described
+    }${closing}`,
   }
 }
 

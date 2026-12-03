@@ -709,7 +709,8 @@ The projection:
 6. **Scrubs, as a backstop only**, any emitted string for the values that secret fields hold or
    held earlier in the page's life. It cannot be relied on for short values, so the allowlist
    above is the rule. An app that echoes a secret into a field that is not secret is a bug the
-   guide names.
+   guide names. Its limits: it finds only exact matches of 4 or more characters in text, and it
+   never scrubs a number value, because a number that equals a secret number can be legitimate.
 
 **Transport traces.** The engine's output is already projected, so a transport that logs only
 outputs logs nothing secret. Transports must not log **inputs**: a step that fills a secret
@@ -1169,6 +1170,15 @@ CI found one more detail after round 3. It does not change a decision.
     not the refs or the text between entries. The engine writes those, so a secret that spells a
     ref no longer changes the answer. The leak property also counts text that a secret or a
     hidden label repeats as forbidden only after the engine has read it there.
+
+Review round 4 of the engine changed these details under rule 6, the backstop. None changes a
+decision.
+
+22. **The cheap exact cases are caught.** An ambiguity message is checked whole as well as by
+    description, with the engine's own text left out. A computed name that is exactly a hidden
+    entry's punctuation-only label, such as `???`, is withheld. A visible choice that repeats a
+    hidden choice's label is hidden with it. Numbers that equal a secret number stay, and the
+    4-character threshold stays.
 
 ## Sources
 

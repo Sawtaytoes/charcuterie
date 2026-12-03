@@ -218,7 +218,7 @@ const SHORT_SECRETS: Record<string, readonly string[]> = {
 type SecretSlot = {
   isLong: boolean
   isRegistered: boolean
-  /** Values a snapshot has read: the scrubber's history. */
+  /** Values the engine has read, through any call: the scrubber's history. */
   seen: Set<string>
   value: string
 }
@@ -598,10 +598,21 @@ const buildPage = (
           return pickedChoice ? [pickedChoice.value] : []
         case "singlePicker":
           return pickedChoice?.value ?? null
-        case "text":
-          return slot === null
-            ? textValue
-            : (slots[slot]?.value ?? "")
+        case "text": {
+          if (slot === null) {
+            return textValue
+          }
+
+          const held = slots[slot]
+
+          // The engine's history is what it has read, through any
+          // call, so the fake records each read where it happens.
+          if (held && held.value !== "") {
+            held.seen.add(held.value)
+          }
+
+          return held?.value ?? ""
+        }
         default:
           return undefined
       }
@@ -1069,12 +1080,6 @@ const runCommand = async (
   vocabulary: readonly string[],
 ) => {
   if (command.type === "snapshot") {
-    for (const slot of page.slots) {
-      if (slot.isRegistered && slot.value !== "") {
-        slot.seen.add(slot.value)
-      }
-    }
-
     page.noteRead()
 
     return bridge.snapshot()
