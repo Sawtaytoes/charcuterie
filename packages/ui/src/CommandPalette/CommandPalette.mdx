@@ -103,6 +103,11 @@ on choice, with or without an `href`.
 Focus stays in the field the whole time: the active row is its `aria-activedescendant`, the
 APG combobox pattern `Combobox` uses. The pointer moves the active row too.
 
+Letters typed before that focus lands stay in the query. The field takes focus on the next
+frame, so a quick `bed` would otherwise open as `b`. Those printable keys are appended until
+the field is focused, and then the field takes the typing itself. A key with Ctrl, Alt, or
+Meta, a key that is composing, and a key another handler already claimed are left alone.
+
 In this demo every row reports what it chose instead of navigating. On this page the global
 keys open the first palette above; this one opens from its button. Two palettes on one page
 do not both open: the first listener to take a key marks it handled, and the hook leaves a
