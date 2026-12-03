@@ -271,19 +271,27 @@ const SaveButton = ({ onSave }: { onSave: () => void }) => {
 
 ## AgentCompositeScope
 
-Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
+Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The descriptor's `getElement` is required: it is the composite's anchor, such as its trigger's element, and the whole entry takes the marks around it. A composite whose anchor is missing or `null` is withheld. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
 
 ```tsx
-<AgentCompositeScope
-  descriptor={{
-    component: "Picker",
-    kind: "singlePicker",
-    label: "Region",
-    ownership: "caller",
-  }}
->
-  <p>Region</p>
-</AgentCompositeScope>
+import { useRef } from "react"
+
+const RegionPicker = () => {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  return (
+    <AgentCompositeScope
+      descriptor={{
+        component: "Picker",
+        getElement: () => triggerRef.current,
+        kind: "singlePicker",
+        label: "Region",
+        ownership: "caller",
+      }}
+    >
+      <button ref={triggerRef} type="button">Region</button>
+    </AgentCompositeScope>
+  )
+}
 ```
 
 ## AgentPlaceScope

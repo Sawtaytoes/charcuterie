@@ -319,6 +319,7 @@ test("a composite is one entry: its own fields win, and its parts fill the rest"
         {
           descriptor: {
             component: "Picker",
+            getElement: () => document.body,
             kind: "singlePicker",
             label: "Region",
             ownership: "caller",

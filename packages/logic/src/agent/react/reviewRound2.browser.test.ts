@@ -290,6 +290,7 @@ test("finding 3: a part that a fallback hides drops out, and comes back in its f
         {
           descriptor: {
             component: "Picker",
+            getElement: () => document.body,
             kind: "singlePicker",
             label: "Region",
             ownership: "caller",

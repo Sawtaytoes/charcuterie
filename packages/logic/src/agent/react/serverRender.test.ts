@@ -50,6 +50,8 @@ const page = createElement(
     {
       descriptor: {
         component: "Picker",
+        // Never read: a server render registers nothing.
+        getElement: () => null,
         kind: "singlePicker",
         label: "Region",
         ownership: "caller",

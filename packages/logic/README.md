@@ -363,7 +363,8 @@ const bridge = createAgentBridge(registry)
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
   refreshed in the layout phase, so a prop change never re-registers.
 - **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
-  entries to a row's key. **`AgentCompositeScope`** makes one control one entry: inner
+  entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
+  by its own anchor element (`getElement`, required, such as the trigger's): inner
   `useAgentEntry` calls in its own scope contribute to it instead of registering, in
   the order they first mounted. A part must pass `getElement`: a part under
   `data-agent-hidden`, or with no element, adds nothing, and a part under

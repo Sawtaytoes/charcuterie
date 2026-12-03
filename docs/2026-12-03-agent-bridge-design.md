@@ -959,7 +959,9 @@ phase 6, and no transport exists before phase 9.
    composites, with `Picker` showing only the accepted value and the human-interaction half of
    the accept-and-ignore tests (rendered state only); `Field` text controls, `Checkbox`, `Switch`, `Button`, `IconButton`, `Slider`, and
    links; and row scopes, with `DataTable`'s top-level `getRowLabel`. **Measures** the same
-   consumer again.
+   consumer again. Wiring: every rendered part keeps an element. A composite and a field at the
+   control level anchor on the stable trigger, and a contribution tied to portaled content, such
+   as a `Listbox` panel that mounts only when open, anchors on the panel or its option elements.
 6. **Write policy**: `allow`, `askPerson`, the confirm mark, the item types' `agent` field,
    choice policy on values and diagnostics, reveal policy, danger defaults, and the phase 6
    properties. Checked through resolution and fake steps; nothing commits yet.
@@ -1259,6 +1261,16 @@ Review round 3 of the seam changed these details. None changes a decision.
 16. **A part's identity is the ref the seam already keeps for its latest descriptor**, so stable
     ordering adds no hook. The opt-out test now records every hook an entry and a composite call
     without a provider, so a new hook fails it.
+
+Review round 4 of the seam changed these details. None changes a decision.
+
+17. **A composite has its own anchor element.** `AgentCompositeScope` requires `getElement` in
+    its descriptor, such as the trigger's element, and the whole entry takes its marks from it. No
+    part gives the composite's element any more, so a hidden trigger cannot take the element
+    with it and leave the composite readable. An anchor that is missing, `null`, or throws
+    withholds the whole entry. The engine calls the anchor once per read, and that call also reads
+    each part's marks once for the whole read. This replaces "`Button` contributes its element"
+    in "One identity per control" above.
 
 ## Sources
 

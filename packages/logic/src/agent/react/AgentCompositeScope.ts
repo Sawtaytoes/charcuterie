@@ -6,13 +6,13 @@ import {
   useState,
 } from "react"
 
-import type { AgentEntryDescriptor } from "../types.ts"
+import type {
+  AgentElement,
+  AgentEntryDescriptor,
+} from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
-import {
-  createLiveDescriptor,
-  mergeDescriptors,
-} from "./liveDescriptor.ts"
+import { createCompositeDescriptor } from "./liveDescriptor.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
@@ -20,8 +20,15 @@ import {
 
 export type AgentCompositeScopeProps = {
   children?: ReactNode
-  /** The composite's own fields; they win over every contribution. */
-  descriptor: AgentEntryDescriptor
+  /**
+   * The composite's own fields; they win over every contribution.
+   * `getElement` is required: it is the composite's **anchor**, such as
+   * its trigger's element, and the whole entry takes the marks around
+   * it. A composite whose anchor is missing or `null` is withheld.
+   */
+  descriptor: AgentEntryDescriptor & {
+    getElement: () => AgentElement | null
+  }
 }
 
 /**
@@ -75,8 +82,9 @@ export const AgentCompositeScope = ({
         )
         .map(([, contribution]) => contribution)
 
-    const live = createLiveDescriptor(() =>
-      mergeDescriptors(latest.current, getOrderedParts()),
+    const live = createCompositeDescriptor(
+      () => latest.current,
+      getOrderedParts,
     )
 
     if (scope.composite) {

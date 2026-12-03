@@ -143,7 +143,7 @@ const isCompleteExample = (code, name) => {
   const file = "example.tsx"
   const source = ts.createSourceFile(
     file,
-    `declare const ${name}: any\ntype File = unknown; type HTMLDivElement = unknown; type HTMLUListElement = unknown; type Pick<T, K> = T;\n${code}`,
+    `declare const ${name}: any\ntype File = unknown; type HTMLButtonElement = unknown; type HTMLDivElement = unknown; type HTMLUListElement = unknown; type Pick<T, K> = T;\n${code}`,
     ts.ScriptTarget.Latest,
     true,
   )

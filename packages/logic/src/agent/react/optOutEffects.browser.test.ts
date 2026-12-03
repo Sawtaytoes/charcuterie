@@ -101,6 +101,7 @@ const CompositeProbe = ({ label }: { label: string }) =>
   createElement(AgentCompositeScope, {
     descriptor: {
       component: "Picker",
+      getElement: () => null,
       kind: "singlePicker",
       label,
       ownership: "caller",

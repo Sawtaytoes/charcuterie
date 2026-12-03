@@ -104,6 +104,8 @@ const picker = (children: ReactNode) =>
     {
       descriptor: {
         component: "Picker",
+        // An anchor outside every region, as a trigger's would be.
+        getElement: () => document.body,
         kind: "singlePicker",
         label: "Region",
         ownership: "caller",
