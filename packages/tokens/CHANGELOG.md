@@ -1,5 +1,11 @@
 # @charcuterie/tokens
 
+## 1.11.0
+
+### Minor Changes
+
+- 93f636d: Ship a versioned Markdown index for the token types, values, and stylesheet entry points.
+
 ## 1.10.3
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @charcuterie/ui
 
+## 4.31.0
+
+### Minor Changes
+
+- 93f636d: Ship an offline component and hook reference, an app setup guide, and the Charcuterie agent skill inside the package.
+
+### Patch Changes
+
+- cb93a02: Bound the VirtualizedGrid Storybook examples in scroll regions so the 2,000-item examples show windowed rows without expanding the canvas.
+- Updated dependencies [93f636d]
+- Updated dependencies [93f636d]
+  - @charcuterie/logic@2.13.0
+  - @charcuterie/tokens@1.11.0
+
 ## 4.30.0
 
 ### Minor Changes
