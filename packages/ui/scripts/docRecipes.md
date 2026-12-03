@@ -52,7 +52,7 @@ Inject an app's router link for Charcuterie components below this provider. Use 
 Give `Main` its current history entry when wiring a custom router. The React Router adapter handles this automatically. Keep `Main` as the page landmark and use a distinct key for each history entry.
 
 ```tsx
-<ScrollMemoryProvider entry={{ key: location.key, path: location.pathname }}>
+<ScrollMemoryProvider entry={{ key: entryKey, path: pathname }}>
   <Main><Page /></Main>
 </ScrollMemoryProvider>
 ```
@@ -121,9 +121,11 @@ const dialogItem = useLastPresentValue(selectedItem)
 Use this to animate items entering, leaving, or moving in an app-owned list. Use `usePresence` for one element. Spread the motion props on a wrapper that the hook owns and keep the stable key.
 
 ```tsx
-const { entries } = useListMotion({ items, getKey: (item) => item.id })
-return <ul>{entries.map(({ key, item, motionProps }) =>
-  <li key={key} {...motionProps}>{item.label}</li>)}</ul>
+function ProjectList({ projects }: { projects: readonly { id: string; label: string }[] }) {
+  const { entries } = useListMotion({ items: projects, getKey: (project) => project.id })
+  return <ul>{entries.map(({ key, item, motionProps }) =>
+    <li key={key} {...motionProps}>{item.label}</li>)}</ul>
+}
 ```
 
 ## useNavLayout
@@ -202,7 +204,7 @@ return <span {...motion}>Total: {total}</span>
   isOpen={isMoving}
   label="Move to"
   onDismiss={cancelMove}
-  onPick={moveTo}
+  onPick={moveItemToTarget}
   targets={[{ key: "archive", label: "Archive" }]}
 />
 ```
@@ -361,8 +363,8 @@ Supply a title and distinct labels. Set `isTableVisible` if readers need exact v
 ## ProgressCard
 
 ```tsx
-<ProgressCard header="Indexing files" progressLabel="Indexing progress"
-  value={72} max={100} valueText="72%" />
+<ProgressCard aria-label="Indexing files" header="Indexing files"
+  progressLabel="Indexing progress" value={72} max={100} valueText="72%" />
 ```
 
 ## RadioGroup
@@ -406,8 +408,8 @@ Supply a title and distinct labels. Set `isTableVisible` if readers need exact v
 ## TableViewport
 
 ```tsx
-<TableViewport columnCount={columns.length} label="Project comparison">
-  <DataTable columns={columns} label="Projects" getRowKey={(row) => row.id} rows={projects} />
+<TableViewport columnCount={5} label="Project comparison">
+  {projectTable}
 </TableViewport>
 ```
 
@@ -429,7 +431,8 @@ Give the group a descriptive label and pair each value with its visible term so 
 ## VirtualizedGrid
 
 ```tsx
-<VirtualizedGrid itemBlockSize={128} items={projects} label="Projects"
+<VirtualizedGrid itemBlockSize={128} label="Projects"
+  items={[{ id: "plan", name: "Planning" }, { id: "build", name: "Implementation" }]}
   getItemKey={(project) => project.id}
   renderItem={(project) => <Card heading={project.name} />} />
 ```

@@ -24,7 +24,7 @@ const { mode, setMode } = useColorScheme({ mode: "system" })
 Use this to animate reordering of existing DOM children. For entry and exit animation, use UI's `useListMotion`. Give each child a stable key. Preserve DOM reading order and focus as items move. The hook respects the reduced-motion duration tokens.
 
 ```tsx
-const listRef = useFlipList({ signature: ids.join(",") })
+const listRef = useFlipList<HTMLUListElement>({ signature: ids.join(",") })
 return <ul ref={listRef}>{ids.map((id) => <li data-flip-key={id} key={id}>{id}</li>)}</ul>
 ```
 
@@ -62,6 +62,10 @@ return <button {...hold} onClick={openItem} type="button">Open item</button>
 Use this when application behavior depends on an environment query. Use a CSS media query when only styling changes. Pass a stable matcher for the environment. Keep focus reachable when a layout changes.
 
 ```ts
+import { matchMediaMatcher } from "@charcuterie/logic/browser"
+import { useState } from "react"
+
+const [matcher] = useState(() => matchMediaMatcher("(min-width: 48rem)"))
 const { isMatching } = useMediaQuery({ matcher, isMatching: false })
 ```
 
@@ -109,7 +113,7 @@ const job = useStatus<"ready" | "running">({
 
 ## useStoreValue
 
-Use this to subscribe to an existing core. Use a state-kind hook when the component should also create and own the core. This subscription does not render or label a control. Present the resulting state through the widget's semantic props.
+Use this to subscribe to an existing core. Use a state-kind hook when the component should also create and own the core. Present the resulting state through the widget's semantic props.
 
 ```ts
 const state = useStoreValue(core)
