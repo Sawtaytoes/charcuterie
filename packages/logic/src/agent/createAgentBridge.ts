@@ -17,6 +17,7 @@
 import {
   GENERATION_LENGTH,
   readAgentNodes,
+  readAgentVersion,
 } from "./createAgentRegistry.ts"
 import type {
   ReadableEntry,
@@ -97,6 +98,14 @@ const getIsRefShaped = (
 /** Every ref the agent cannot use. It names nothing, the agent's text included. */
 export const UNKNOWN_REF_ERROR =
   "That ref is not on this page. Read the page again."
+
+/** A `query` started inside another read. See `selectReadableEntries`. */
+export const NESTED_READ_ERROR =
+  "A read cannot start inside another read."
+
+/** A `query` whose page changed during the read, twice in a row. */
+export const PAGE_CHANGED_ERROR =
+  "The page changed during the read. Read it again."
 
 /** Every name that fits nothing the agent may read. */
 export const UNKNOWN_NAME_ERROR =
@@ -188,20 +197,23 @@ const resolveTarget = (
 
   const message = pieces.map(({ text }) => text).join("")
 
-  const engineSpans = pieces.flatMap(
-    ({ isEngine, text }, index) => {
-      const start = pieces
-        .slice(0, index)
-        .reduce(
-          (length, piece) => length + piece.text.length,
-          0,
-        )
+  // One span for each run of engine pieces: a match across the opening
+  // and the first ref lies wholly inside the engine's own text.
+  const engineSpans: [number, number][] = []
 
-      return isEngine
-        ? [[start, start + text.length] as const]
-        : []
-    },
-  )
+  let offset = 0
+
+  for (const { isEngine, text } of pieces) {
+    const last = engineSpans.at(-1)
+
+    if (isEngine && last?.[1] === offset) {
+      last[1] = offset + text.length
+    } else if (isEngine) {
+      engineSpans.push([offset, offset + text.length])
+    }
+
+    offset += text.length
+  }
 
   const isWithheld =
     matches.some((entry) =>
@@ -243,13 +255,43 @@ export const createAgentBridge = (
 ): AgentBridge => {
   const state = createProjectionState()
 
+  /**
+   * One read, checked against the registry's version and the page: a
+   * callback that commits a change partway through a read, or that
+   * changes the DOM at all, such as marking an element secret, can pair
+   * what the read saw before it with what it reads after, so a read
+   * that spans a change is thrown away whole. It runs once more, and
+   * fails closed with the reason, a fixed diagnostic, if the page
+   * changed again.
+   */
   const readEntries = () => {
-    const { generation, nodes } = readAgentNodes(registry)
+    for (let pass = 0; pass < 2; pass += 1) {
+      const version = readAgentVersion(registry)
 
-    return {
-      ...selectReadableEntries(nodes, canRead, state),
-      generation,
+      const { generation, nodes } = readAgentNodes(registry)
+
+      const read = selectReadableEntries(
+        nodes,
+        canRead,
+        state,
+      )
+
+      if (!read) {
+        return NESTED_READ_ERROR
+      }
+
+      if (
+        !read.hasPageChanged &&
+        readAgentVersion(registry) === version
+      ) {
+        // Only a read that is kept adds to the secret history.
+        read.commit()
+
+        return { ...read, generation }
+      }
     }
+
+    return PAGE_CHANGED_ERROR
   }
 
   /** `place` only where it does work: a shared label, or a closed place. */
@@ -264,7 +306,14 @@ export const createAgentBridge = (
     })
 
   const snapshot = () => {
-    const { entries } = readEntries()
+    const read = readEntries()
+
+    // A refused or changed read lists nothing; `query` says why.
+    if (typeof read === "string") {
+      return []
+    }
+
+    const { entries } = read
 
     const sharedLabels = getSharedLabels(entries)
 
@@ -342,7 +391,13 @@ export const createAgentBridge = (
       return { error: '"from" needs "within".' }
     }
 
-    const { entries, generation, guard } = readEntries()
+    const read = readEntries()
+
+    if (typeof read === "string") {
+      return { error: read }
+    }
+
+    const { entries, generation, guard } = read
 
     if (within !== undefined) {
       return queryWithin(

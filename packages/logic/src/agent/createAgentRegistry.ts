@@ -18,6 +18,7 @@ import type {
   AgentMarks,
   AgentNode,
   AgentPlaceDescriptor,
+  AgentRegionDescriptor,
   AgentRegisterOptions,
   AgentRegistry,
   AgentRowDescriptor,
@@ -30,6 +31,7 @@ type AgentNodeKind =
       type: "entry"
     }
   | { descriptor: AgentPlaceDescriptor; type: "place" }
+  | { descriptor: AgentRegionDescriptor; type: "region" }
   | { descriptor: AgentRowDescriptor; type: "row" }
 
 export type AgentNodeRecord = AgentNodeKind & {
@@ -55,6 +57,31 @@ const readers = new WeakMap<
   AgentRegistry,
   () => AgentRegistryReader
 >()
+
+const versionReaders = new WeakMap<
+  AgentRegistry,
+  () => number
+>()
+
+/**
+ * A counter that grows on every change a read could see: a node that
+ * registers or releases, an entry's `update`, and `markChanged`. A
+ * read that spans a change is thrown away. Not part of any public
+ * entry point.
+ */
+export const readAgentVersion = (
+  registry: AgentRegistry,
+): number => {
+  const read = versionReaders.get(registry)
+
+  if (!read) {
+    throw new Error(
+      "readAgentVersion: this registry was not made by createAgentRegistry.",
+    )
+  }
+
+  return read()
+}
 
 /** The engine's way in. Not part of any public entry point. */
 export const readAgentNodes = (
@@ -124,9 +151,13 @@ export const createAgentRegistry = ({
 
   const listeners = new Set<() => void>()
 
+  const createdNodes = new WeakSet<AgentNode>()
+
   let nextNodeId = 1
 
   let issuedCount = 0
+
+  let version = 0
 
   const notify = () => {
     for (const listener of listeners) {
@@ -134,24 +165,50 @@ export const createAgentRegistry = ({
     }
   }
 
-  const add = (
-    kind: AgentNodeKind,
-    { marks, parent }: AgentRegisterOptions,
-  ) => {
+  const createNode = (): AgentNode => {
     const node: AgentNode = Object.freeze({
       nodeId: nextNodeId,
     })
 
     nextNodeId += 1
 
+    createdNodes.add(node)
+
+    return node
+  }
+
+  const add = (
+    kind: AgentNodeKind,
+    {
+      marks,
+      node = createNode(),
+      parent,
+    }: AgentRegisterOptions,
+  ) => {
+    if (!createdNodes.has(node)) {
+      throw new Error(
+        "AgentRegistry: this node was not made by this registry's createNode.",
+      )
+    }
+
+    if (records.has(node)) {
+      throw new Error(
+        `AgentRegistry: node ${node.nodeId} is already registered. Release it first.`,
+      )
+    }
+
     // A spread of a union loses its tag in the type system, though
     // not at run time: `kind` is one member, whole.
-    records.set(node, {
+    const stored = {
       ...kind,
       marks: { ...marks },
       node,
       parentNode: parent ?? null,
-    } as StoredRecord)
+    } as StoredRecord
+
+    records.set(node, stored)
+
+    version += 1
 
     notify()
 
@@ -166,7 +223,13 @@ export const createAgentRegistry = ({
 
         isReleased = true
 
-        records.delete(node)
+        // Only this registration's record: the node may have
+        // registered again since.
+        if (records.get(node) === stored) {
+          records.delete(node)
+        }
+
+        version += 1
 
         notify()
       },
@@ -227,7 +290,13 @@ export const createAgentRegistry = ({
   }
 
   const registry: AgentRegistry = {
+    createNode,
+
     generation,
+
+    markChanged: () => {
+      version += 1
+    },
 
     register: (
       descriptor,
@@ -242,14 +311,18 @@ export const createAgentRegistry = ({
         options,
       )
 
+      // This registration's record, held directly, so an update after
+      // the node registers again never reaches the newer record.
+      const stored = records.get(registration.node)
+
       return {
         ...registration,
         ref,
         update: (nextDescriptor) => {
-          const stored = records.get(registration.node)
-
           if (stored?.type === "entry") {
             stored.descriptor = nextDescriptor
+
+            version += 1
           }
         },
       }
@@ -257,6 +330,9 @@ export const createAgentRegistry = ({
 
     registerPlace: (descriptor, options = {}) =>
       add({ descriptor, type: "place" }, options),
+
+    registerRegion: (descriptor, options = {}) =>
+      add({ descriptor, type: "region" }, options),
 
     registerRow: (descriptor, options = {}) =>
       add({ descriptor, type: "row" }, options),
@@ -269,6 +345,8 @@ export const createAgentRegistry = ({
       }
     },
   }
+
+  versionReaders.set(registry, () => version)
 
   readers.set(registry, () => ({
     generation,

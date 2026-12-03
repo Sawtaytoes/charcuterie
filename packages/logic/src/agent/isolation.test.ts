@@ -1,6 +1,7 @@
 /**
  * The bridge is opt-in at the bundle level, too: nothing else in
- * `@charcuterie/logic` reaches `src/agent/`, so an app that never
+ * `@charcuterie/logic` reaches `src/agent/` — the engine at `./agent`
+ * and the React seam at `./agent/react` — so an app that never
  * imports `@charcuterie/logic/agent` ships none of it, and today's
  * consumers' bundles are unchanged.
  *
@@ -308,5 +309,71 @@ test("the agent engine reaches no package: no React, no Preact, no DOM library",
           !file.startsWith("src/agent/") &&
           !file.startsWith("src/core/"),
       ),
+  ).toEqual([])
+})
+
+const getBareSpecifiers = async (
+  files: readonly string[],
+) => {
+  const bareSpecifiers = new Set<string>()
+
+  for (const file of files) {
+    for (const specifier of await getImports(file)) {
+      if (!specifier.startsWith(".")) {
+        bareSpecifiers.add(specifier)
+      }
+    }
+  }
+
+  return [...bareSpecifiers].sort()
+}
+
+test("the React seam reaches react alone and none of the engine, so the provider costs the registry only", async () => {
+  const exports = await readExports()
+
+  expect(
+    resolveSelfImport(
+      "@charcuterie/logic/agent/react",
+      exports,
+    ),
+  ).toBe(join(agentDirectory, "react/index.ts"))
+
+  const reached = await collectReachedFiles(
+    join(agentDirectory, "react/index.ts"),
+    exports,
+  )
+
+  expect(await getBareSpecifiers(reached)).toEqual([
+    "react",
+  ])
+
+  // The engine is everything `snapshot` and `query` need. An app that
+  // renders the provider loads it only when it imports `./agent`.
+  const engineFiles = [
+    "createAgentBridge.ts",
+    "projection.ts",
+    "words.ts",
+  ].map((file) => join(agentDirectory, file))
+
+  expect(
+    reached.filter((file) => engineFiles.includes(file)),
+  ).toEqual([])
+})
+
+test("the Preact binding still reaches no React", async () => {
+  const exports = await readExports()
+
+  const reached = await collectReachedFiles(
+    join(sourceDirectory, "preact/index.ts"),
+    exports,
+  )
+
+  expect(
+    (await getBareSpecifiers(reached)).filter(
+      (specifier) =>
+        specifier === "react" ||
+        specifier.startsWith("react/") ||
+        specifier.startsWith("react-dom"),
+    ),
   ).toEqual([])
 })

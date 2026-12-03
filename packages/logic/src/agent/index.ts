@@ -37,6 +37,7 @@ export type {
   AgentQueryResult,
   AgentRange,
   AgentReadContext,
+  AgentRegionDescriptor,
   AgentRegisterOptions,
   AgentRegistration,
   AgentRegistry,

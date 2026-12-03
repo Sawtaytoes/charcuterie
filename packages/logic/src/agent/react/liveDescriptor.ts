@@ -1,0 +1,271 @@
+import { agentDescriptorKeys } from "../descriptorKeys.ts"
+import { getDomMarks } from "../marks.ts"
+import type {
+  AgentElement,
+  AgentEntryDescriptor,
+} from "../types.ts"
+
+type DescriptorKey = keyof AgentEntryDescriptor
+
+/**
+ * A field read once, with a callback bound to its source: a class
+ * whose methods use `this`, or private fields, works through a live or
+ * merged descriptor as it does registered directly.
+ */
+const readField = (
+  source: AgentEntryDescriptor,
+  key: DescriptorKey,
+): unknown => {
+  const value: unknown = source[key]
+
+  return typeof value === "function"
+    ? Function.prototype.bind.call(value, source)
+    : value
+}
+
+/**
+ * A descriptor whose every field reads `read()` when the engine reads
+ * it — the latest-ref, field by field. Registered once, it follows
+ * every render without re-registering, so its ref never changes while
+ * the component stays mounted.
+ */
+export const createLiveDescriptor = (
+  read: () => AgentEntryDescriptor,
+  fixed: Partial<AgentEntryDescriptor> = {},
+): AgentEntryDescriptor => {
+  const live = {}
+
+  for (const key of agentDescriptorKeys) {
+    Object.defineProperty(live, key, {
+      enumerable: true,
+      // A fixed field is read without calling `read`.
+      get: Object.hasOwn(fixed, key)
+        ? () => fixed[key]
+        : () => readField(read(), key),
+    })
+  }
+
+  return live as AgentEntryDescriptor
+}
+
+type Fields = Partial<Record<DescriptorKey, unknown>>
+
+/**
+ * Every field but `getElement`, each read once. A getter that throws
+ * throws here, and fails the whole capture.
+ */
+const captureFields = (
+  source: AgentEntryDescriptor,
+): Fields => {
+  const fields: Fields = {}
+
+  for (const key of agentDescriptorKeys) {
+    if (key !== "getElement") {
+      fields[key] = readField(source, key)
+    }
+  }
+
+  return fields
+}
+
+type Marks = { isHidden: boolean; isSecret: boolean }
+
+/** What a part gives when its marks cannot be read. */
+const UNREADABLE_MARKS: Marks = {
+  isHidden: true,
+  isSecret: false,
+}
+
+/** One part, captured whole: its marks and its fields, from one moment. */
+type PartCapture = { fields: Fields; marks: Marks }
+
+/**
+ * A part's own DOM marks, read where it sits, and then its fields,
+ * with no page callback between them: a commit inside the part's
+ * `getElement` happens before both. A part with no element — no
+ * `getElement`, one that returns `null`, or one that throws — counts
+ * as hidden: nothing shows it is outside a hidden region, and failing
+ * closed costs a field where guessing could expose one.
+ */
+const capturePart = (
+  part: AgentEntryDescriptor,
+): PartCapture => {
+  const marks = (() => {
+    try {
+      const getElement = readField(part, "getElement")
+
+      const element =
+        typeof getElement === "function"
+          ? ((getElement() as AgentElement | null) ?? null)
+          : null
+
+      return element === null
+        ? UNREADABLE_MARKS
+        : getDomMarks(element)
+    } catch {
+      return UNREADABLE_MARKS
+    }
+  })()
+
+  // A hidden part gives nothing, so its fields are never read: a
+  // getter that throws there cannot fail a composite it is not in.
+  return {
+    fields: marks.isHidden ? {} : captureFields(part),
+    marks,
+  }
+}
+
+/**
+ * A composite's one descriptor, from captures: its own fields win, and
+ * each field it leaves out comes from the first part, in the order the
+ * parts first mounted, that sets it. `Picker` gives the label and the
+ * read, `Listbox` the choices, and `Button` the disabled state.
+ *
+ * Each part's own DOM marks apply before its fields merge: a part
+ * under `data-agent-hidden`, or with no element, gives nothing, and a
+ * part under `data-agent-secret`, or a password field, makes the whole
+ * entry secret. `getElement` never comes from a part: see
+ * `createCompositeDescriptor`. Every value here was read once, in its
+ * capture, so nothing is read twice.
+ */
+const mergeCaptures = (
+  own: Fields,
+  parts: readonly PartCapture[],
+): AgentEntryDescriptor => {
+  const merged: Fields = {}
+
+  let hasSecretPart = false
+
+  for (const { fields, marks } of parts) {
+    if (marks.isHidden) {
+      continue
+    }
+
+    if (marks.isSecret || fields.isSecret === true) {
+      hasSecretPart = true
+    }
+
+    for (const key of agentDescriptorKeys) {
+      if (merged[key] === undefined) {
+        merged[key] = fields[key]
+      }
+    }
+  }
+
+  for (const key of agentDescriptorKeys) {
+    if (own[key] !== undefined) {
+      merged[key] = own[key]
+    }
+  }
+
+  if (hasSecretPart) {
+    merged.isSecret = true
+  }
+
+  return merged as AgentEntryDescriptor
+}
+
+/**
+ * A composite descriptor merged from fresh captures, outside a read:
+ * the engine always calls `getElement` first.
+ */
+const mergeDescriptors = (
+  own: AgentEntryDescriptor,
+  parts: Iterable<AgentEntryDescriptor>,
+): AgentEntryDescriptor =>
+  mergeCaptures(
+    captureFields(own),
+    Array.from(parts, capturePart),
+  )
+
+/** Fields of a composite whose capture failed: every one throws. */
+const FAILED = Symbol("failed")
+
+/**
+ * A composite's live descriptor. Its element is its **anchor**, the
+ * composite's own `getElement`, such as its trigger's: the engine reads
+ * the whole entry's marks from it, so a composite under a hidden
+ * region is hidden even when every part is dropped. An anchor that is
+ * missing, `null`, or throws makes `getElement` throw, and the engine
+ * withholds an entry whose marks it cannot read.
+ *
+ * The engine calls `getElement` once per read, before any other
+ * field. That call captures each part whole — its marks, then its
+ * fields — calls the anchor, captures the composite's own fields, and
+ * merges, all from its own local state. It keeps only that one call's
+ * whole merge, so no shared state is read across a callback, and every
+ * field is read once. A part that fails its capture fails the whole
+ * entry: every field throws, and the engine withholds it.
+ *
+ * A callback that commits a change partway through still makes the
+ * merge stale. The registry's version catches that: the seam marks
+ * every commit, and the engine throws away a read that spans one.
+ */
+export const createCompositeDescriptor = (
+  getOwn: () => AgentEntryDescriptor,
+  getParts: () => readonly AgentEntryDescriptor[],
+): AgentEntryDescriptor => {
+  let latest: AgentEntryDescriptor | typeof FAILED | null =
+    null
+
+  const getElement = () => {
+    const own = getOwn()
+
+    let parts: PartCapture[]
+
+    try {
+      parts = getParts().map(capturePart)
+    } catch (error) {
+      latest = FAILED
+
+      throw error
+    }
+
+    let anchor: AgentElement | null = null
+
+    try {
+      const getAnchor = readField(own, "getElement")
+
+      anchor =
+        typeof getAnchor === "function"
+          ? ((getAnchor() as AgentElement | null) ?? null)
+          : null
+    } finally {
+      // Even when the anchor fails, so the engine still learns the
+      // fields of an entry it withholds, such as a secret's value.
+      try {
+        latest = mergeCaptures(captureFields(own), parts)
+      } catch {
+        latest = FAILED
+      }
+    }
+
+    if (latest === FAILED) {
+      throw new Error("The composite could not be read.")
+    }
+
+    if (anchor === null) {
+      throw new Error(
+        "A composite needs an anchor element.",
+      )
+    }
+
+    return anchor
+  }
+
+  // `getElement` is fixed, so reading the field does not merge, and
+  // the call itself is where a read begins.
+  return createLiveDescriptor(
+    () => {
+      if (latest === FAILED) {
+        throw new Error("The composite could not be read.")
+      }
+
+      // Before any `getElement` call, a merge of its own.
+      return (
+        latest ?? mergeDescriptors(getOwn(), getParts())
+      )
+    },
+    { getElement },
+  )
+}

@@ -747,6 +747,10 @@ const ENTRY_POINT_RUNTIMES: Record<
     // and no other entry reaches it: `isolation.test.ts` in `logic`
     // walks every other entry and proves that.
     "./agent": [],
+    // The React seam: the provider, the scopes, and the registry, and
+    // `react` alone. It does not reach the engine; `isolation.test.ts`
+    // in `logic` proves that, and that `./preact` reaches no React.
+    "./agent/react": ["react"],
     "./browser": [],
     "./core": [],
     "./jotai": ["jotai"],

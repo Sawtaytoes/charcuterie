@@ -12,6 +12,7 @@ bindings. No components — those are `@charcuterie/ui` (M3).
 @charcuterie/logic/query      request/response data layer (TanStack Query)
 @charcuterie/logic/openapi    the typed HTTP seam, for a backend with an OpenAPI spec
 @charcuterie/logic/agent      the agent bridge's engine (read only so far), zero dependencies
+@charcuterie/logic/agent/react  the agent bridge's React seam: the provider and the scopes
 ```
 
 ## `@charcuterie/logic/query` — the data layer
@@ -302,7 +303,16 @@ the agent's own text.
 as the components give them. A secret elsewhere on the page cannot change what the
 policy sees. A secret's error state comes only from `getHasError`, and a secret
 `status` lists no states. The engine never rewrites its own strings, such as kinds,
-actions, and diagnostics, even when a secret spells one.
+actions, and diagnostics, even when a secret spells one. A read started from inside
+`canRead` or a descriptor callback is refused: `snapshot` returns no entries, `query`
+returns an error, and neither calls anything. A read that spans a change to the
+registry, such as a commit inside a callback, or any synchronous change to the DOM, such
+as an `invalid` handler that adds `data-agent-secret`, is thrown away and runs once more.
+If the page changed again, it fails closed: `snapshot` returns no entries, and `query`
+returns "The page changed during the read. Read it again." Changes inside a shadow root
+or an iframe are caught only by checking again, at the end of the read, the privacy
+marks it read. Call `registry.markChanged()` when a
+registered descriptor's fields change without `update`; the React seam does this for you.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
 a string for `text`, `status`, and `link`, a string or `null` for `singlePicker` and
@@ -325,6 +335,58 @@ catch it. The scrub finds only exact matches of 4 or more characters in text, an
 never scrubs a number value, so a quantity of 482 stays visible beside a PIN of 482.
 Mark the field secret, or keep the text out of it.
 
-The components do not register yet; that arrives with the React seam.
+### The React seam
+
+`@charcuterie/logic/agent/react` is how a React tree feeds the registry. It reaches
+`react` alone, and not the engine, so a page can render the provider from its first
+paint and load `@charcuterie/logic/agent` only when an agent connects.
+
+```tsx
+import {
+  AgentPlaceScope,
+  AgentRegion,
+  AgentRegistryProvider,
+  createAgentRegistry,
+  useAgentEntry,
+} from "@charcuterie/logic/agent/react"
+
+const registry = createAgentRegistry()
+
+const App = () => (
+  <AgentRegistryProvider registry={registry}>
+    <AgentPlaceScope label="Notifications">
+      <DigestCheckbox />
+    </AgentPlaceScope>
+    <AgentRegion isHidden>
+      <RecoveryCodes />
+    </AgentRegion>
+  </AgentRegistryProvider>
+)
+
+// Later, when an agent connects:
+const { createAgentBridge } = await import("@charcuterie/logic/agent")
+const bridge = createAgentBridge(registry)
+```
+
+- **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
+  and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
+  refreshed in the layout phase, so a prop change never re-registers.
+- **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
+  entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
+  by its own anchor element (`getElement`, required, such as the trigger's): inner
+  `useAgentEntry` calls in its own scope contribute to it instead of registering, in
+  the order they first mounted. A part must pass `getElement`: a part under
+  `data-agent-hidden`, or with no element, adds nothing, and a part under
+  `data-agent-secret` makes the entry secret. An entry inside a place, a row, or a
+  region within the composite registers on its own.
+- **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
+  passes the marks through context too, so a portal it opens inherits them, even into
+  a nested `AgentRegistryProvider` with a registry of its own.
+- **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
+  tell an agent's change from a person's.
+
+Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
+nothing. The React kind hooks also return their core's `getState`. No
+`@charcuterie/ui` component registers yet.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

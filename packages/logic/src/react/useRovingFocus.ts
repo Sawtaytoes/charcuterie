@@ -42,10 +42,13 @@ export const useRovingFocus = <Value = string>({
     registeredValues,
   } = useStoreValue(core)
 
+  // `getState` reads the core directly, so a caller — the agent
+  // bridge's engine — sees a command's result before React re-renders.
   return {
     activeIndex,
     activeValue,
     first: core.first,
+    getState: core.getState,
     last: core.last,
     next: core.next,
     pendingValue,

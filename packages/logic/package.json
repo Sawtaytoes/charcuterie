@@ -67,6 +67,11 @@
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },
+    "./agent/react": {
+      "source": "./src/agent/react/index.ts",
+      "types": "./dist/agent/react/index.d.ts",
+      "default": "./dist/agent/react/index.js"
+    },
     "./charts": {
       "source": "./src/charts/index.ts",
       "types": "./dist/charts/index.d.ts",
@@ -134,6 +139,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitest/browser": "^4.1.12",
     "@vitest/browser-playwright": "^4.1.12",
+    "expect-type": "^1.4.0",
     "fast-check": "^4.9.0",
     "jotai": "^2.20.0",
     "openapi-fetch": "^0.17.0",

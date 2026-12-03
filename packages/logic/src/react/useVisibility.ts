@@ -43,7 +43,10 @@ export const useVisibility = ({
 
   const { isVisible } = useStoreValue(core)
 
+  // `getState` reads the core directly, so a caller — the agent
+  // bridge's engine — sees a command's result before React re-renders.
   return {
+    getState: core.getState,
     hide: core.hide,
     isVisible,
     setIsVisible: core.setIsVisible,
