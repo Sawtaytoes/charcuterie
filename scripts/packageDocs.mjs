@@ -279,7 +279,14 @@ const storyExample = (file, name) => {
 }
 
 const readPublicEntries = (directory, manifest) => {
-  const declarations = Object.values(manifest.exports)
+  // A `null` target is a path the package refuses, such as an internal
+  // directory carved out of a `./src/*` pattern. It has no API to document.
+  const publicExports = Object.fromEntries(
+    Object.entries(manifest.exports).filter(
+      ([, conditions]) => conditions !== null,
+    ),
+  )
+  const declarations = Object.values(publicExports)
     .filter((conditions) => typeof conditions !== "string")
     .map(({ types }) => resolve(directory, types))
   if (declarations.some((file) => !existsSync(file))) {
@@ -305,7 +312,7 @@ const readPublicEntries = (directory, manifest) => {
     )
   }
 
-  const entries = Object.entries(manifest.exports).map(
+  const entries = Object.entries(publicExports).map(
     ([key, conditions]) => {
       const specifier = manifest.name + key.slice(1)
       if (typeof conditions === "string")
