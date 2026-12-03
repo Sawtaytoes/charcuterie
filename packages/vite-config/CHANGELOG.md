@@ -1,5 +1,12 @@
 # @charcuterie/vite-config
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [93f636d]
+  - @charcuterie/tokens@1.11.0
+
 ## 1.2.1
 
 ### Patch Changes

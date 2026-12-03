@@ -1,5 +1,12 @@
 # @charcuterie/storybook-config
 
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [93f636d]
+  - @charcuterie/tokens@1.11.0
+
 ## 0.4.4
 
 ### Patch Changes
