@@ -24,7 +24,7 @@ agreement with a decision that does not need it.
 
 ### What each one actually has, measured 2026-08-02
 
-Swept across every sibling repo in `/mnt/TrueNAS-Apps/Repos` with `rg -uu` and explicit
+Swept across every sibling repo in the fleet’s repositories folder with `rg -uu` and explicit
 `node_modules` / `dist` / `.git` exclusions, because a plain `rg` from a parent directory
 returns zero hits across nested repos and reads identically to "nothing in the fleet does
 this".
@@ -142,7 +142,7 @@ Kevin, when the three were put to him as consumer-less and therefore deferrable:
 > which carry a `description` and nothing that could hold the "Open N folders" control, so
 > the region can render a notification and not an action bar.
 
-Sweep method: `rg -uu` from `/mnt/TrueNAS-Apps/Repos` with
+Sweep method: `rg -uu` from the fleet’s repositories folder with
 `--glob '!**/node_modules/**' --glob '!**/dist/**' --glob '!**/.git/**'`. Without `-uu` the
 nested sibling repos are swallowed by the parent's ignore rules and every query returns
 zero, which is indistinguishable from the answer this decision would otherwise have

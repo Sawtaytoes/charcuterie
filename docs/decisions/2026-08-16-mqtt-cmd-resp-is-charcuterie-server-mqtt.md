@@ -10,7 +10,7 @@
   for the "MQTT is still not in `streams`" clause only. `@charcuterie/server/mqtt`
   remains the published client until `streams` exists.
 **Related:** [prefer an existing package over a new one](2026-08-11-unify-app-shared-logic-into-charcuterie.md),
-[HA MQTT is the scheduler](https://forgejo.octen.dev/sawtaytoes/agentic/src/branch/main/docs/decisions/2026-08-16-ha-mqtt-schedules-over-truenas-cron.md)
+and the private decision to use Home Assistant MQTT for scheduling.
 
 ## Decision
 

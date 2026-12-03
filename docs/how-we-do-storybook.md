@@ -2,7 +2,7 @@
 
 Every app in the fleet that renders `@charcuterie/ui` runs the same Storybook
 setup, so a component looks the same in the design system's Storybook, in the
-app's own, and in the composed site at `storybook.octen.dev`. That setup is the
+app's own, and in the composed Storybook site. That setup is the
 package **`@charcuterie/storybook-config`** — this doc is the model behind it and
 the recipe for adopting it.
 

@@ -35,7 +35,7 @@ the prose table clears AA. The existing SPA pass stays; it exists for a differen
 
 ## Context
 
-Kevin, looking at the composed site at `storybook.octen.dev`:
+The owner, looking at the composed Storybook site:
 
 > *"the Charcuterie docs pages load in light mode until you click a story, and the tables
 > on those pages are unreadable in dark mode"*
@@ -109,7 +109,7 @@ and nothing else ([2026-08-02](2026-08-02-sortabletableheader-toast-and-filedrop
 — *"The header cell, and nothing else"*), so CSS is the only layer that can reach it.
 Ten MDX files render one: `Tokens`, `Menu`, `Button`, `Select`, `Field`, `Toast`,
 `Tooltip`, `Accordion`, `MediaTile`, `SortableTableHeader`. A real `Table` component is
-tracked separately, per Kevin's call; it would not have fixed this page.
+tracked separately, at the owner's request; it would not have fixed this page.
 
 **`!important` again, under the existing exception**
 ([2026-07-31](2026-07-31-important-is-for-storybook-chrome-only.md)) and for the identical

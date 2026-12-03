@@ -76,7 +76,7 @@ The follow-up it endorsed, from that report:
 > onto client-only consumers (rip-deck had to add unused-but-tree-shaken deps). Worth
 > splitting into `./query` (client+provider) vs an openapi subpath.
 
-Live in the fan-out: rip-deck's adoption PR ([#30](https://forgejo.octen.dev/sawtaytoes/rip-deck/pulls/30))
+Live in the fan-out: rip-deck's adoption PR (private Forgejo PR #30)
 added `openapi-fetch` and `openapi-react-query` to `packages/web/package.json` while
 importing neither in source. mux-magic ([#223](https://github.com/Sawtaytoes/mux-magic/pull/223))
 is the one repo that genuinely uses them.

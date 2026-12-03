@@ -77,9 +77,10 @@ Measured 2026-07-31 with `esbuild` from `mux-magic/node_modules` against `rxjs@7
 entry files, `gzip -9`. Reproduce:
 
 ```sh
-cd $(mktemp -d) && ln -s /mnt/TrueNAS-Apps/Repos/mux-magic/node_modules node_modules
+# Set MUX_MAGIC_DIR to the absolute path of the mux-magic checkout.
+cd $(mktemp -d) && ln -s "$MUX_MAGIC_DIR/node_modules" node_modules
 printf 'import{Observable,timer}from"rxjs";import{retry,map,filter,switchMap}from"rxjs/operators";console.log(Observable,timer,retry,map,filter,switchMap)' > a.js
-/mnt/TrueNAS-Apps/Repos/mux-magic/node_modules/.bin/esbuild a.js --bundle --minify --format=esm --outfile=out.js
+"$MUX_MAGIC_DIR/node_modules/.bin/esbuild" a.js --bundle --minify --format=esm --outfile=out.js
 gzip -9 -c out.js | wc -c
 ```
 

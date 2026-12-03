@@ -19,9 +19,10 @@ inline. This was checked against the branch history before pushing, not just at 
 
 Asked which mono to use, the owner named Dank Mono: *"I like Dank Mono for Monospace.
 Yours is good, but I'd prefer what I've chosen in VSCode. It even has ligatures!"* He
-holds a licence, and the purchased archive is on the NAS at
-`/mnt/Bunnies/Kevin/Apps/Fonts/Development/DankMono/`, including a `Web-PS/` woff2 build
-ready for exactly this use.
+holds a licence, and the purchased archive is in the licensed font directory on the NAS,
+including a `Web-PS/` woff2 build ready for exactly this use.
+
+## Evidence
 
 So the blocker is not "can we use it". Reading the EULA that ships with the archive, the
 *use* grant is generous:
@@ -52,7 +53,7 @@ anyone who clones or installs — redistribution regardless of intent.
   stack.** Rejected as a non-answer — it leaves every app that does *not* override with
   no ligatures and no opinion, which is the state M5 exists to end.
 
-## Why Victor Mono specifically
+## Why
 
 It is the closest open-licence analogue to what was actually being asked for. Dank Mono's
 two distinguishing features are ligatures and a genuinely **cursive** italic; Victor Mono

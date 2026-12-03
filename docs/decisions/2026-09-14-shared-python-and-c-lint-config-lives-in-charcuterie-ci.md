@@ -34,7 +34,7 @@ a `.py` or a `.cpp`:
 That was true. ESLint and Biome cover every `.ts` and `.tsx` in eight apps. The decision
 records have `charcuterie-docs-lint`. Python and C++ had nothing at all, in any repo.
 
-The surface, measured on 2026-09-14 across `/mnt/TrueNAS-Apps/Repos`:
+The surface, measured on 2026-09-14 across the fleet’s repositories folder:
 
 | Language | Where | Size |
 | --- | --- | --- |

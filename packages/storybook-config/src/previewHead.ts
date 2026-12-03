@@ -19,7 +19,7 @@ import {
  * document with none of these attributes is not "light scheme" — it
  * is **no theme at all**, every `var(--color-…)` resolves to the
  * empty string, and the page falls through to stock Storybook
- * white. On `storybook.octen.dev` the cold load is the normal case
+ * white. On the composed Storybook site the cold load is the normal case
  * (it deep-links straight at a docs path), so this is load-bearing,
  * not belt-and-braces. See
  * `charcuterie/docs/decisions/2026-08-03-the-theme-axes-are-written-at-preview-bootstrap.md`.

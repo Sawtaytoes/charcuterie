@@ -119,7 +119,7 @@ generates nothing, paints nothing and reports nothing.
 
 ## Evidence
 
-The survey commands were run with `rg -uu` from `/mnt/TrueNAS-Apps/Repos`; a plain `rg` from a
+The survey commands were run with `rg -uu` from the fleet’s repositories folder; a plain `rg` from a
 parent directory is swallowed by ignore rules and returns zero hits across every child repo,
 which is indistinguishable from "the fleet does not do this".
 

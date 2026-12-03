@@ -134,7 +134,7 @@ worked for that test and left the class untouched. This is the second occurrence
   5371–5385, horizon 5366–5384, rip-deck 5362–5370, folio 5353–5360.
 - Fleet sweep for an existing override:
   `rg -uu 'expect:\s*\{|testTimeout|timeout:\s*[0-9_]+' --glob 'playwright.config.ts' --glob 'vitest*.config.ts'`
-  over `/mnt/TrueNAS-Apps/Repos` — five hits, every one a `webServer` timeout.
+  over the fleet’s repositories folder — five hits, every one a `webServer` timeout.
 - `packages/playwright-config/src/index.test.js` and
   `packages/vitest-config/src/index.test.js` assert both branches and the app override.
   `playwright-config` had no suite at all before this; it is now registered in the root

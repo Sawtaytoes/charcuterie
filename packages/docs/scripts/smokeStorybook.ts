@@ -29,7 +29,7 @@
  * `--color-*` under `[data-scheme]` only, so a missing attribute is
  * not "light scheme", it is no theme at all, and the page fell
  * through to stock Storybook white. Structurally invisible here,
- * and the *normal* case on `storybook.octen.dev`, which deep-links
+ * and the *normal* case on the composed Storybook site, which deep-links
  * straight at a docs path. So the pass below opens a story-less
  * docs page in a fresh context and asserts the axes resolve.
  *
@@ -532,7 +532,7 @@ for (const entry of entries) {
 // A fresh context, so nothing above it can have written an
 // attribute, primed a cache, or rendered a story — and a direct
 // `goto` at a story-less docs page, which is how the composed site
-// at `storybook.octen.dev` reaches every one of these.
+// at the composed Storybook site reaches every one of these.
 //
 // Its own browser context rather than its own `page`, because the
 // two share nothing that matters otherwise: same-origin storage is

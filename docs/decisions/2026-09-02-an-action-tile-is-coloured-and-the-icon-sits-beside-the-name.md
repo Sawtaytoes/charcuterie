@@ -192,7 +192,7 @@ signal a browser gives, so the fallback the caller already supplied for "no pict
 this record said it would not.** That draft claimed points-market's per-person CSS colour was
 "a contrast guess" that ten audited hues should replace. It was wrong, and the workspace
 already held the reason: those colours **match the NFC cards the children physically tap**
-([`truenas/docs/decisions/2026-07-20-kid-identity-colors-match-nfc-cards.md`](https://mkdocs.octen.dev/workspace/truenas/docs/decisions/2026-07-20-kid-identity-colors-match-nfc-cards/)).
+(recorded in the private NFC card color decision).
 Swapping in a palette index would have made the picker on the wall disagree with the card in
 the child's hand, which is not a theming change — it is the app contradicting a physical
 object. `Swatch`'s own doc names this exact class of colour: *"a design system owns

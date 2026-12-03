@@ -232,7 +232,7 @@ export const ExternalLinkFooter = (): ReactNode => (
 export const OverflowingContent = (): ReactNode => (
   <>
     <p className="text-content-secondary text-sm">
-      /mnt/Bunnies/Family/Media/Television/Some-Very-Long-Show-Name/Season-01/Some-Very-Long-Show-Name-S01E01-Pilot-2160p-HDR-DTS-HD-MA.mkv
+      /mnt/media/archive/videos/Television/Some-Very-Long-Show-Name/Season-01/Some-Very-Long-Show-Name-S01E01-Pilot-2160p-HDR-DTS-HD-MA.mkv
     </p>
 
     <section
@@ -270,8 +270,8 @@ export const OverflowingContent = (): ReactNode => (
           <tr>
             {[
               "21:04:11",
-              "/mnt/Bunnies/Kevin/Incoming",
-              "/mnt/Bunnies/Family/Media/Television",
+              "/mnt/media/staging/Incoming",
+              "/mnt/media/archive/videos/Television",
               "48,912,338,112",
               "612 MB/s",
               "sha256 ok",

@@ -79,7 +79,7 @@ buys nothing and pays again.
 
 ## Evidence
 
-Measured 2026-07-31 across `/mnt/TrueNAS-Apps/Repos`.
+Measured 2026-07-31 across the fleet’s repositories folder.
 
 `rxjs@^7.8.2` declarations: mux-magic (`core`, `api`, `tools`, `cli`), gallery-downloader
 (`shared-tools`, `web-server`, `sync-scheduler`, `sync-manga`, `download-web-images`),

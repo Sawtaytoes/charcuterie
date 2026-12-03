@@ -1,7 +1,7 @@
 # M3 follow-up: the docs site was broken, and every gate was green
 
 Written after the owner reviewed the M3 build at
-`charcuterie-m3-components-f514.temp.t3code.octen.dev` and reported *"some broken
+a temporary preview and reported *"some broken
 stories and docs pages."* Three defects, all of them invisible to the 278 tests M3
 shipped, plus the variant guidance he asked for in the same breath.
 

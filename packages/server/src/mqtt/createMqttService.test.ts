@@ -317,7 +317,7 @@ describe("createMqttService", () => {
         })
         return client
       },
-      host: "mqtt.octen.dev",
+      host: "mqtt.example.com",
     })
     expect(seen).toEqual([
       { port: 8883, protocol: "mqtts" },
@@ -337,7 +337,7 @@ describe("createMqttService", () => {
         })
         return client
       },
-      host: "homeassistant.octen",
+      host: "broker.example.com",
       port: 1883,
     })
     expect(seen).toEqual([{ port: 1883, protocol: "mqtt" }])
