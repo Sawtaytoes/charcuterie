@@ -443,6 +443,94 @@ test("typing a letter on the page opens it with that letter as the query", async
   })
 })
 
+test("letters typed before the field is focused stay in the query", async () => {
+  const { body } = await mountStory(Interactive)
+
+  const originalFocus = HTMLElement.prototype.focus
+  const focusSpy = vi
+    .spyOn(HTMLElement.prototype, "focus")
+    .mockImplementation(function focusStub(
+      this: HTMLElement,
+      ...args: Parameters<HTMLElement["focus"]>
+    ) {
+      if (this.getAttribute("role") === "combobox") {
+        return
+      }
+
+      return originalFocus.apply(this, args)
+    })
+
+  const press = (init: KeyboardEventInit) => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    )
+  }
+
+  try {
+    // One turn, before paint: the hotkey is still the only listener,
+    // and a later key must not replace the earlier ones.
+    press({ key: "b" })
+    press({ key: "e" })
+    press({ key: "d" })
+
+    const palette = await findPalette(body)
+
+    await waitFor(() => {
+      expect(getField(palette)).toHaveValue("bed")
+    })
+
+    const field = getField(palette)
+
+    expect(field).not.toHaveFocus()
+
+    // The field is mounted and still unfocused. These must not change
+    // the query, and a further letter must still be appended.
+    press({ isComposing: true, key: "a" })
+    press({ ctrlKey: true, key: "k" })
+    press({ altKey: true, key: "e" })
+    press({ key: "k", metaKey: true })
+
+    const claim = (event: Event) => {
+      if (
+        event instanceof KeyboardEvent &&
+        event.key === "z"
+      ) {
+        event.preventDefault()
+      }
+    }
+
+    window.addEventListener("keydown", claim, true)
+    press({ key: "z" })
+    window.removeEventListener("keydown", claim, true)
+
+    press({ key: "x" })
+
+    await waitFor(() => {
+      expect(field).toHaveValue("bedx")
+    })
+
+    expect(body.getByRole("dialog")).toBe(palette)
+  } finally {
+    focusSpy.mockRestore()
+  }
+
+  const field = getField(await findPalette(body))
+
+  field.focus()
+
+  await waitFor(() => {
+    expect(field).toHaveFocus()
+  })
+
+  await userEvent.keyboard("yz")
+
+  await expect(field).toHaveValue("bedxyz")
+})
+
 test("a text field on the page keeps its keys", async () => {
   const { body, canvas } = await mountStory(Interactive)
 
