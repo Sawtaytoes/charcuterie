@@ -177,6 +177,14 @@ export type AgentRegistry = {
   createNode: () => AgentNode
   /** Random for each registry, so a ref from an earlier page load never resolves. */
   generation: string
+  /**
+   * Says a registered descriptor's fields changed without `update`, as
+   * a live descriptor's do when its component commits. A read that
+   * spans a change is thrown away, so it never pairs the marks it read
+   * before the change with fields it reads after. It does not notify
+   * subscribers.
+   */
+  markChanged: () => void
   register: (
     descriptor: AgentEntryDescriptor,
     options?: AgentRegisterOptions,

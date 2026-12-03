@@ -58,6 +58,31 @@ const readers = new WeakMap<
   () => AgentRegistryReader
 >()
 
+const versionReaders = new WeakMap<
+  AgentRegistry,
+  () => number
+>()
+
+/**
+ * A counter that grows on every change a read could see: a node that
+ * registers or releases, an entry's `update`, and `markChanged`. A
+ * read that spans a change is thrown away. Not part of any public
+ * entry point.
+ */
+export const readAgentVersion = (
+  registry: AgentRegistry,
+): number => {
+  const read = versionReaders.get(registry)
+
+  if (!read) {
+    throw new Error(
+      "readAgentVersion: this registry was not made by createAgentRegistry.",
+    )
+  }
+
+  return read()
+}
+
 /** The engine's way in. Not part of any public entry point. */
 export const readAgentNodes = (
   registry: AgentRegistry,
@@ -132,6 +157,8 @@ export const createAgentRegistry = ({
 
   let issuedCount = 0
 
+  let version = 0
+
   const notify = () => {
     for (const listener of listeners) {
       listener()
@@ -181,6 +208,8 @@ export const createAgentRegistry = ({
 
     records.set(node, stored)
 
+    version += 1
+
     notify()
 
     let isReleased = false
@@ -199,6 +228,8 @@ export const createAgentRegistry = ({
         if (records.get(node) === stored) {
           records.delete(node)
         }
+
+        version += 1
 
         notify()
       },
@@ -263,6 +294,10 @@ export const createAgentRegistry = ({
 
     generation,
 
+    markChanged: () => {
+      version += 1
+    },
+
     register: (
       descriptor,
       options = {},
@@ -286,6 +321,8 @@ export const createAgentRegistry = ({
         update: (nextDescriptor) => {
           if (stored?.type === "entry") {
             stored.descriptor = nextDescriptor
+
+            version += 1
           }
         },
       }
@@ -308,6 +345,8 @@ export const createAgentRegistry = ({
       }
     },
   }
+
+  versionReaders.set(registry, () => version)
 
   readers.set(registry, () => ({
     generation,

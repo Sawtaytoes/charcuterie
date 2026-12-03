@@ -638,6 +638,8 @@ const bridge = createAgentBridge(registry, {
   readable entries, so naming one fails as "not found", and no ambiguity list or hint names it.
   **A read started from inside a descriptor callback or `canRead` is refused**, on any registry:
   `snapshot` returns no entries, `query` returns a fixed error, and neither calls anything.
+  **A read that spans a change to the registry is thrown away**, runs once more, and fails closed
+  the same way if the page changed again.
 
 The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
 `allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
@@ -1298,6 +1300,23 @@ Review round 6 of the seam changed these details. None changes a decision.
     anchor, and then merges, all from what that call read. It keeps only that whole result, so
     no shared map is read across a callback. A live or merged descriptor binds each callback to
     the object it came from.
+
+Review round 7 of the seam changed these details. None changes a decision.
+
+21. **A read that spans a page change is thrown away.** A callback can commit a change partway
+    through a read, such as a `flushSync` inside an anchor that moves a part under a hidden
+    region, and capture order alone cannot stop the read from pairing what it saw before with
+    what it reads after. Each registry keeps a version that grows when a node registers or
+    releases, when an entry updates, and on `markChanged`. The seam marks every layout-phase
+    refresh and every contribution. A read whose version changed is thrown away and runs once
+    more; if the version changed again, `snapshot` returns no entries and `query` returns "The
+    page changed during the read. Read it again."
+22. **A composite captures each part whole**: its marks, then its fields, with no page callback
+    between them. The merge never mixes one part's captures.
+23. **Every descriptor property is read once per read**, in the engine and in the seam. The
+    engine reads an entry's `getElement` once and copies its other fields once, and reads each
+    place's label and each row's fields once per read, however many entries they hold. A
+    composite reads each of its own fields once, and binds each callback it captures.
 
 ## Sources
 

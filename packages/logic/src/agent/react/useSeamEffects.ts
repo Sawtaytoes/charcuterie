@@ -21,7 +21,9 @@ export const useSeamLayoutEffect =
 
 /**
  * The latest value, refreshed in the layout phase and never in a
- * render, which React may throw away.
+ * render, which React may throw away. Each refresh marks the registry
+ * changed, so a read that a commit lands inside is thrown away rather
+ * than pairing what it read before the commit with what it reads after.
  *
  * Outside a provider (`scope` is `null`), the effect's dependency
  * never changes, so React schedules no work for it after the first
@@ -33,11 +35,15 @@ export const useScopedLatestRef = <Value>(
 ) => {
   const ref = useRef(value)
 
-  const tracked = scope ? { value } : null
+  const tracked = scope
+    ? { registry: scope.registry, value }
+    : null
 
   useSeamLayoutEffect(() => {
     if (tracked) {
       ref.current = tracked.value
+
+      tracked.registry.markChanged()
     }
   }, [tracked])
 

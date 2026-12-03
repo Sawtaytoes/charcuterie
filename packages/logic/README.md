@@ -305,7 +305,10 @@ policy sees. A secret's error state comes only from `getHasError`, and a secret
 `status` lists no states. The engine never rewrites its own strings, such as kinds,
 actions, and diagnostics, even when a secret spells one. A read started from inside
 `canRead` or a descriptor callback is refused: `snapshot` returns no entries, `query`
-returns an error, and neither calls anything.
+returns an error, and neither calls anything. A read that spans a change to the
+registry, such as a commit inside a callback, is thrown away and runs once more. If the
+page changed again, it fails closed the same way. Call `registry.markChanged()` when a
+registered descriptor's fields change without `update`; the React seam does this for you.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
 a string for `text`, `status`, and `link`, a string or `null` for `singlePicker` and

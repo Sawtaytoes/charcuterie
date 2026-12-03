@@ -114,12 +114,17 @@ export const AgentCompositeScope = ({
 
                 parts.active.set(contributor, contribution)
 
+                // A contribution is a change to the composite's entry.
+                scope.registry.markChanged()
+
                 return () => {
                   if (
                     parts.active.get(contributor) ===
                     contribution
                   ) {
                     parts.active.delete(contributor)
+
+                    scope.registry.markChanged()
                   }
                 }
               },

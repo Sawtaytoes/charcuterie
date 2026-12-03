@@ -193,11 +193,17 @@ type PassReader = {
     record: AgentNodeRecord,
   ) => AgentElement | null
   getIsShown: (record: AgentNodeRecord) => boolean
+  /** A place's label, as the page gave it, trimmed. */
+  getPlaceLabel: (record: AgentNodeRecord) => string
+  getRow: (record: AgentNodeRecord) => RowRead
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
 
+type RowRead = { rowKey: string; rowLabel?: string }
+
 /**
- * Every field of a descriptor, read once. A callback keeps the
+ * Every field of a descriptor but `getElement`, which the pass has
+ * already read, each read once. A callback keeps the
  * descriptor as its receiver, so a class whose methods use `this`, or
  * private fields, reads as it would called on the descriptor itself. A
  * field whose getter throws throws again wherever the pass reads it,
@@ -209,6 +215,10 @@ const copyDescriptor = (
   const view = {}
 
   for (const key of agentDescriptorKeys) {
+    if (key === "getElement") {
+      continue
+    }
+
     const field = attempt((): unknown => {
       const value: unknown = descriptor[key]
 
@@ -239,6 +249,13 @@ const createPassReader = (): PassReader => {
   >()
 
   const shown = new Map<AgentNodeRecord, Attempt<boolean>>()
+
+  const placeLabels = new Map<
+    AgentNodeRecord,
+    Attempt<string>
+  >()
+
+  const rows = new Map<AgentNodeRecord, Attempt<RowRead>>()
 
   const views = new Map<EntryRecord, AgentEntryDescriptor>()
 
@@ -275,6 +292,28 @@ const createPassReader = (): PassReader => {
           record.type !== "place" ||
           record.descriptor.getIsShown?.() !== false,
       ),
+    getPlaceLabel: (record) =>
+      readOnce(placeLabels, record, () =>
+        record.type === "place"
+          ? String(record.descriptor.label).trim()
+          : "",
+      ),
+    getRow: (record) =>
+      readOnce(rows, record, () => {
+        if (record.type !== "row") {
+          return { rowKey: "" }
+        }
+
+        const { rowKey, rowLabel } = record.descriptor
+
+        return {
+          rowKey: String(rowKey),
+          ...(typeof rowLabel === "string" &&
+          rowLabel.trim()
+            ? { rowLabel: rowLabel.trim() }
+            : {}),
+        }
+      }),
     getView: (record) => {
       const known = views.get(record)
 
@@ -771,7 +810,7 @@ const readEntry = (
     ancestry
       .flatMap((one) =>
         one.type === "place"
-          ? [String(one.descriptor.label).trim()]
+          ? [pass.getPlaceLabel(one)]
           : [],
       )
       .reverse(),
@@ -780,19 +819,7 @@ const readEntry = (
   const row = attempt(() => {
     const found = ancestry.find((one) => one.type === "row")
 
-    if (found?.type !== "row") {
-      return undefined
-    }
-
-    const rowLabel = found.descriptor.rowLabel
-
-    return {
-      rowKey: String(found.descriptor.rowKey),
-      rowLabel:
-        typeof rowLabel === "string" && rowLabel.trim()
-          ? rowLabel.trim()
-          : undefined,
-    }
+    return found ? pass.getRow(found) : undefined
   })
 
   if (

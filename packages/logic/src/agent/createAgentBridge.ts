@@ -17,6 +17,7 @@
 import {
   GENERATION_LENGTH,
   readAgentNodes,
+  readAgentVersion,
 } from "./createAgentRegistry.ts"
 import type {
   ReadableEntry,
@@ -101,6 +102,10 @@ export const UNKNOWN_REF_ERROR =
 /** A `query` started inside another read. See `selectReadableEntries`. */
 export const NESTED_READ_ERROR =
   "A read cannot start inside another read."
+
+/** A `query` whose page changed during the read, twice in a row. */
+export const PAGE_CHANGED_ERROR =
+  "The page changed during the read. Read it again."
 
 /** Every name that fits nothing the agent may read. */
 export const UNKNOWN_NAME_ERROR =
@@ -250,17 +255,35 @@ export const createAgentBridge = (
 ): AgentBridge => {
   const state = createProjectionState()
 
-  /** `null` for a read started inside another read: it is refused. */
+  /**
+   * One read, checked against the registry's version: a callback that
+   * commits a change partway through a read can pair what the read saw
+   * before it with what it reads after, so a read that spans a change
+   * is thrown away whole. It runs once more, and fails closed with the
+   * reason, a fixed diagnostic, if the page changed again.
+   */
   const readEntries = () => {
-    const { generation, nodes } = readAgentNodes(registry)
+    for (let pass = 0; pass < 2; pass += 1) {
+      const version = readAgentVersion(registry)
 
-    const read = selectReadableEntries(
-      nodes,
-      canRead,
-      state,
-    )
+      const { generation, nodes } = readAgentNodes(registry)
 
-    return read && { ...read, generation }
+      const read = selectReadableEntries(
+        nodes,
+        canRead,
+        state,
+      )
+
+      if (!read) {
+        return NESTED_READ_ERROR
+      }
+
+      if (readAgentVersion(registry) === version) {
+        return { ...read, generation }
+      }
+    }
+
+    return PAGE_CHANGED_ERROR
   }
 
   /** `place` only where it does work: a shared label, or a closed place. */
@@ -277,7 +300,8 @@ export const createAgentBridge = (
   const snapshot = () => {
     const read = readEntries()
 
-    if (!read) {
+    // A refused or changed read lists nothing; `query` says why.
+    if (typeof read === "string") {
       return []
     }
 
@@ -361,8 +385,8 @@ export const createAgentBridge = (
 
     const read = readEntries()
 
-    if (!read) {
-      return { error: NESTED_READ_ERROR }
+    if (typeof read === "string") {
+      return { error: read }
     }
 
     const { entries, generation, guard } = read
