@@ -148,7 +148,7 @@ type AgentEntryDescriptor = {
   getChoices?: () => readonly AgentChoice[]
   getCompletion?: () => AgentCompletion | undefined  // see "Outcomes"
   opener?: () => Element | null     // only when a real opener exists
-  isPlace?: boolean                 // this entry names a place for what is inside it
+  // plus read-only getters: the computed name, error, description, range, and status table
 }
 
 type AgentChoice = {
@@ -163,7 +163,9 @@ type AgentChoice = {
 `useAgentEntry` registers the descriptor in an effect and releases it on unmount. It reads the
 descriptor through a latest-ref, so it never re-registers when props change. A place, such as a
 tab panel or an accordion section, provides a nested context, so an entry knows its **logical**
-parent even when a portal moves it in the DOM.
+parent even when a portal moves it in the DOM. The registry holds places and rows as their own
+nodes, and an entry names one as its parent. A component that is also a place, such as a dialog,
+registers both.
 
 ### The authoritative read and the commit path
 
@@ -242,7 +244,7 @@ A `status` entry carries `states`, every state in its machine, and `next`, the s
 the current one. Both come from the transition table, which the registering code already has.
 
 ```json
-{ "ref": "k7qc12", "kind": "status", "component": "Status", "label": "Save status",
+{ "ref": "k7q2m9x4b1zac12", "kind": "status", "component": "Status", "label": "Save status",
   "value": "idle", "states": ["idle", "loading", "success", "error"], "next": ["loading"],
   "actions": [] }
 ```
@@ -261,18 +263,22 @@ on `error` (see [Outcomes](#outcomes-completed-pending-and-failed)).
 
 ```ts
 type AgentSnapshotEntry = {
-  ref: string                  // "k7qc7"; never reused, even after a reload
+  ref: string                  // "k7q2m9x4b1zac7"; never reused, even after a reload
   kind: AgentKind
   component: string
   label: string
   place?: string               // "Notifications > Email", when it disambiguates or is closed
   row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value: string; label: string; confirm?: string }[]  // 10 or fewer
+  choices?: readonly { value: string; label: string; isDisabled?: true; confirm?: string }[]  // 10 or fewer
   choiceCount?: number         // more than 10; read them with query({ within })
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
   error?: string               // the control's error text; never for a secret
+  hasReadFailure?: true        // a descriptor callback threw; its message is never shown
+  isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
+  isPlaceWithheld?: true       // the place path, whole, held a secret or hidden text
+  description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
   isValueWithheld?: true       // the current value is a hidden choice
   confirm?: string             // the sentence a person must agree to
@@ -392,9 +398,11 @@ make every picker ambiguous. So **a composite registers one descriptor**:
 
 ### Refs
 
-A ref names **one registration**. Its form is `<generation>c<counter>`, such as `k7qc12`. The
-generation is random for each document load and each registry, and the counter only grows, so a
-ref is **never reused**, even after a reload or a remount. A stale ref fails as `k7qc12 is gone`.
+A ref names **one registration**. Its form is `<generation>c<counter>`, such as `k7q2m9x4b1zac12`.
+The generation is 12 random letters and digits for each document load and each registry, and the
+counter only grows, so a ref is **never reused**, even after a reload or a remount. A stale ref
+fails exactly as a ref that never existed does: `That ref is not on this page.` A target shaped
+like a ref is only ever read as a ref, never as a name.
 It never retargets to a new entry with the same name. When a row is replaced, its entries get new
 refs, and a step bound to an old ref fails. **Test:** a ref taken before a reload is rejected
 after it.
@@ -464,7 +472,7 @@ and canonical arguments: a choice's label becomes its value, and a row's label b
    already waiting, so this commit-time check is what does. The same check runs before every
    reveal's commit.
    The state checks run here: a status transition must be legal now, and a choice must be
-   enabled now. Any difference fails the step with the reason: `k7qc9 changed while waiting for
+   enabled now. Any difference fails the step with the reason: `k7q2m9x4b1zac9 changed while waiting for
    the person: its row was replaced.` An overlay that turns another overlay `inert` makes the
    lower one's entries fail this check.
 4. **Commits** through the descriptor's commit path, with the change-source flag set.
@@ -701,7 +709,8 @@ The projection:
 6. **Scrubs, as a backstop only**, any emitted string for the values that secret fields hold or
    held earlier in the page's life. It cannot be relied on for short values, so the allowlist
    above is the rule. An app that echoes a secret into a field that is not secret is a bug the
-   guide names.
+   guide names. Its limits: it finds only exact matches of 4 or more characters in text, and it
+   never scrubs a number value, because a number that equals a secret number can be legitimate.
 
 **Transport traces.** The engine's output is already projected, so a transport that logs only
 outputs logs nothing secret. Transports must not log **inputs**: a step that fills a secret
@@ -1087,6 +1096,101 @@ code:
 
 Phase 7 also gains a test that an earlier Save's success cannot complete a new press. Phase 8
 gains a check that the first snapshot lets a model find the deferred confirmation.
+
+## What changed when phase 2 was built
+
+Building the engine changed three details. None changes a decision.
+
+1. The snapshot entry gains `description`. The projection already treats description text as
+   allowlisted free text, so the entry needs a field for it. A secret never gets one.
+2. A choice gains `isDisabled`, which `AgentChoice` already carried. Without it, an agent would
+   offer a choice that `act` must refuse.
+3. Places and rows are their own registry nodes, not an `isPlace` flag on an entry. A row is not
+   an entry at all, and a tab panel is a place with no entry of its own.
+
+The first independent review of the engine found nine defects. Their fixes change these details,
+and none changes a decision:
+
+4. **`query` matches only what `snapshot` would show.** The projection builds one safe view of
+   every name, place, row, and choice, and matching and diagnostics use only that view.
+5. **Names have a contract.** A `label` prop, a place's label, and a row's label are author text:
+   no user data, and no text from a hidden region. A secret entry whose name holds its own value,
+   at any length, and a computed name that holds a secret value or hidden text the engine knows,
+   are withheld: `label` is empty and the entry says `isNameWithheld: true`.
+6. **A secret's error is a fact.** The descriptor gains `getHasError`, and the engine never reads
+   a secret's error text.
+7. **A callback that throws never reaches an output.** A failed content read says
+   `hasReadFailure: true`. A failed read of marks, a name, a place, or `canRead` drops the entry. A
+   choice list that cannot be read withholds the value, because the value might be a hidden choice.
+8. **A parent resolves by its handle when the engine reads.** A child under a released or foreign
+   parent is left out, not attached at the root.
+9. **No diagnostic quotes the agent's own text.** The scrubber would redact a quoted secret, and a
+   reply that differs when a guess is right would let an agent test a password. Every ref the agent
+   cannot use gets the same answer.
+10. A visible choice that shares a hidden choice's value is hidden with it, every `cc-`
+    autocomplete token is secret, and the package's `./src/*` export excludes `./src/agent/*`.
+
+Review round 2 of the engine changed these details. None changes a decision.
+
+11. **`canRead` decides from the page's own names**, before any scrubbing. A scrubbed place let a
+    secret that spelled `Billing` turn the README's policy from a denial into an allow.
+12. **A secret `status` lists no `states` and no `next`.** Which next states it lists would tell
+    its current state.
+13. **The engine scrubs each page string as it reads it, and never its own strings.** The final
+    pass over a whole result is gone: a secret that spelled `page`, `setValue`, or `redacted`
+    rewrote a diagnostic, an action, or the marker. The scrubber also makes one pass, so it never
+    rewrites a marker it has just written.
+14. **A value is compared with hidden choices as it is, blanks included**, so a hidden choice
+    whose value is `""` is withheld too.
+15. **A secret's `getError` is never called**, and every callback result is copied inside its
+    guard, so a getter on a returned range, choice, or value cannot throw later. An entry of an
+    unknown `kind` is dropped.
+16. **The package exports one `./src/<directory>/*` pattern for each shipped directory but
+    `agent`**, in place of `./src/*`. Node accepted `./src//agent/...` under the old wildcard. The
+    isolation test now walks every source file that `pnpm pack` ships, the conformance harness
+    included.
+
+Review round 3 of the engine changed these details. None changes a decision.
+
+17. **The engine checks every string it joins from page text, whole, and never rewrites it.** Each
+    piece of a place path or an ambiguity message passed its own checks, but `Billing` and
+    `Settings` can make the secret `Billing > Settings`. A place path that holds a secret or hidden
+    text is left out, with `isPlaceWithheld: true`. An ambiguity message that would hold one names
+    refs only.
+18. **A read must match its kind's wire shape**, from the kinds table above, or it is a read
+    failure. An object's keys, a `toString`, or a getter never reach an output.
+19. **A computed name is checked for every secret at any length**, not only by whole words, and for
+    the labels of hidden entries.
+20. **Every callback runs once per read.** `getChoices` is read once, and that one result decides
+    hidden values, value withholding, and output.
+
+CI found one more detail after round 3. It does not change a decision.
+
+21. **An ambiguity message checks each entry's own description**, its name and where it sits, and
+    not the refs or the text between entries. The engine writes those, so a secret that spells a
+    ref no longer changes the answer. The leak property also counts text that a secret or a
+    hidden label repeats as forbidden only after the engine has read it there.
+
+Review round 4 of the engine changed these details under rule 6, the backstop. None changes a
+decision.
+
+22. **The cheap exact cases are caught.** An ambiguity message is checked whole as well as by
+    description, with the engine's own text left out. A computed name that is exactly a hidden
+    entry's punctuation-only label, such as `???`, is withheld. A visible choice that repeats a
+    hidden choice's label is hidden with it. Numbers that equal a secret number stay, and the
+    4-character threshold stays.
+
+Review round 5 of the engine changed these details. None changes a decision.
+
+23. **Every node callback runs once per read.** One projection pass reads each node's `getElement`
+    and each place's `getIsShown` once, and reuses the answer for the hidden check, the secret
+    check, and every entry under that node. An element that changes between calls can no longer
+    give the secret check a different answer from the hidden check.
+24. **A visible choice that repeats a hidden choice's label is withheld as a value too**, as one
+    that repeats a hidden choice's value already was.
+25. **The engine's own text is exempt only where it sits.** The whole-message check tracks where
+    each copy of a secret or hidden text sits. A copy wholly inside the engine's own text is not
+    counted. A copy that reaches into page text is, even if another copy sits in engine text.
 
 ## Sources
 

@@ -26,7 +26,7 @@
  * decision](../../../docs/decisions/2026-08-13-the-openapi-seam-is-its-own-subpath-not-part-of-query.md).
  *
  * House convention: this barrel is the entry; deep imports stay
- * available via the package's `"./src/*"` entry for budget-sensitive
+ * available via the package's `"./src/query/*"` entry for budget-sensitive
  * consumers.
  */
 

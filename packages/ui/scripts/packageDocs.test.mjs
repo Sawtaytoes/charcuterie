@@ -283,3 +283,24 @@ test("refuses to generate a page containing private prose", () => {
     },
   )
 })
+
+test("skips an export the package refuses with null", () => {
+  withFixture("export {}", (directory) => {
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({
+        name: "@charcuterie/fixture",
+        version: "1.0.0",
+        exports: {
+          ".": { types: "./dist/index.d.ts" },
+          "./src/*": "./src/*",
+          "./src/internal/*": null,
+        },
+      }),
+    )
+    const index =
+      createPackageDocs(directory).get("README.md")
+    expect(index).toContain("@charcuterie/fixture/src/*")
+    expect(index).not.toContain("src/internal")
+  })
+})
