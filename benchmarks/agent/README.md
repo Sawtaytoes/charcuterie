@@ -32,8 +32,8 @@ whether the Chromium sandbox was enabled.
 
 To try the screen by hand after building the library, run
 `pnpm --filter @charcuterie/agent-benchmark dev` and open the printed loopback URL.
-The checker unit test runs with `pnpm test`. CI runs the unit test without launching
-the fixture, an agent, or a browser for the benchmark.
+Run the checker unit test with `pnpm --filter @charcuterie/agent-benchmark test:checker`.
+CI runs this command without launching the fixture, an agent, or a browser for the benchmark.
 
 ## Metrics
 

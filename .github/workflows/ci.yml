@@ -181,6 +181,7 @@ jobs:
       - run: pnpm build
       # `pnpm test` is bare `vitest` for local watch mode; CI needs run-once.
       - run: pnpm vitest run
+      - run: pnpm --filter @charcuterie/agent-benchmark test:checker
       # Prove the same security patch works in the standalone pnpm-installed tools.
       - run: pnpm --dir packages/ci/src/vrt install --frozen-lockfile --store-dir "$HOME/.cache/pnpm/store"
       - run: pnpm test:security
