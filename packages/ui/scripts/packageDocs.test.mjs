@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { readdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join, posix, resolve } from "node:path"
 
 import { expect, test } from "vitest"
@@ -9,19 +9,29 @@ import {
 } from "../../../scripts/packageDocs.mjs"
 
 const packages = resolve(import.meta.dirname, "../..")
+const skillFiles = [
+  "skills/charcuterie/SKILL.md",
+  "skills/charcuterie/references/build-a-screen.md",
+  "skills/charcuterie/references/create-a-component.md",
+]
+
+// The UI pack check took 20.9s under the browser suite's CI load with
+// npm's dry run. Keep at least four times that budget on the shared runner.
+const ciTimeout = 90_000
 
 test.each(["ui", "logic", "tokens"])(
   "%s ships current offline docs and resolves their links",
   (name) => {
     const directory = join(packages, name)
     const expectedDocs = createPackageDocs(directory)
-    const [pack] = JSON.parse(
+    const pack = JSON.parse(
       execFileSync(
-        "npm",
+        "pnpm",
         ["pack", "--dry-run", "--json", "--ignore-scripts"],
         {
           cwd: directory,
           encoding: "utf8",
+          timeout: process.env.CI ? 60_000 : 15_000,
         },
       ),
     )
@@ -38,36 +48,29 @@ test.each(["ui", "logic", "tokens"])(
         .sort(),
     ).toEqual(expectedPaths.sort())
 
-    for (const [file, expected] of expectedDocs) {
-      expect(
-        readFileSync(join(directory, "docs", file), "utf8"),
-        `Rebuild stale docs/${file}`,
-      ).toBe(`${expected}\n`)
-    }
-
-    const skillFiles =
-      name === "ui"
-        ? [
-            "skills/charcuterie/SKILL.md",
-            ...readdirSync(
-              join(
-                directory,
-                "skills/charcuterie/references",
-              ),
-            ).map(
-              (file) =>
-                `skills/charcuterie/references/${file}`,
-            ),
-          ]
-        : []
-    if (name === "ui") expect(skillFiles).toHaveLength(3)
-    for (const file of [...expectedPaths, ...skillFiles]) {
-      expect(packedPaths.has(file), file).toBe(true)
-      const text = readFileSync(
+    const failures = []
+    for (const file of [
+      ...expectedPaths,
+      ...(name === "ui" ? skillFiles : []),
+    ]) {
+      if (!packedPaths.has(file)) {
+        failures.push(`Tarball is missing ${file}`)
+        continue
+      }
+      const contents = readFileSync(
         join(directory, file),
         "utf8",
       )
-      for (const [, , , , , target] of text.matchAll(
+      const expected = expectedDocs.get(
+        file.slice("docs/".length),
+      )
+      if (
+        expected !== undefined &&
+        contents !== `${expected}\n`
+      ) {
+        failures.push(`Rebuild stale ${file}`)
+      }
+      for (const [, , , , , target] of contents.matchAll(
         markdownLinks,
       )) {
         if (
@@ -80,12 +83,11 @@ test.each(["ui", "logic", "tokens"])(
           dirname(file),
           target.split("#")[0],
         )
-        expect(
-          packedPaths.has(path),
-          `${file} links to missing ${path}`,
-        ).toBe(true)
+        if (!packedPaths.has(path))
+          failures.push(`${file} links to missing ${path}`)
       }
     }
+    expect(failures).toEqual([])
   },
-  20_000,
+  process.env.CI ? ciTimeout : 20_000,
 )

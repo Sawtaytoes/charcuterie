@@ -36,6 +36,6 @@ already on disk.
 ## Evidence
 
 The package docs test regenerates the expected pages from the current
-declarations, checks their contents, and uses the npm pack file list to
+declarations, checks their contents, and uses the pnpm pack file list to
 verify the published docs, skill, and relative links. The build fails
 when an exported component or hook has no documentation or example.
