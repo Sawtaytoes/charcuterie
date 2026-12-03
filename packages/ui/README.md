@@ -3,6 +3,11 @@
 The components. Look from `@charcuterie/tokens`, state from `@charcuterie/logic`, and ARIA
 that Playwright and an AI agent can actually drive.
 
+For the installed version, open `node_modules/@charcuterie/ui/docs/README.md`.
+Use `node_modules/@charcuterie/ui/skills/charcuterie/SKILL.md` to choose components,
+build a screen, or add a shared component. Read the skill in place so its relative
+links resolve to the installed docs.
+
 M3 ships the **P0 pure-presentation** set: `Spinner`, `Skeleton`, `Button`, `IconButton`,
 `Badge`, `ProgressBar`, `ProgressCard`, `EmptyState`, `Card`, `LiveStatusIndicator`, `MediaTile` — plus
 `VisuallyHidden`, which the first three of those need. M4 adds the overlays: `Modal`,

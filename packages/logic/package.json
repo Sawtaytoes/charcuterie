@@ -70,11 +70,12 @@
     }
   },
   "files": [
+    "docs",
     "dist",
     "src"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node ../../scripts/packageDocs.mjs",
     "prepack": "pnpm build",
     "test": "vitest",
     "typecheck": "tsc --noEmit"
