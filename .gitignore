@@ -43,3 +43,8 @@ __screenshots__
 # Local build outputs and package-store cache.
 .turbo
 .pnpm-store
+
+# Version-matched package documentation is generated at build time.
+/packages/ui/docs/
+/packages/logic/docs/
+/packages/tokens/docs/

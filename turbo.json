@@ -5,7 +5,8 @@
     "tsconfig.base.json",
     "pnpm-workspace.yaml",
     "patches/**",
-    "scripts/build.mjs"
+    "scripts/build.mjs",
+    "scripts/packageDocs.mjs"
   ],
   "globalEnv": [
     "CHARCUTERIE_BUILD_RUNTIME",
@@ -13,6 +14,37 @@
     "CI"
   ],
   "tasks": {
+    "@charcuterie/ui#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "docs/**", "*.tsbuildinfo"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/docs/src/BuildingAnApp.mdx",
+        "!dist/**",
+        "!docs/**",
+        "!*.tsbuildinfo"
+      ]
+    },
+    "@charcuterie/logic#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "docs/**", "*.tsbuildinfo"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!docs/**",
+        "!*.tsbuildinfo"
+      ]
+    },
+    "@charcuterie/tokens#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "docs/**", "*.tsbuildinfo"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!docs/**",
+        "!*.tsbuildinfo"
+      ]
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "*.tsbuildinfo"],
