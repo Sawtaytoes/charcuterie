@@ -1346,6 +1346,22 @@ Review round 9 of the seam changed these details. None changes a decision.
     from item 24 stays. A page that does not change is read once, each callback once. This
     replaces item 24 in a DOM.
 
+Review round 10 of the seam changed these details. None changes a decision.
+
+28. **Both checks run in a DOM, because the observer cannot see inside a shadow root or an
+    iframe.** A mutation there produces no record on the document's observer. So every read
+    also checks, from the DOM alone, each element whose marks it sampled, and each node a
+    computed name's text came from. Changes inside shadow roots and iframes are caught only
+    through that recheck. Item 27 no longer replaces item 24.
+29. **Marks cross shadow roots and iframes.** A mark read for an element is carried on past a
+    shadow root to its host, and past a same-origin iframe's document to its `<iframe>`, so a
+    mark on a host or anything above it covers what is inside.
+30. **A computed name is built with `readAgentText`.** It returns a node's text without any
+    element that is `hidden`, `aria-hidden="true"`, or inside `data-agent-hidden`, across shadow
+    roots and iframes. During a read, it remembers each node and its text, and the read checks
+    them again at its end. This is the first piece of the narrow naming function in "Where a
+    label comes from"; a `getLabel` built any other way is not rechecked.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

@@ -17,6 +17,7 @@
 export { createAgentBridge } from "./createAgentBridge.ts"
 export type { AgentRegistryOptions } from "./createAgentRegistry.ts"
 export { createAgentRegistry } from "./createAgentRegistry.ts"
+export { readAgentText } from "./marks.ts"
 export { REDACTED } from "./projection.ts"
 export type {
   AgentBridge,
