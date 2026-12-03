@@ -1,5 +1,11 @@
 # @charcuterie/agent-benchmark
 
+## 0.0.2
+
+### Patch Changes
+
+- @charcuterie/ui@4.31.1
+
 ## 0.0.1
 
 ### Patch Changes
