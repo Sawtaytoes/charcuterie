@@ -1,4 +1,4 @@
-# The agent bridge is an opt-in registry the components feed, over the state kinds' own commands
+# The agent bridge is an opt-in registry the components feed, through their own commit paths
 
 - **Status:** Proposed
 - **Date:** 2026-12-03
@@ -16,39 +16,48 @@ that later pull requests must not reopen without a new record:
 1. **Placement.** The engine is `@charcuterie/logic/agent` and reaches nothing. The registry
    seam is `@charcuterie/logic/agent/react` (later `…/agent/preact`) and reaches only its
    framework. `ui` imports only the seam. `tokens ← logic ← ui` stands, and `logic/preact`
-   never reaches `react`.
+   never reaches `react`. Each new subpath joins `optimizeDeps.include` in the pull request that
+   adds it.
 2. **The cores do not change.** No core gains a member, and the store seam keeps its three. The
-   hooks also return their core's `getState`, which is additive.
+   React hooks also return their core's `getState`. The Preact hooks get it only in a later
+   phase, with slatecast measured before and after.
 3. **Opt-in, and free when unused.** Nothing registers until the app renders
-   `AgentRegistryProvider`. Without it, a component's `useAgentEntry` call reads a `null`
-   context and returns. Registration runs in an effect, so Satori and server renders never
-   register. slatecast pays nothing.
-4. **Components feed the registry, one call each.** A component registers its label, its
-   element, its choices, and its kind. The kind supplies the verbs: one small set for every
-   kind (`setValue`, `clear`, `setChecked`, `toggle`, `add`, `remove`, `open`, `close`,
-   `press`, `expect`, and, by opt-in, `transitionTo` and `reset`). `RovingFocus` gets no entry.
-   `Status` is read only by default.
-5. **The value is the intent.** A picker's value is `selectedValue ?? pendingValue`, and its
-   choices come from its data when it has data. So a closed `Picker` is read and set without
-   opening. Closed `Tabs` panels and `Accordion` sections stay mounted, so they are in the
-   snapshot, and `query` never changes the page.
-6. **`act` validates every mounted target before the first step runs**, and reports every
-   failing step at once. Earlier steps stay applied after a failure in the middle, with **no
-   rollback**. A `set` whose value did not take fails its step, so a save step can go last.
-7. **Labels** are the component's string label, or else its accessible name. A place path such
-   as `"Email > Deploy failures"` picks between look-alikes. A name that fits two entries fails,
-   **even when one fits exactly**.
-8. **Permissions.** `allow` is policy; a separate `askPerson` answers confirmations. The marks
-   are `data-agent-confirm`, `data-agent-hidden`, and `data-agent-secret`, and they resolve
-   through DOM ancestors, then the portal owner chain. A `Button` with `intent="danger"` needs a
-   person. Password, one-time-code, and card fields are secret without a mark. Secrets are
-   redacted in the engine, before any transport.
-9. **Posture: allow by default, inside the opt-in.** A transport whose agent the app did not
-   write (WebMCP and the MCP server) requires `allow`.
-10. **Transports, in this order:** an in-page object that the app exposes explicitly, a
-    Playwright helper, WebMCP (experimental), and an MCP server that drives its own headless
-    browser.
-11. **Wire field names follow the `is`/`has` rule:** `isDisabled`, `isShown`, `isOk`.
+   `AgentRegistryProvider`. Registration runs in an effect, so Satori and server renders never
+   register. Byte costs stay provisional until the pull requests that measure them.
+4. **Each component registers once, with an authoritative read and its own commit path.** A
+   component-owned value (`Tabs`, `RadioGroup`, `SegmentedControl`, `Accordion`) is read from
+   its core, as the component renders it. A caller-owned value (`Picker`, `CatalogPicker`, and
+   overlay visibility) is read from the caller's latest prop. A DOM-owned value is read from the
+   element. A change runs the handler a person's action runs, and a caller-owned change counts
+   only when the caller passes the new value back. `Listbox` and `Combobox` used directly
+   register no value entry. A composite registers **one** descriptor, and its parts contribute.
+5. **One verb set for every kind.** `RovingFocus` gets no entry. `Status` is read only by
+   default, and it serves as a completion signal.
+6. **`act` has two stages of checks.** Static checks cover every step before any step runs, and
+   report every failure at once. State checks (availability, legality, marks, and identity) run
+   on each step right before its commit, and again after any wait for approval. Each step binds
+   to a ref and canonical arguments. A deferred step must appear within the scope an earlier
+   step revealed. A full-document navigation must be the last step.
+7. **Outcomes are completed, pending, failed, or navigated.** A pending step stops the call.
+   Durable success comes only from a completion signal the app supplies. There is **no
+   rollback**; a failed step reports the changes it applied.
+8. **Identity.** Labels are a string label prop or the accessible name, built after hidden text
+   is removed. Each overlay keeps its naming contract. Rows are explicit scopes with stable keys.
+   A ref is never reused. A name that fits two entries fails, **even when one fits exactly**.
+9. **Permissions.** `allow` is write policy, `canRead` is read policy, and `askPerson` answers
+   confirmations. The marks are `data-agent-confirm`, `data-agent-hidden`, and
+   `data-agent-secret`. Item types gain an `agent` field, so a choice carries its policy; a
+   choice without one is reached only on the rendered, checked path. A reveal runs the same
+   policy as a direct step. A `Button` with `intent="danger"` needs a person.
+10. **One output projection** builds every output. It drops hidden text, suppresses a secret's
+    error, description, and choices, and scrubs secret values from every string.
+11. **Posture.** Writes by the app's own agent are allowed by default inside the opt-in. Every
+    exposed transport has its own read **and** write scope, composed with the app's policy, so it
+    can narrow and never widen.
+12. **Transports, in this order:** an in-page object for development and test builds only, a
+    Playwright helper over it, WebMCP (experimental, scope required), and an MCP server that
+    drives its own headless browser with an authenticated agent session.
+13. **Wire field names follow the `is`/`has` rule:** `isDisabled`, `isShown`, `isOk`.
 
 ## Context
 
@@ -58,58 +67,62 @@ components and measured one settings task at 17 tool calls and about 290K tokens
 tools, against 2 calls and about 22K tokens through the bridge. The same UI SDK screen driven by
 browser tools cost as much as the other libraries, so the gain comes from the bridge.
 
-Charcuterie fits that idea well. Its state kinds have fixed command sets
-([five kinds](2026-07-29-five-state-kinds.md)). Its hooks are uncontrolled, so a command is the
-only way to push a value ([uncontrolled hooks](2026-07-29-logic-hooks-are-uncontrolled.md)).
-Every component already has a tested accessible name (`expectAgentDrivable`).
+Charcuterie's state kinds have fixed command sets ([five kinds](2026-07-29-five-state-kinds.md)),
+its closed tabs and sections stay mounted, and every component has a tested accessible name. But
+a core is not always the source of truth: `Picker` renders from its caller's `value`, `Listbox`'s
+core is only a seed, and `Combobox` keeps its selection in React state.
+
+The first draft of this record said that a picker's value is always its core's intent. Review
+round 1 showed that this lets a closed `Picker` report success while the app keeps the old value.
+Item 4 replaces that rule before the record was ever accepted.
 
 ## Why
 
-**A registry the components feed, not the cores.** A core holds values, not words: it has no
-label, no element, and no text for its choices. Registration in the cores would put a DOM-shaped
-concept into `logic/core`, which must stay free of the DOM for Satori. The entry is also a
-component, not one kind: `Tabs` composes a `SinglePicker` and a `RovingFocus`, and an agent
-should see one tab bar.
+**A registry the components feed, not the cores.** A core holds values, not words, and for a
+caller-owned component it does not hold the value at all. The entry is also a component, not one
+kind: `Tabs` composes two kinds, and a `Picker` composes three components.
 
-**A provider, not a global.** A global registry, as the UI SDK uses, makes every app pay for
-bookkeeping whether or not an agent ever connects. It also leaks state across tests. A provider
-makes the opt-in visible in the app's code and scopes each test.
+**The component's own commit path.** Calling a core around a component would skip the caller's
+callback, or leave a seed core out of step with what the trigger shows. Reusing the handler a
+person's action runs means the app sees the same callbacks in the same order.
 
-**No cancel hook.** The UI SDK lets a change callback cancel. Ours would change six cores'
-`onChange` signatures, their reference models, and the conformance suite, and it would turn an
-observer into a gate. `allow` refuses before anything changes, and a revert inside `onChange`
-fails the step through the read-back.
+**A provider, not a global.** A global registry makes every app pay for bookkeeping whether or
+not an agent ever connects, and it leaks state across tests.
 
-**No rollback.** A change has already reached the app, and the app may already have sent a
-request. Some verbs have no inverse. Validation-first prevents the common failure instead.
+**No cancel hook.** It would change six cores' `onChange` signatures and turn an observer into a
+gate. `allow` refuses up front, and a caller that does not accept a change fails the read-back.
 
-**Two permission callbacks.** The UI SDK's own docs warn that an `allow` which returns `true`
-without reading `step.confirm` answers yes for the person. With `askPerson` apart from `allow`,
-that mistake cannot be written.
+**No rollback.** A change has already reached the app, and some verbs have no inverse.
 
-**Allow by default, inside an opt-in.** With deny by default, every app would write
-`allow: () => true` on its first day, which hides the one decision that matters. The fail-closed
-rules (marks, danger, secrets, and a required `allow` for outside agents) hold no matter what
-`allow` returns.
+**State checks right before the commit.** Earlier steps and a person's approval take time. An
+entry can be disabled, made `inert` by a stacked overlay, or replaced in that time, so a check
+made before the call began proves nothing about the moment of the commit.
+
+**Reads are scoped too.** `snapshot` and `query` disclose values, choices, and row text, so a
+transport that gates only writes still leaks.
 
 **Alternatives rejected:** a separate `@charcuterie/agent` package (it would version apart from
 the kinds it reads); the seam in `logic`'s main entry (a subpath keeps the `sourceRules` graph
-exact); an `agent` option on each hook (the entry is the component); remembered off-page
-entries (our closed tabs never leave the page); and a step that opens a list to read its items
-(our pickers' choices are data).
+exact); an `agent` option on each hook (the entry is the component); remembered off-page entries
+(our closed tabs never leave the page); a step that opens a list to read its items; truncated
+row text as row identity (it can collide or change); and one `allow` for both policy and
+confirmation (it can answer for the person).
 
 ## Evidence
 
 - The design: [the agent bridge design](../2026-12-03-agent-bridge-design.md), with its delivery
-  plan and its open questions for the owner.
-- UI SDK agent docs, <https://ui-sdk.dev/docs/agents>, read from `@ui-sdk/core`
-  0.1.0-beta.23 (`docs/agents.md`, `skills/ui-sdk/references/agent-ready.md`), and its pull
-  request 1106, <https://github.com/vercel-labs/ui/pull/1106>.
+  plan, its open questions for the owner, and its review round 1 changes.
+- `Listbox.tsx` creates `useSinglePicker` with no `onChange`, and its `chooseValue` calls
+  `picker.select`, `onSelect`, and `onDismiss` in that order. `Picker.tsx` renders the trigger
+  from its `value` prop. `Combobox.tsx` keeps `selected` in `useState`.
 - `PanelTabs.tsx` and `AccordionSection.tsx` render closed panels with `hidden` rather than
-  unmounting them. `Picker` and `Listbox` take their choices as `options`, with `textValue` for
-  rich labels.
-- WebMCP is a Community Group draft whose entry point moved from `navigator.modelContext` to
-  `document.modelContext`: <https://webmachinelearning.github.io/webmcp/>.
+  unmounting them. `OverlayPanel.tsx` sets `inert` on every overlay panel but the top one.
+- `Menu.tsx`'s `MenuItem` has no policy field, and `MenuAction.tsx` forwards no item attributes.
+- `statusMachines.ts`' `asyncTransitions` allows `idle → loading → success`, so status legality
+  must be checked against the state at each step, not against the state when the call began.
+- UI SDK agent docs, <https://ui-sdk.dev/docs/agents>, read from `@ui-sdk/core`
+  0.1.0-beta.23, and its pull request 1106, <https://github.com/vercel-labs/ui/pull/1106>.
+- WebMCP draft: <https://webmachinelearning.github.io/webmcp/>.
 
-This record moves to **Accepted** after an independent review of the design. The owner's
-answers to the design's open questions may change items 8, 9, and 10 before then.
+This record moves to **Accepted** after an independent review of the design passes. The owner's
+answers to the design's open questions may change items 9, 11, and 12 before then.

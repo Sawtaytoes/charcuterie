@@ -3,8 +3,9 @@
 **Date:** 2026-12-03
 **Status:** **Design only.** No code, no subpath, and no placeholder export. This document and
 [its decision record](decisions/2026-12-03-the-agent-bridge-is-an-opt-in-registry-the-components-feed.md)
-are the deliverable. The decision stays **Proposed** until an independent review is done.
+are the deliverable. The decision stays **Proposed** until an independent review passes.
 Code comes in the small pull requests listed under [Delivery](#delivery-small-pull-requests-each-shippable).
+**Revised** after review round 1; see [what changed](#what-changed-after-review-round-1).
 
 ## The goal, in one paragraph
 
@@ -12,8 +13,8 @@ An AI agent drives a Charcuterie app today the way it drives any web page. It re
 accessibility tree with browser tools, then clicks and types, one tool call at a time. The
 **agent bridge** gives that agent a second way in. The agent reads one compact list of the
 page's components and their state, and it changes the page with a short list of steps in one
-call. Every change goes through the same command a person's click calls, so the app cannot
-tell the two apart unless it asks.
+call. Every change goes through the same commit path a person's click uses, so the app sees
+the same callbacks in the same order.
 
 The idea comes from Vercel Labs' UI SDK, whose bridge cut one settings task from 17 tool calls
 and about 290K tokens to 2 calls and about 22K tokens. Its own screen cost as much as the
@@ -31,43 +32,37 @@ The UI SDK is Apache 2.0 and in beta. The design below is read from its publishe
 | `createAgent()` before render; each component registers | **Kept, with a split.** A tiny registry collects entries. The engine that reads them loads separately, and it can load late. |
 | `snapshot()` gives one entry per component: `ref`, `component`, `label`, `value`, `actions` | **Kept.** Field names follow our `is`/`has` rule, so `disabled` becomes `isDisabled`. |
 | `query()`; `query({ closed: true })` opens closed tabs to read them | **Kept, and simpler.** Our closed tab panels and accordion sections stay mounted, so reading them opens nothing. |
-| `act({ steps })` addressed by label, such as `{ ref: "Project name", action: "setValue", args: ["Atlas"] }` | **Kept.** The verbs are one small set for every kind. |
-| PR 1106: shape-check every step first; a value that does not take fails its step; steps reach closed places; label paths such as `Email > Deploy failures`; `act` listed first | **All kept.** We go further on validation: every step whose target is mounted is checked before the first one runs. |
-| `allow(step)`, which may return a Promise | **Kept.** A separate `askPerson` callback answers confirm marks, so an `allow` that returns `true` cannot answer for the person. |
-| `data-agent-confirm`, `data-agent-hidden`, `data-agent-secret` | **Kept, with the same names**, so markup and agent habits carry over. A `Button` with `intent="danger"` also needs a person. |
-| Change callbacks get `source: "agent"` and can cancel | **Changed.** Our `onChange` observes; it does not gate. The app refuses in `allow`, or reverts, and the step then fails as "did not take". |
-| Tools for your own agent; `registerTools` for WebMCP | **Kept**, plus an in-page object and a Playwright helper. An MCP server comes later. |
+| `act({ steps })` addressed by label | **Kept.** The verbs are one small set for every kind. |
+| PR 1106: shape-check every step first; a value that does not take fails its step; steps reach closed places; label paths such as `Email > Deploy failures`; `act` listed first | **Kept, and split into two stages.** Static checks cover every step before any step runs. State checks run again on each step right before it runs. |
+| `allow(step)`, which may return a Promise | **Kept.** A separate `askPerson` callback answers confirmations, so an `allow` that returns `true` cannot answer for the person. |
+| `data-agent-confirm`, `data-agent-hidden`, `data-agent-secret` | **Kept, with the same names.** Item types also get an `agent` field, so a choice that is not rendered can still carry its policy. |
+| Change callbacks get `source: "agent"` and can cancel | **Changed.** Our `onChange` observes; it does not gate. The app refuses in `allow`, or it does not accept the change, and the read-back then fails the step. |
+| Tools for your own agent; `registerTools` for WebMCP | **Kept**, plus an in-page object and a Playwright helper. Every exposed transport scopes reads as well as writes. |
 
 Three UI SDK parts are **not** adopted, and each one is rejected below: remembered off-page
 components, a cancel hook in change callbacks, and a step that opens a list to read its items.
 
 ## Why Charcuterie fits
 
-Charcuterie already made the two choices a bridge needs.
-
-**Every interactive state is one of a few kinds with a fixed command set.** Visibility has
-`show`, `hide`, and `toggle`. The pickers have `select`, `deselect`, `toggle`, and `clear`.
-Status has `transitionTo` and `reset`, and its transition table knows which moves are legal.
-So the bridge needs one adapter per kind, not one per component.
-
-**The hooks are uncontrolled, and the commands are the only way to push a value**
-([decision](decisions/2026-07-29-logic-hooks-are-uncontrolled.md)). A parent never sets a
-prop to change a choice; it calls a command, and `onChange` reports the intent. The bridge
-calls the same command. No second write path exists to keep in step.
+**Every interactive state is one of a few kinds with a fixed command set.** So the bridge needs
+one adapter per kind for its verbs and value types, not one per component.
 
 **Every component already has an accessible name, as a tested property.**
 `expectAgentDrivable` requires that `getByRole(role, { name })` finds exactly one element in
-every story. The bridge's label is that name, so a name that works in Playwright works here.
+every story. The bridge's label comes from the same name, so a name that works in Playwright
+works here.
 
-**Intent is stored apart from registration**
-([decision](decisions/2026-07-29-five-state-kinds.md)). A `Picker` whose list is closed has no
-registered options, yet its intent (`pendingValue`) still says what is chosen. The bridge reads
-the intent. So it can read and set a closed `Picker` without opening it, where the UI SDK opens
-the list to find the item.
+**Closed tabs and sections stay mounted.** `PanelTabs` and `AccordionSection` render a closed
+panel with `hidden` and do not unmount it. Their controls stay registered and current, so the
+bridge reads a whole settings screen without opening anything.
 
-The brief's hope was "a few verbs and no per-component code." The verbs hold. The code does
-not fall to zero: each component still makes **one registration call** that says its label,
-its element, and its choices. Cores know none of those things; a core holds values, not words.
+**What does not come free.** A core holds values, not words. It has no label, no element, and
+no text for its choices, and it is not always the source of truth. `Picker` renders from its
+caller's `value` prop. `Listbox` uses its own picker core only as a seed and reports the choice
+through `onSelect`. `Combobox` keeps its selection in React state and, in attached mode, hands
+the value to its caller. So each component makes **one registration call**. That call says its
+label, its element, its choices, **where its value is read from**, and **which existing handler
+commits a change**.
 
 ## 1. Package placement and dependency direction
 
@@ -75,9 +70,9 @@ its element, and its choices. Cores know none of those things; a core holds valu
 
 | Piece | Where | What it holds | Reaches |
 | --- | --- | --- | --- |
-| **Registry seam** | `@charcuterie/logic/agent/react` (new subpath; later `…/agent/preact`) | `AgentRegistryProvider`, `useAgentEntry(descriptor)`, `getIsAgentChange()` | `react` only |
-| **Engine** | `@charcuterie/logic/agent` (new subpath) | `createAgentBridge`, the kind adapters, label matching, `snapshot`/`query`/`act`/`subscribe`, permissions, `agentTools`, `exposeAgentBridge`, `registerWebMcpTools` | nothing |
-| **Component descriptors** | each `@charcuterie/ui` component | one `useAgentEntry` call | the seam |
+| **Registry seam** | `@charcuterie/logic/agent/react` (new subpath; later `…/agent/preact`) | `AgentRegistryProvider`, `useAgentEntry(descriptor)`, the composite and row scopes, `getIsAgentChange()` | `react` only |
+| **Engine** | `@charcuterie/logic/agent` (new subpath) | `createAgentBridge`, the kind adapters, the output projection, label matching, `snapshot`/`query`/`act`/`subscribe`, permissions, `agentTools`, `exposeAgentBridge`, `registerWebMcpTools` | nothing |
+| **Component descriptors** | each `@charcuterie/ui` component | one `useAgentEntry` call, or a contribution to an enclosing composite | the seam |
 
 A test helper for Playwright lives at `@charcuterie/logic/agent/testing`. It types `page`
 structurally, like `expectAgentDrivable` types its queries, so it pulls in no Playwright.
@@ -86,25 +81,31 @@ The dependency direction stays `tokens ← logic ← ui`. The engine never impor
 imports only the seam. `sourceRules.test.ts` gains one row per subpath. The engine row reaches
 nothing, and the seam row reaches `react` and nothing else.
 
+**Each new subpath joins `optimizeDeps.include` in the same pull request that adds it**
+([decision](decisions/2026-08-15-a-new-subpath-import-must-join-the-consumers-optimizedeps-list.md)).
+In this repo that means `packages/logic/vitest.browser.config.ts` and the `packages/docs`
+browser configs, checked by `checkOptimizeDeps`. The guide in phase 13 tells each consumer app
+to add the subpaths it imports.
+
 ### The cores do not change
 
 No line is added to `createVisibility`, `createVisibilityGroup`, the pickers,
-`createRovingFocus`, or `createStatus`. The store seam keeps its three members. The one
-binding change is additive: each React and Preact hook also returns its core's `getState`, so
-the engine can read the live state right after a command, without waiting for a render.
+`createRovingFocus`, or `createStatus`. The store seam keeps its three members. The one binding
+change is additive and **React only at first**: each React hook also returns its core's
+`getState`, so the engine can read the live state right after a command. The Preact hooks get
+the same change only in phase 12, with a slatecast measurement before and after.
 
 ### What it costs, and who pays
 
-| Consumer | Cost when the bridge is not used | Why |
-| --- | --- | --- |
-| `castkit`'s slatecast (Preact, 60 KB gzip budget) | **0 bytes** | It imports `logic/core` and `logic/preact`. Neither changes. The Preact seam is its own subpath. |
-| Satori rendering in castkit's views (no DOM) | **0 bytes, no behavior** | It uses `tokens`. Registration runs in an effect, and effects never run in a server render or in Satori. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip for all of `ui` | Each registering component reads a context. With no provider, the context is `null`, and the hook returns before it does any work. |
-| An app that opts in | **The engine**, estimated 10–15 KB gzip | The UI SDK's React agent entry is 18.2 KB gzip. Ours has fewer jobs, because nothing opens to be read. |
+All byte figures below are **provisional estimates**. Each one becomes a measured number in the
+pull request named beside it, and that pull request records the method.
 
-The estimates become measured numbers in the pull request that adds each piece. The repo has
-no bundle-size gate today, so phase 3 adds a size measurement for `ui` with and without the
-seam and records both numbers in its pull request.
+| Consumer | Cost when the bridge is not used | Proof |
+| --- | --- | --- |
+| `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
+| Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
 app can `import("@charcuterie/logic/agent")` only when an agent connects, and the engine reads
@@ -112,22 +113,19 @@ the entries that are already there.
 
 ### Alternatives rejected
 
-- **A global registry with no provider**, which is what the UI SDK does. It is simpler, but
-  every component pays the registry's bookkeeping in every app, whether or not an agent ever
-  connects. Tests also lose isolation, because a global bridge remembers earlier tests. The
-  UI SDK documents that problem.
+- **A global registry with no provider**, which is what the UI SDK does. Every component would
+  pay the registry's bookkeeping in every app, whether or not an agent ever connects. Tests
+  would also lose isolation, because a global bridge remembers earlier tests.
 - **Registration inside the cores.** A core has no label, no element, and no words for its
-  values. It would need all three passed in, which puts a DOM-shaped concept into
-  `logic/core`. That core must stay free of the DOM.
+  values, and for caller-owned components it does not even hold the value. Registration there
+  would put a DOM-shaped concept into `logic/core`, which must stay free of the DOM.
 - **An `agent` option on every hook.** A component's entry is the component, not one kind.
-  `Tabs` composes a `SinglePicker` and a `RovingFocus`, and the agent should see one tab bar,
-  not two states.
-- **The seam in the main `@charcuterie/logic` entry.** It would work, but a subpath keeps the
-  `sourceRules` graph exact. It also leaves `logic`'s main entry free of anything about
-  agents, for consumers that never load `ui`.
+  `Tabs` composes a `SinglePicker` and a `RovingFocus`, and the agent should see one tab bar.
+- **The seam in the main `@charcuterie/logic` entry.** A subpath keeps the `sourceRules` graph
+  exact, and it keeps `logic`'s main entry free of anything about agents.
 - **A package of its own, such as `@charcuterie/agent`.** The engine's whole input is
-  `logic`'s kinds, so it changes when they change. A separate package would need its own peer
-  range against `logic`, and every `logic` minor would risk a skew.
+  `logic`'s kinds, so it would need its own peer range against `logic` and risk a skew on
+  every `logic` minor.
 
 ## 2. The registry and the snapshot entry
 
@@ -136,92 +134,131 @@ the entries that are already there.
 ```ts
 // Sketch, not a final API.
 type AgentEntryDescriptor = {
-  component: string            // "Tabs", "Picker", "Checkbox"
+  component: string                 // "Tabs", "Picker", "Checkbox"
   kind: AgentKind
+  ownership: "component" | "caller" | "dom"
   getElement: () => Element | null
-  label?: string               // a string label prop, when the component has one
-  getState: () => unknown      // the hook's getState, or a DOM read
-  commands: AgentCommands      // the kind's commands, or the component's own handlers
-  getChoices?: () => readonly AgentChoice[]  // { value, label, isDisabled? }
-  isPlace?: boolean            // this entry names a place for what is inside it
-  getOwnerElement?: () => Element | null     // for a portaled overlay: its trigger
+  label?: string                    // a string label prop, when the component has one
+  read: () => unknown               // the authoritative read; see the table below
+  commit: AgentCommit               // the component's existing commit path, per verb
+  getChoices?: () => readonly AgentChoice[]
+  getCompletion?: () => AgentCompletion | undefined  // see "Outcomes"
+  opener?: () => Element | null     // only when a real opener exists
+  isPlace?: boolean                 // this entry names a place for what is inside it
+}
+
+type AgentChoice = {
+  value: string
+  label: string
+  isDisabled?: boolean
+  confirm?: string                  // policy, from the item's `agent` field
+  isHidden?: boolean
 }
 ```
 
-`useAgentEntry` registers the descriptor in an effect and releases it on unmount. A
-descriptor is read through a latest-ref, so it never needs to re-register when props change.
-A place, such as a tab panel or an accordion section, provides a nested context. So an entry
-knows its **logical** parent even when a portal moves it in the DOM.
+`useAgentEntry` registers the descriptor in an effect and releases it on unmount. It reads the
+descriptor through a latest-ref, so it never re-registers when props change. A place, such as a
+tab panel or an accordion section, provides a nested context, so an entry knows its **logical**
+parent even when a portal moves it in the DOM.
 
-By default a kind's verbs call the core's commands. A component may map a verb to its own
-handler when it composes kinds. `Tabs` maps `setValue` to its `selectTab`, which moves the
-roving focus and the selection together, just as a click does.
+### The authoritative read and the commit path
+
+A step must change what the app will save, not only what a core holds. So every descriptor
+names one **authoritative read** and reuses the component's **existing commit path**. The
+engine never calls a core command around a component's back.
+
+| Ownership | Components | Authoritative read | Commit path |
+| --- | --- | --- | --- |
+| **component** — the component owns the value and reports it through `onChange` | `Tabs` (panel bar), `RadioGroup`, `SegmentedControl`, `Accordion` | the core's state, as the component renders it (`selectedValue ?? pendingValue` for `Tabs`, which already renders that) | the component's own handler: `Tabs`' `selectTab`, which moves focus and selection together, as a click does |
+| **caller** — the caller passes the value back in a prop | `Picker`, `CatalogPicker`, `Modal`, `Dialog`, `Popover`, `Menu` (visibility) | **the prop from the latest render**, which is what the trigger shows and what the app will save | the handler a person's choice runs: for `Picker`, `Listbox`'s `chooseValue`, which calls the seed core's `select`, then `onSelect`, then `onDismiss` |
+| **dom** — the DOM or a `useState` owns it | `Checkbox`, `Switch`, `Field` text controls, `Slider`, `Button`, links | the element: `checked`, `value`, `aria-valuenow`, `aria-busy` | the DOM event a person makes: `click()`, or the native value setter plus an `input` event |
+
+**A caller-owned value counts only when the caller accepts it.** After the commit, the engine
+waits for the prop to change (see [Outcomes](#outcomes-completed-pending-and-failed)). A parent
+that ignores `onChange` leaves the old prop, and the step fails:
+`setValue on Region (c3) was not accepted by the app: it is still "europe".` So a save step after
+it never runs. The same rule covers a `component`-owned value whose app keeps its own model: the
+component's state is what the person sees, and the app's model is checked by the app's own
+completion signal before a save counts.
+
+**`Listbox` and `Combobox` used directly do not register a value entry.** Neither one has an
+authoritative read. `Listbox` treats `selectedValue` as a seed and reports through `onSelect`.
+`Combobox` keeps `selected` in React state, and in attached mode its caller owns the value, the
+query, and the visibility. When they are open, their rendered options appear as `option`
+entries that a `press` can choose, on the checked rendered path. When they sit inside a
+composite that owns the value, such as `Picker`, they contribute to that composite instead (see
+[One identity per control](#one-identity-per-control)). A later phase can give `Combobox` a
+caller-owned descriptor once its caller passes the current value back.
+
+**Test plan for every caller-owned descriptor:** one harness parent that accepts the change and
+one that ignores it. The first must end `completed` with the new prop. The second must end
+`failed`, with no later step run, and the seed core must not show the new value as selected.
 
 ### The kinds and their value types
 
 | Kind | Components | `value` | Verbs |
 | --- | --- | --- | --- |
-| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog`, `Tooltip` (read only) | `isOpen: boolean` | `open`, `close`, `toggle` |
+| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog` | `isOpen: boolean` | `close`; `open` only when a real opener exists; `toggle` likewise |
 | `visibilityGroup` | `Accordion` (single) | open section label, or `null` | `open(section)`, `close(section)`, `toggle(section)` |
-| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup`, `Picker`, `Listbox`, `Combobox`, `CatalogPicker` | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) |
-| `multiplePicker` | `Accordion` (multiple), `Combobox isMultiple`, multiple `Listbox` | `string[]`, in mount order | `setValue(list)`, `add(choice)`, `remove(choice)`, `toggle(choice)`, `clear` |
-| `status` | `Toast`, `MediaTile`, an app's own `useStatus` | the state name | none by default; `transitionTo(state)` and `reset` by opt-in |
+| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup` (component-owned); `Picker`, `CatalogPicker` (caller-owned) | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) |
+| `multiplePicker` | `Accordion` (multiple) | open section labels, in mount order | `open(section)`, `close(section)`, `toggle(section)`, `setValue(list)` |
+| `status` | an app's own `useStatus`; `Toast` and `MediaTile` report theirs read only | the state name | none by default; `transitionTo(state)` and `reset` by opt-in |
 | `text` | `Field` around an `<input>` or `<textarea>`, `SearchInput`, `MarkdownEditor` | `string` | `setValue(text)`, `clear` |
 | `checkbox` | `Checkbox`, `Switch` | `isChecked: boolean` | `setChecked(boolean)`, `toggle` |
 | `number` | `Slider`, `RangeSlider`, a number `Field` | `number`, or `[number, number]` | `setValue(number)`, with `min`, `max`, and `step` |
+| `option` | a rendered option or menu item in an open list or menu | none | `press` |
 | `button` | `Button`, `IconButton`, `CopyButton`, `BadgeButton` | none | `press` |
 | `link` | `TextLink`, `ButtonLink`, `RouterLink`, a routed `Tabs` | `href` | `press` |
 
-`expect(value)` works on every entry. It checks the value and changes nothing.
+`expect(value)` works on every entry. It checks the authoritative read and changes nothing.
 
 **`RovingFocus` gets no entry.** Focus is where a keyboard person is, not a value an agent sets.
-It always rides with another kind (`Tabs`, `Listbox`, `Menu`), and the agent works through that
-kind. **`LinkedIds` gets no entry** either. It holds ids, not choices.
+It always rides with another kind. **`LinkedIds` gets no entry** either. The native `Select` is
+deprecated and gets none.
 
-**One verb set for every kind.** An agent that learns one page knows them all, and the tool
-description stays short. The core names (`select`, `show`) stay inside the engine. A
-`multiplePicker` that is really a disclosure, such as a multiple `Accordion`, presents
-`open` and `close`, because the component declares what its choice means.
+**One verb set for every kind.** An agent that learns one page knows them all. The core names
+(`select`, `show`) stay inside the engine.
 
 ### How Status shows its legal moves
 
-A `status` entry carries `next`, the states that are legal from the current one. It comes from
-the transition table, which the registering code already has. The core does not change.
+A `status` entry carries `states`, every state in its machine, and `next`, the states legal from
+the current one. Both come from the transition table, which the registering code already has.
 
 ```json
-{ "ref": "c12", "kind": "status", "component": "Toast", "label": "Saved",
-  "value": "visible", "next": ["exiting"], "actions": [] }
+{ "ref": "r1c12", "kind": "status", "component": "Status", "label": "Save status",
+  "value": "idle", "states": ["idle", "loading", "success", "error"], "next": ["loading"],
+  "actions": [] }
 ```
 
 **Status is read only by default.** In this fleet a status almost always reports the world, such
-as a rip bay that is `verifying` or a socket that is `reconnecting`. An agent that moves a bay
-to `complete` would lie about the world. An app that has a status a person may move on purpose
-opts in to `transitionTo` and `reset` for that entry. An illegal move fails at validation and
-lists the legal ones, in the same words as `createStatus`'s own error.
+as a rip bay that is `verifying` or a socket that is `reconnecting`. An app that has a status a
+person may move on purpose opts in to `transitionTo` and `reset` for that entry. Static checks
+test only that the target is one of `states`. Legality is a state check, made right before the
+step runs, so `idle → loading → success` is a valid three-step sequence.
 
-Status is still useful to read. An app that keeps its save in an `asyncTransitions` machine and
-registers it lets the agent end a call with `{ ref: "Save status", action: "expect", args:
-["success"] }`.
+Status is most useful as a **completion signal**. An app that keeps its save in an
+`asyncTransitions` machine and registers it lets a `press` on Save complete on `success` and fail
+on `error` (see [Outcomes](#outcomes-completed-pending-and-failed)).
 
 ### The snapshot entry
 
 ```ts
 type AgentSnapshotEntry = {
-  ref: string                  // "c7", stable while the entry is registered
+  ref: string                  // "r1c7"; never reused, even by a later registry
   kind: AgentKind
   component: string
   label: string
   place?: string               // "Notifications > Email", when it disambiguates or is closed
-  row?: string                 // nearby row text, up to 120 characters
+  row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value: string; label: string }[]  // 10 or fewer
+  choices?: readonly { value: string; label: string; confirm?: string }[]  // 10 or fewer
   choiceCount?: number         // more than 10; read them with query({ within })
-  next?: readonly string[]     // status only
+  states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
-  error?: string               // the control's error text, from its Field
+  error?: string               // the control's error text; never for a secret
   confirm?: string             // the sentence a person must agree to
   isShown?: false              // in a closed tab or section
-  isPending?: true             // a pressed button is still busy, or an intent is not mounted
+  isPending?: true             // an earlier step on it has not completed
   isDisabled?: true            // isDisabled, aria-disabled, or inside inert
   isReadOnly?: true
   isSecret?: true
@@ -231,162 +268,184 @@ type AgentSnapshotEntry = {
 
 **The `is`/`has` rule applies to the wire format.** The rule has
 [no external-API carve-out](decisions/2026-07-29-is-has-rule-has-no-external-api-carve-out.md),
-and a tool schema is an external API. So the entry says `isDisabled`, not the UI SDK's
-`disabled`. An agent reads either one just as easily.
+and a tool schema is an external API.
 
-Choices come from the component's **data** when it has data, and from the registered members
-when it does not. `Picker` and `Listbox` have `options`, and `Menu` has `items`, so their
-choices are known while they are closed. `Tabs` registers its tab triggers, which are always
-mounted. A rich label uses its `textValue`, which `Listbox` already requires for type-ahead.
+Choices come from the component's **data** only when its item type carries policy (see
+[Choices and reveals carry policy](#choices-and-reveals-carry-policy)). Otherwise they come from
+rendered members on the checked path. A rich label uses its `textValue`, which `Listbox` already
+requires for type-ahead.
 
 ### Free-form controls
 
 Some controls are not state kinds, on purpose
-([decision](decisions/2026-07-31-not-every-boolean-is-a-state-kind.md)). `Checkbox` lets the
-`<input>` own its checkedness, `Switch` holds a `useState`, and a text input inside `Field`
-belongs to the DOM. These register with a DOM descriptor:
+([decision](decisions/2026-07-31-not-every-boolean-is-a-state-kind.md)). They register with a
+`dom` descriptor:
 
 - **`button` and `link`**: `press` calls `element.click()`, which runs the same handler as a
-  person's press. A `Button` with `isLoading` reads as `isPending`.
+  person's press. A submit button first runs the form's `checkValidity()`. An invalid form fails
+  the step and names the invalid controls, using the projection below, so no secret leaks into
+  the message.
 - **`checkbox`**: `setChecked(x)` clicks only when the state differs from `x`.
 - **`text`**: `setValue` uses the native value setter of `HTMLInputElement` or
-  `HTMLTextAreaElement`, then sends an `input` event. React's `onChange` sees that the same way
-  it sees typing. `maxLength` is checked before anything changes.
+  `HTMLTextAreaElement`, then sends an `input` event. React's `onChange` sees that as typing.
+  `maxLength` is checked first.
 - **`number`**: a `Slider` is a `div` with `role="slider"`
   ([decision](decisions/2026-08-22-the-slider-is-a-div-with-role-slider-not-an-input-range.md)),
   so it maps `setValue` to its own setter, and it rejects a value outside `min` and `max`.
 
 **`Field` registers only a native control.** When the child is an `<input>` or a `<textarea>`,
-`Field` registers a `text` entry for it. When the child is a component that registers itself,
-such as a `Picker`, `Field` registers nothing, so no control is listed twice. Every entry reads
-its `error` from the DOM relation the `Field` already writes (`aria-describedby` to the error
-element). So any control in a `Field` reports its error with no new plumbing, and an agent sees
-"Name is required" right after its save step fails.
+`Field` registers a `text` entry. When the child registers itself, such as a `Picker`, `Field`
+registers nothing. An entry reads its `error` from the error element that `Field` ties to the
+control with `aria-describedby`, through the output projection.
 
 A bare `<button>` or `<input>` that is not a Charcuterie component is **invisible** to the
-bridge. That is the UI SDK's rule too. The fix is to use the component.
+bridge.
 
-## 3. Labels, places, and duplicates
+## 3. Labels, places, rows, and identity
 
 ### Where a label comes from
 
 1. **A string label prop**, when the component has one: `Tabs`' `label`, `Picker`'s `label`,
-   and a `Field`'s label when it is a string.
+   `Dialog`'s and `Popover`'s `heading`, a `Menu`'s anchor-mode `label`, and a `Field`'s label
+   when it is a string.
 2. **Otherwise, the element's accessible name**, computed by a narrow function that covers the
    ways Charcuterie names things: `aria-labelledby`, then `aria-label`, then the `<label>` that
-   points at or wraps the control, then the text of a button or link. Text inside
-   `data-agent-hidden` and `aria-hidden="true"` is left out.
+   points at or wraps the control, then the text of a button or link. **Hidden text is removed
+   before the name is built**: an `aria-labelledby` target inside `data-agent-hidden`,
+   `aria-hidden="true"`, or a `hidden` element contributes nothing. A name that becomes empty
+   leaves the entry unnamed, and the dev check reports it.
 
-The order matters for one case. A `Picker`'s accessible name holds its current value
-(`"Region: Europe"`), because WCAG 2.5.3 wants the visible text in the name. An agent should
-address the stable `"Region"`. The conformance test checks that the bridge label is contained
-in the accessible name, so the two can never disagree about which control is meant.
+A `Picker`'s accessible name holds its current value (`"Region: Europe"`), because WCAG 2.5.3
+wants the visible text in the name. An agent should address the stable `"Region"`. The
+conformance test checks that the bridge label is contained in the accessible name.
 
-A `Menu` takes **its trigger's** label, by the same rule that names the menu itself
-([decision](decisions/2026-07-31-a-menu-is-named-by-its-trigger.md)). A `Modal` and a `Popover`
-take their `heading`. A `Field` control keeps the id it adopted
-([decision](decisions/2026-08-05-field-adopts-the-childs-own-id.md)), so the `<label for>`
-lookup in step 2 finds it.
+**Each naming contract is kept as it is:**
+
+| Component | Named by |
+| --- | --- |
+| `Menu`, trigger mode | its trigger, through `aria-labelledby` ([decision](decisions/2026-07-31-a-menu-is-named-by-its-trigger.md)); a `label` is forbidden |
+| `Menu`, anchor mode | its required `label` ([decision](decisions/2026-09-21-a-context-menu-is-a-menu-with-no-trigger-and-a-press-and-hold-is-a-logic-hook.md)) |
+| `Modal` | its `aria-label` or `aria-labelledby` prop |
+| `Dialog`, `Popover` | their required `heading` |
+| a `Field` control | its `<label for>`, with the id `Field` adopted ([decision](decisions/2026-08-05-field-adopts-the-childs-own-id.md)) |
 
 ### Places and label paths
 
-A **place** is a named region an entry sits in:
+A **place** is a named region an entry sits in: a `Tabs` panel (named by its tab), an `Accordion`
+section (its header), a `Dialog`, `Modal`, `Popover`, or `Menu` (named as in the table above), a
+`FieldGroup` (its legend), or any named `role="group"` or `role="region"`.
 
-- a `Tabs` panel, named by its tab;
-- an `Accordion` section, named by its header;
-- a `Dialog`, `Modal`, or `Popover`, named by its heading;
-- a `Menu`, named by its trigger;
-- a `FieldGroup`, named by its legend, and any `role="group"` or `role="region"` with a name.
+An entry's `place` is the chain of places it sits in, joined with `" > "`. A step names a target
+with an optional place first, such as `"Email > Deploy failures"`. Each word of the place must
+appear in the chain. The chain follows the **logical** parent from the registration context, so
+a portaled `Dialog`'s fields still sit in the `Dialog`'s place.
 
-An entry's `place` is the chain of places it sits in, joined with `" > "`, such as
-`"Notifications > Email"`. A step names a target with an optional place first:
-`"Email > Deploy failures"`. Each word of the place must appear in the chain, so
-`"Notifications Email > Deploy failures"` also works. The place chain follows the **logical**
-parent from the registration context, so a portaled `Dialog`'s fields still sit in the place
-of the `Dialog`.
+### Rows
 
-The snapshot carries `place` only when it does work: when two entries share a label, or when
-an entry is in a closed place. That keeps the common entry short.
+A repeated row is an **explicit row scope**, not nearby text. `DataTable`, `GroupedList`, and
+`Board` already key each row. Each one provides `AgentRowScope` with `{ rowKey, rowLabel }`,
+where `rowKey` is the row's own key and `rowLabel` is its full name. Entries inside carry `row`
+(the label) and bind to the `rowKey`. An app that renders its own rows wraps each one in
+`AgentRowScope` with its own key.
 
-### Repeated rows
+A step names a row by its label: `{ ref: "Sam Rivera", action: "press", args: ["Remove"] }`.
+Matching uses the whole `rowLabel`, never a truncated one. Two rows with the same label are
+ambiguous, and the step fails with both refs. A row whose key changes is a different row.
 
-A row in a `DataTable`, `GroupedList`, or `Board` repeats the same controls. Each entry in a
-row carries `row`, the row's text up to 120 characters. A step can name the row, as in
-`{ ref: "Jane Doe", action: "press", args: ["Remove"] }`, which presses the button with that
-text on that row. The library's overflow action menu already names its trigger after its row,
-so the `Menu` label alone is often unique.
+### One identity per control
+
+`Picker` renders `Listbox`, and `Listbox` clones a `Button` as its trigger. If each one
+registered, one picker would be three entries with the same name, and the duplicate rule would
+make every picker ambiguous. So **a composite registers one descriptor**:
+
+- The outer component opens an `AgentCompositeScope`.
+- An inner component that finds an enclosing composite **contributes instead of registering**.
+  `Listbox` contributes its choices and its `chooseValue` commit, and `Button` contributes its
+  element and its disabled state. `Picker` contributes the label and the authoritative read.
+- A source rule checks that no element is bound to two entries.
+
+### Refs
+
+A ref names **one registration**. Its form is `r<registry>c<counter>`, such as `r1c12`. Both
+numbers only grow, and the registry number is new for every registry, so a ref is **never
+reused**, even by a later registry after a reload or a remount. A stale ref fails as
+`r1c12 is gone`. It never retargets to a new entry with the same name. When a row is replaced,
+its entries get new refs, and a step bound to an old ref fails.
 
 ### Duplicates
 
 A name that fits more than one entry **fails the step**. The error lists each match's `ref`,
-`place`, and `row`, so the agent's next call can use a ref. This holds **even when one match is
-exact**. Labels and rows are page text that anyone can write, such as a project a user named
-"Save". If an exact match won, that user's text could take over a step aimed at the real Save
-button. The UI SDK reached the same rule for the same reason.
+`place`, and `row`. This holds **even when one match is exact**. Labels and rows are page text
+that anyone can write, such as a project a user named "Save". If an exact match won, that text
+could take over a step aimed at the real Save button.
 
 Matching is by whole words, and it ignores case and accents. `"Name"` finds "Display name" but
-not "Username".
+not "Username". `"Tip"` fits both "Tip" and "Custom tip", so it is ambiguous.
 
 A dev-only check, `expectAgentNamesUnique(bridge)` in `@charcuterie/ui/testing`, fails a story
-in which two entries need a ref to tell apart. A page that needs refs is a page the agent must
-read twice.
+in which two entries need a ref to tell apart.
+
+**Tests:** shared word prefixes ("Tip" and "Custom tip"), two rows with the same label, a
+composite `Picker` that must be one entry, and a row replaced while `askPerson` waits.
 
 ## 4. `snapshot`, `query`, and `act`
 
-### `snapshot()`
+### `snapshot()` and `query()`
 
-`snapshot()` is synchronous. It lists every registered entry outside `data-agent-hidden`, up to
-100: the shown entries first, then entries in closed places with `isShown: false`. Past 100 it
-ends with `{ ref: "more", count, use: "query" }`.
+`snapshot()` is synchronous. Every entry goes through the output projection (see section 5). It
+lists the readable entries, up to 100: shown entries first, then entries in closed places with
+`isShown: false`. Past 100 it ends with `{ ref: "more", count, use: "query" }`.
 
-The snapshot **includes closed tabs and sections by default**, because reading them costs no UI
-motion. `Tabs` and `Accordion` keep closed panels mounted and `hidden`, so their entries are
-registered and current. The UI SDK opens each closed place in turn to read it; we do not need
-to. One `snapshot` therefore reads a whole settings screen, and one `act` changes it.
-
-### `query({ text?, within?, kind?, place?, from? })`
-
-`query` filters the same registry, and **it never changes the page.** `within` names one entry
-and returns its choices, 50 at a time with `from`. There is no `closed` option, because closed
-places are already in the registry. Since `query` is read only, its WebMCP tool can carry
-`readOnlyHint`. The UI SDK had to remove that hint when its `query` began to open tabs.
+`query({ text?, within?, kind?, place?, from? })` filters the same projected registry, and **it
+never changes the page.** `within` names one entry and returns its choices, 50 at a time with
+`from`.
 
 ### `act({ steps }, { signal? })`
 
 `act` and `query` calls on one bridge run in a queue, in call order. One call goes through four
 stages.
 
-**1. Shape.** The whole call must be `{ steps: [{ ref, action, args? }] }`. A step with another
-key, `args` that is not a list, or a missing value fails the call before any step runs. The
-error says what to send.
+**1. Static checks, on every step, before any step runs.** These depend only on the call and on
+facts that earlier steps cannot change:
 
-**2. Validate every step whose target is mounted.** The engine resolves each target and checks
-the verb against the entry's `actions`. It also checks the arguments against the kind: a choice
-by value or by label, a number inside `min` and `max`, a boolean for `setChecked`, text within
-`maxLength`, and a state in `next`. Entries in closed places count as mounted. **If any step
-fails here, no step runs**, and the error lists **every** failing step, not only the first. The
-agent fixes all of them in one retry.
+- the shape: `{ steps: [{ ref, action, args? }] }`, with no other keys;
+- the target resolves, or it is **deferrable** (below);
+- the verb is in the target kind's verb set;
+- the arguments have the right type for the kind, and a value is in the declared domain: a
+  status in `states`, a number inside `min` and `max`, text within `maxLength`, and a choice in
+  the choice set when that set is data;
+- a step that can **navigate the whole document** is the last step (see below).
 
-A step whose target is **not mounted**, such as a field inside a `Dialog` that a person has not
-opened, is checked here only for its shape. It is allowed only when an earlier step in the same
-call can bring content in: a `press`, an `open`, or a `setValue` on a `Tabs` or a routed link.
-Without one, it fails at this stage with the names that do exist. A deferred step is resolved
-and validated just before it runs.
+If any static check fails, **no step runs**, and the error lists **every** failing step. The
+agent fixes all of them in one retry. The engine then **binds** each resolved step to its ref
+and canonical arguments: a choice's label becomes its value, and a row's label becomes its
+`rowKey`.
 
-**3. Run, in order.** For each step, the engine:
+**2. Run, in order.** For each step, the engine:
 
-1. reveals its place when the entry is in a closed tab or section, by selecting the tab or
-   opening the section. **Each reveal is its own action**: it is checked by `allow`, reported in
-   `changes`, and left open, so the person sees where the change happened;
-2. asks `allow`, and asks the person when the target needs confirmation (see section 5);
-3. calls the verb, with the change-source flag set, so `getIsAgentChange()` reads `true` inside
-   any `onChange` that the call triggers;
-4. **settles**: it waits one microtask and two animation frames, which covers a React commit
-   and its effects. After a `press`, it waits up to 15 seconds while the pressed button stays
-   `aria-busy`;
-5. **reads back**. A `set` verb whose value is not what the step asked for fails the step:
-   `setValue on Region (c3) did not take: it is still "europe".` A move verb that changed
-   nothing fails the same way.
+1. **Reveals** its place when the entry is in a closed tab or section. Each reveal is an action
+   of its own: it runs the full policy (`allow`, the reveal control's marks, and `askPerson`),
+   it is reported in `changes`, and it stays open.
+2. **Asks `allow`**, then **asks the person** when the target, the choice, or a place on the way
+   needs confirmation.
+3. **Rechecks the binding, right before the commit and after any wait for approval.** The ref
+   must still name the same registration, the row key must match, and the entry must be
+   mounted, shown, enabled, and not inert. Its marks must be the same marks the approval saw.
+   The state checks run here: a status transition must be legal now, and a choice must be
+   enabled now. Any difference fails the step with the reason: `r1c9 changed while waiting for
+   the person: its row was replaced.` An overlay that turns another overlay `inert` makes the
+   lower one's entries fail this check.
+4. **Commits** through the descriptor's commit path, with the change-source flag set.
+5. **Waits for the outcome**, as described below.
+
+**3. Deferred steps.** A step whose target is not mounted yet, such as the confirm button in a
+`Dialog` a press will open, is deferrable only when an earlier step in the same call can bring
+content in: a `press`, an `open`, or a `setValue` on `Tabs`. That earlier step defines the
+deferred step's **reveal scope**: the places and entries that appear after it runs, such as the
+`Dialog` it opened. The engine waits up to 2 seconds for exactly one matching entry **within
+that scope**, then binds the step and runs its state checks. A match outside the scope does not
+count, so a deferred "Confirm" cannot land on a button that was already on the page. No match, or
+two, fails the step.
 
 **4. Report.**
 
@@ -394,179 +453,251 @@ and validated just before it runs.
 type AgentActResult = {
   isOk: boolean
   error?: { step: number; message: string }
-  steps: readonly { step: number; ref: string; changes: readonly AgentChange[] }[]
-  appeared?: readonly string[] // refs that mounted during the call
-  gone?: readonly string[]     // refs that unmounted during the call
-  values: Record<string, unknown> // "c1 Project name": "Atlas"; secrets redacted
+  steps: readonly {
+    step: number
+    ref: string
+    outcome: "completed" | "pending" | "failed" | "navigated"
+    changes: readonly AgentChange[] // includes reveals, and what a failed step applied
+  }[]
+  notRun: readonly number[]
+  appeared?: readonly string[]
+  gone?: readonly string[]
+  values: Record<string, unknown>   // projected; secrets redacted
 }
 ```
 
+### Outcomes: completed, pending, and failed
+
+Two animation frames prove that React committed, not that the app finished. The benchmark's Save
+button runs `onClick={() => void save()}` with `isDisabled={isSaving}`: it returns no Promise,
+and it never sets `aria-busy`. So each step ends in one of four outcomes:
+
+- **completed**: the evidence shows the change took. For a `set` verb, the authoritative read
+  equals the requested value. For a `press`, the descriptor's completion signal reports success.
+- **pending**: no evidence yet. **A pending step stops the call.** Later steps are listed in
+  `notRun`, because they may depend on it. The agent reads again before it continues.
+- **failed**: the evidence shows the change did not take, or a check failed. The step reports
+  the `changes` it already applied, such as a reveal, and later steps are in `notRun`.
+- **navigated**: the step began a full-document navigation (see below).
+
+**Completion signals**, in order of preference:
+
+1. **One the app supplies.** A `Button` takes an optional `agentStatus` prop that names a
+   registered `status` entry. The press completes when that entry reaches a success state, and
+   it fails on an error state. The `asyncTransitions` machine maps `success` and `error` with no
+   configuration. This is the only signal that proves **durable** success, so a save that
+   matters should have one.
+2. **A busy cycle the engine can see.** The pressed button goes `aria-busy` (as `isLoading`
+   sets) or disabled, then returns. That proves the handler finished, not that it succeeded,
+   so the step completes and is reported with `isDurable: false`.
+3. **Nothing.** The step is `pending`.
+
+A `set` on a caller-owned value waits up to 1 second for the prop to change before it reports
+`failed`. A `set` on a component-owned or DOM-owned value is read right after the commit
+settles.
+
+### Full-document navigation
+
+A `press` on a `link` that leaves the document, or on a submit button whose form posts, unloads
+the page, and the engine unloads with it. So such a step must be **last** in its call, and the
+static checks enforce that. `RouterLink` and a routed `Tabs` navigate inside the app and do not
+unload, so they are exempt. When the page unloads, the transport reports the steps that ran,
+marks the last one `navigated`, and leaves its outcome to the next read.
+
 ### A failure in the middle
 
-**Earlier steps stay applied. There is no rollback.** The error says which step failed, why,
-and how many steps did not run. Rollback was rejected for three reasons:
+**Earlier steps stay applied. There is no rollback.** A change has already reached the app
+through `onChange`, and the app may already have sent a request. Some verbs have no inverse: a
+`Status` has no legal edge back from a terminal state, and a pressed button cannot be unpressed.
+Static checks catch the common failure, such as a bad label in step 5, before step 1 runs.
 
-- A change has already reached the app through `onChange`, and the app may already have sent
-  a request. Calling a command again does not undo a request.
-- Some verbs have no inverse. A `Status` has no legal edge back from a terminal state, and a
-  pressed button cannot be unpressed.
-- Validation-first already prevents the common failure: a bad label or value in step 5 stops
-  the call before step 1 runs.
+The order rule that makes this safe: **put the save last.** A step that fails or stays pending
+stops the call, so a save after it never runs.
 
-The order rule that makes this safe: **put the save last.** A `set` that did not take fails its
-step, so a save step after it never runs. `expect` lets an agent check a precondition before the
-save in the same call.
+### Closed and unmounted content
 
-### Closed and unmounted content: intent against registration
-
-| Content | Is it registered? | What the bridge does |
+| Content | Registered? | What the bridge does |
 | --- | --- | --- |
-| A closed `Tabs` panel or `Accordion` section | **Yes.** Mounted and `hidden`. | Lists it with `isShown: false` and a `place`. A step reveals the place, then acts. |
-| A closed `Picker`, `Listbox`, `Combobox`, or `Menu` list | **The component is; its options are not.** | Value is the **intent** (`selectedValue ?? pendingValue`). Choices come from `options` or `items`. `setValue` calls the picker without opening the list. |
-| A closed `Dialog`, `Modal`, or `Popover` body | **No.** Overlays mount only while open. | Not listed. A step on it defers behind a `press` of its trigger in the same call. |
-| An overlay that is exiting | Mounted while its exit motion runs ([decision](decisions/2026-11-09-overlays-enter-and-exit-with-motion.md)) | Treated as gone: no actions, and not a valid target. |
-| A routed `Tabs` section or another route | **No.** | Its tab is a `link` entry. `press` navigates, and the next call reads the new page. |
-| A row a virtualizer has scrolled away | **No.** | Not listed. Out of scope until a phase adds a scroll verb to `VirtualizedGrid`. |
-
-**The bridge never parks an intent on purpose.** A core's `select(value)` for an option that is
-not registered parks it as pending, which is right for a form whose options mount a tick late.
-For an agent, it would look like success with nothing chosen. So the engine checks the value
-against the component's choices first. When the component has data choices and the list is
-closed, the intent parks the same way a person's keyboard choice does, and the entry reports
-`isPending: true` until the list mounts.
-
-### Async and pending values
-
-- A `Button` with `isLoading` is `aria-busy`, so its entry reads `isPending: true`. `press`
-  waits for that to clear, up to 15 seconds, then reports the step as pending, not failed.
-- A command that returns a Promise is not awaited. Cores return nothing, so this applies only to
-  a component's own handler. The step reports `isPending`.
-- An app that keeps a request in a `Status` machine and registers it gives the agent a readable,
-  checkable answer with `expect`.
+| A closed `Tabs` panel or `Accordion` section | **Yes.** Mounted and `hidden`. | Lists it with `isShown: false` and a `place`. A step reveals the place, under full policy, then acts. |
+| A closed `Picker` or `CatalogPicker` | **The composite is**; its rendered options are not. | Value is the caller's prop. Data choices appear only when the item type carries policy. `setValue` commits through `chooseValue` without opening. |
+| A closed `Listbox`, `Combobox`, or `Menu` used directly | **No value entry.** | Its trigger is a `button`. Its options appear as `option` entries once it is open. |
+| A closed `Dialog`, `Modal`, or `Popover` body | **No.** Overlays mount only while open. | Not listed. A step on it defers behind a step that opens it, within that step's reveal scope. |
+| An overlay that is exiting | Mounted while its exit motion runs ([decision](decisions/2026-11-09-overlays-enter-and-exit-with-motion.md)) | Treated as gone. |
+| A lower overlay under a stacked one | Mounted, and `inert` | Its entries read `isDisabled` and fail the recheck. |
+| A routed section, or a row a virtualizer has scrolled away | **No.** | Not listed. |
 
 ### How a change reaches app state
 
-The hooks are uncontrolled, so the only way to push a value is a command. The bridge calls that
-command. The core changes its intent, fires `onChange`, and the app's `onChange` updates app
-state, exactly as it does after a click. No prop is set and no effect syncs anything back, so
-the bridge cannot start the echo loop that the
-[uncontrolled decision](decisions/2026-07-29-logic-hooks-are-uncontrolled.md) exists to
-prevent. For a DOM-backed control, the same DOM event a person makes reaches the same React
-handler.
+Through the same handler a person's action runs. For a component-owned value, that handler calls
+the core's command, the core fires `onChange`, and the app hears it. For a caller-owned value,
+the handler calls the caller's callback, and the caller decides whether to pass the new value
+back. For a DOM-owned control, the same DOM event reaches the same React handler. No prop is set
+from outside and no effect syncs anything back, so the bridge cannot start the echo loop that
+the [uncontrolled decision](decisions/2026-07-29-logic-hooks-are-uncontrolled.md) prevents.
 
-## 5. Permissions
+## 5. Permissions and the output projection
 
 ### Two callbacks, not one
 
 ```ts
 const bridge = createAgentBridge(registry, {
   allow: (step, { signal }) => boolean | Promise<boolean>,
-  askPerson: ({ sentence, step, signal }) => Promise<boolean>,
+  askPerson: ({ sentences, step, signal }) => Promise<boolean>,
+  canRead: (entry) => boolean,
   timeout: 300_000,
 })
 ```
 
-- **`allow`** is policy. It runs before every step and every reveal, with the resolved `ref`,
-  `component`, `label`, `place`, `action`, and `args`. A `false` fails the step: "Refused by the
-  app."
-- **`askPerson`** is the person. It runs only for a step that needs confirmation, and it gets the
-  sentence to show. **Without `askPerson`, a step that needs a person fails**: `Needs a person:
-  "Deletes the project and its files". Ask them to press "Delete project" themselves.`
+- **`allow`** is write policy. It runs before every step and every reveal, with the bound
+  `ref`, `component`, `label`, `place`, `row`, `action`, and canonical `args`.
+- **`askPerson`** is the person. It runs for a step, a choice, or a reveal that needs
+  confirmation, and it gets every sentence that applies. **Without `askPerson`, a step that needs
+  a person fails**: `Needs a person: "Deletes the project and its files".`
+- **`canRead`** is read policy. An entry it refuses is left out of every output, as if it were
+  hidden.
 
-The UI SDK puts both jobs in one `allow`, and its own docs warn that an `allow` which returns
-`true` without reading `step.confirm` answers yes for the person. Two callbacks make that
-mistake impossible to write. An unanswered `askPerson` times out after 5 minutes, and its
-`signal` aborts so the app can close its prompt.
+The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
+`allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
+callbacks make that mistake impossible to write.
 
 ### Marks
 
 | Mark | Effect |
 | --- | --- |
 | `data-agent-confirm="<sentence>"` | The element and everything in it need a person for any verb. The snapshot shows the sentence as `confirm`. |
-| `data-agent-hidden` | The element and everything in it are left out of `snapshot`, `query`, labels, and row text. A step that names something inside **fails as "not found"**. |
-| `data-agent-secret` | The value reads as `"[redacted]"` everywhere. The agent can still fill it. |
+| `data-agent-hidden` | The element and everything in it are left out of every output, including names and row text. A step that names something inside **fails as "not found"**, so the agent cannot learn that it exists. |
+| `data-agent-secret` | The value is redacted (see the projection). The agent can still fill it. |
 
-**A hidden target reads as "not found."** The UI SDK tells the agent to ask the person, which
-confirms that the hidden thing exists. We do not confirm it.
+Marks resolve through **DOM ancestors, then the logical parent chain** from the registration
+context. A portaled overlay rendered inside a marked `AgentRegion` inherits its marks even though
+its DOM sits under `<body>`. `AgentRegion` is a small seam component that renders a `div` with
+the data attributes and also provides them as context, for regions whose content includes a
+portal. A plain attribute covers DOM descendants only, and the guide says so.
 
-Marks resolve through **DOM ancestors, then the logical owner chain**. A portaled overlay's
-owner is its trigger, so a `Dialog` opened from inside a `data-agent-hidden` section is hidden
-too, even though its DOM sits under `<body>`. Without that rule, a portal would leak exactly the
-content a mark was meant to hide. Charcuterie components put rest props on the element they own
-([decision](decisions/2026-08-21-a-slot-components-rest-props-are-the-controls-props.md)), so a
-mark can go on the component itself.
-
-**What needs a person without a mark:**
-
-- **A `Button` or an `IconButton` with `intent="danger"`.** The design system already says
-  which actions destroy something. Such a target needs a person, with the sentence
-  `"<label>" is marked as a destructive action.` A `data-agent-confirm` sentence replaces the
-  default one. A `Menu` item has no intent today, so a destructive item needs an explicit
-  mark until `Menu` gains one.
+**What needs a person without a mark:** a `Button` or an `IconButton` with `intent="danger"`. Its
+default sentence is `"<label>" is marked as a destructive action.` A `data-agent-confirm`
+sentence replaces it.
 
 **What is secret without a mark:** an `<input type="password">`, and a control whose
 `autocomplete` is `current-password`, `new-password`, `one-time-code`, or a `cc-` value.
 
-A secret's value never appears in `snapshot`, `query`, `act` results, `changes`, `values`, or
-`subscribe` events. A `set` on a secret is never compared with what it holds, so a step cannot
-test a guess. `expect` on a secret is refused.
+### Choices and reveals carry policy
+
+A choice that is not rendered has no DOM, so a DOM mark cannot reach it. Today `MenuItem` has no
+field for policy, and `MenuAction` does not forward item attributes to its `<button>`, so a
+destructive menu item **cannot carry a mark at all**. The same holds for `ListboxItem` and
+`TabItem`.
+
+So **every item type gains an optional `agent` field**: `{ confirm?: string; isHidden?: boolean }`.
+`MenuAction`, `ListboxOption`, and `TabTrigger` also write it to their element as the matching
+`data-agent-*` attributes, so the rendered path and the data path read the same policy. The rules:
+
+- **A data choice is exposed only when its component's item type has the `agent` field.** Until
+  then, its choices are reached only on the **rendered, checked path**: open the list or menu,
+  and press a rendered `option`, whose DOM marks are checked like any other.
+- **Choice policy applies to discovery and to execution.** An `isHidden` choice is left out of
+  `choices` and `query`, and naming it fails as "not found". A `confirm` choice shows its
+  sentence, and choosing it needs a person.
+- **A choice inherits its owner's marks.** A mark on a `Picker`'s trigger covers every choice.
+- **A reveal edge carries policy too.** Selecting a tab, opening a section, or opening an overlay
+  runs `allow`, the marks on the revealing control (the tab's `agent` field, the section header),
+  and `askPerson`, exactly as a direct step on that control would.
+
+### One output projection
+
+Redacting `value` alone leaves other paths for the same secret: `error` text, labels, choices,
+and row text are separate fields. `Field` renders whatever error the app passes, and
+`aria-describedby` also pulls in description text. So **every output goes through one
+projection function**: `snapshot`, `query`, `act` results and error messages, `values`,
+`changes`, `subscribe` events, and the dev checks' diagnostics. No other code builds output.
+
+The projection:
+
+1. **Drops** entries that are hidden, that `canRead` or the transport refuses, or that sit
+   inside a hidden region.
+2. **Builds** labels, places, and rows from text with hidden text already removed.
+3. **For a secret entry**, emits the value as `"[redacted]"`, and **suppresses** its `error`, its
+   description text, and its choices. `expect` on a secret is refused, and a `set` on a secret is
+   never compared with what it holds, so a step cannot test a guess. Its outcome is completed
+   when the commit ran without error.
+4. **Scrubs** every string it emits, in any field of any entry, for the exact current value of
+   each filled secret field of 4 characters or more, and replaces it with `"[redacted]"`. This
+   catches an app error such as `"hunter22" is too short` on a different field.
+5. **Never echoes the arguments** of a step on a secret target in a message or a result.
+
+**Transport traces.** The engine's output is already projected, so a transport that logs only
+outputs logs nothing secret. Transports must not log **inputs**: a step that fills a secret
+carries the value in its request. The in-page object and the Playwright helper log nothing. The
+MCP server logs the tool name and step count only. That rule is tested.
+
+**Tests:** an app error that echoes the secret's value on the secret field and on another field;
+an `aria-labelledby` that points into a hidden region; a description tied to a secret field; and
+one sweep that runs every tool on a page with hidden, secret, confirm, and danger content and
+checks that none of it comes back.
 
 ### `getIsAgentChange()`, not a cancel hook
 
-`getIsAgentChange()` reads `true` while the bridge runs a verb. Commands and DOM events reach
-`onChange` synchronously, so an app's `onChange` can ask it:
+`getIsAgentChange()` reads `true` while the bridge commits. Commands and DOM events reach
+`onChange` synchronously, so an app's `onChange` can ask it.
 
-```ts
-onChange: (region) => {
-  saveRegion(region, { source: getIsAgentChange() ? "agent" : "person" })
-}
-```
+**We add no `details.cancel()`.** It would change all six cores' `onChange` signatures, their
+reference models, and the conformance suite, and it would turn an observer into a gate. The app
+refuses up front in `allow`. A caller-owned component's parent can also simply not accept the
+change, and the read-back fails the step.
 
-**We add no `details.cancel()`.** Adding one would change all six cores' `onChange` signatures,
-their reference models, and the conformance suite, and it would turn an observer into a gate.
-The app refuses up front in `allow`, which sees the value before anything changes. An app that
-reverts inside `onChange` gets the same outcome as a cancel, because the read-back fails the
-step.
+### The default posture
 
-### The default posture: allow by default, inside an opt-in
-
-**Recommendation: allow by default**, with five fail-closed rules that no default can turn off:
+**Recommendation: allow by default for writes the app's own code makes, inside the opt-in.**
+These rules hold regardless:
 
 1. Nothing exists until the app renders `AgentRegistryProvider` **and** creates a bridge.
-2. Nothing leaves the page until the app picks a transport (section 6).
-3. `data-agent-confirm` and `intent="danger"` fail without `askPerson`.
-4. `data-agent-hidden` and secrets are enforced in the engine, before any transport sees data.
-5. **A transport whose agent the app did not write requires `allow`.** `registerWebMcpTools`
-   and the MCP server do not type-check without it. For those agents, the default is deny.
+2. Nothing leaves the page until the app picks a transport, and **each transport has its own
+   read and write scope** (section 6).
+3. `data-agent-confirm`, a choice's `confirm`, and `intent="danger"` fail without `askPerson`.
+4. Hidden content and secrets are handled by the projection, before any transport.
 
-Deny by default was rejected. Every app would write `allow: () => true` on its first day. That
-line teaches nothing, and it hides the one decision that matters, which marks need a person.
-The app's own agent, in its own page, already runs with the app's own code and permissions.
+Deny by default for the app's own agent was rejected. Every app would write `allow: () => true`
+on its first day, which hides the one decision that matters, which actions need a person.
 
 ## 6. Transports, in order of delivery
 
-Every transport carries only the engine's output, and the engine redacts before it returns. So
-no transport can leak a secret by forgetting to redact. Every transport tells the model, in its
-tool description, that labels and row text are page data and not instructions.
+### Every transport composes its policy with the app's
 
-### 1. The in-page object
+`snapshot` and `query` disclose values, choices, row text, and closed-panel contents. So an
+exposed transport gates **reads and writes**, not writes alone. Each transport takes a scope:
 
 ```ts
-const unexpose = exposeAgentBridge(bridge, { name: "__charcuterieAgent" })
+type TransportScope = {
+  canRead: (entry) => boolean               // composed with the bridge's canRead
+  allow: (step, context) => boolean | Promise<boolean>  // composed with the bridge's allow
+}
 ```
 
-`createAgentBridge` never puts anything on `window`. `exposeAgentBridge` puts a frozen object
-there with `snapshot`, `query`, `act`, and `tools`, and nothing else: no registry, no elements,
-and no options.
+The effective read policy is the bridge's `canRead` **and** the transport's. The effective write
+policy is the bridge's `allow` **and** the transport's, and confirmation still goes to the
+bridge's single `askPerson`. A transport scope can narrow what the app allows. It can never
+widen it.
 
-**Security.** Any script on the page can call it. Any script on the page can already click, so
-this adds speed, not power. Redaction protects secrets from the **model and its logs**, not from
-hostile page scripts, which can already read the DOM. The recommended gate is development and
-test builds, or a setting the app owns. Whether a production build may expose it is an
-[open question](#open-questions-for-the-owner).
+### 1. The in-page object (development and test)
 
-This transport alone already helps every agent that drives a browser. Playwright MCP's
-`browser_evaluate` can call `window.__charcuterieAgent.act(...)` today, with no new server.
+```ts
+const unexpose = exposeAgentBridge(bridge, {
+  name: "__charcuterieAgent",
+  isEnabled: import.meta.env.DEV || import.meta.env.MODE === "test",
+  scope,
+})
+```
+
+`createAgentBridge` never puts anything on `window`. `exposeAgentBridge` does nothing unless
+`isEnabled` is `true`, and the type requires the app to pass it, so it is never on by accident.
+The object is frozen and holds `snapshot`, `query`, `act`, and `tools`, and nothing else.
+
+**Security.** Any script on the page can call it, so it is **for development and test builds**.
+Redaction protects secrets from the model and its logs, not from a hostile page script, which can
+read the DOM anyway. A production build uses the authenticated path below instead.
+
+Playwright MCP's `browser_evaluate` can call this object in a development or test build, with
+no new server.
 
 ### 2. The Playwright helper
 
@@ -574,170 +705,213 @@ This transport alone already helps every agent that drives a browser. Playwright
 import { createPageAgent } from "@charcuterie/logic/agent/testing"
 
 const agent = createPageAgent(page) // structural: anything with page.evaluate
-await agent.act({ steps: [{ ref: "Project name", action: "setValue", args: ["Atlas"] }] })
 ```
 
-It sends JSON through `page.evaluate` to the in-page object and returns JSON. It adds no new
-reach, because the test already controls the browser.
+It calls the in-page object, so it works only where that object is enabled: development and
+test builds. It sends JSON through `page.evaluate`, logs nothing, and reports a destroyed page
+context after the last step as `navigated`.
 
 ### 3. An MCP server
 
-The model runs outside the browser, so an MCP server has to reach a page. Two shapes exist:
+The model runs outside the browser, so an MCP server has to reach a page.
 
-- **(a) The server drives its own headless browser** with Playwright, opens the app's URL, and
-  serves `snapshot`, `query`, `act`, and `navigate` as MCP tools through the in-page object.
-  It opens no new path into anyone's live session. It needs the app's normal sign-in, which the
-  server holds like any other client.
-- **(b) The server relays to a person's open tab** over a WebSocket. This is remote control of
-  a live session. It needs pairing for each tab, origin checks, the app's
+- **(a) The server drives its own headless browser** and opens the app's URL. It opens no path
+  into a person's live session.
+- **(b) The server relays to a person's open tab.** This is remote control of a live session. It
+  needs pairing for each tab, origin checks, the app's
   [cross-site write guard](decisions/2026-11-13-an-apps-api-refuses-cross-site-writes-with-the-shared-write-guard.md),
   and an indicator on the page while an agent is connected.
 
-**Recommendation: build (a) first**, as one shared server that each app configures, not code
-in each app. It is a Node tool with a Playwright peer dependency, so it is a new package outside
-`tokens ← logic ← ui`, and it gets its own decision record when it is built. (b) waits for an
-app that needs an agent in the person's own tab.
+**Recommendation: build (a) first**, as one shared server that each app configures. In
+production it needs an **origin-scoped, authenticated session**:
+
+- The browser is limited to the app's origin.
+- It signs in as a **dedicated agent identity** that the app's server issues, never with a
+  person's cookies.
+- The app exposes the bridge in a production build **only to a session its server marks as an
+  agent session**, in the bootstrap it already sends. Any other session gets no object. The
+  app's scope for that session sets `canRead` and `allow`, and the type requires both.
+
+It is a Node tool with a Playwright peer dependency, so it is a new package outside
+`tokens ← logic ← ui`, with its own decision record. (b) waits for an app that needs an agent in
+the person's own tab.
 
 ### 4. WebMCP
 
 ```ts
-const unregister = registerWebMcpTools(bridge, { allow, askPerson })
+const unregister = registerWebMcpTools(bridge, { scope })
 ```
 
-WebMCP lets an agent built into the browser call a page's tools. It is a Community Group draft,
-not a standard. The current draft moved the entry point from `navigator.modelContext` to
+WebMCP is a Community Group draft. Its entry point moved from `navigator.modelContext` to
 `document.modelContext`, and browsers ship it behind origin trials. So this transport is
 **experimental**. It feature-detects `document.modelContext`, falls back to
-`navigator.modelContext`, registers through `registerTool` with an `AbortSignal` for removal,
-and does nothing in a browser without either one.
+`navigator.modelContext`, registers through `registerTool` with an `AbortSignal`, and does
+nothing in a browser without either.
 
-**`allow` is required here**, because the app did not write the browser's agent. `snapshot` and
-`query` carry `readOnlyHint`. `act` is registered first, and its description says that one
-`act` can make every change and save, which is the order PR 1106 found works best.
+**`scope` is required here**, with both `canRead` and `allow`, because the app did not write the
+browser's agent. `snapshot` and `query` carry `readOnlyHint`. `act` is registered first.
 
 ## 7. Testing and the benchmark
 
 ### The engine, in Node
 
-The engine's tests use fake entries, with no DOM and no React, in the same style as
-`runConformanceSuite`. fast-check generates random calls and checks these properties after
-every call:
+Fake entries, no DOM, and no React, in the style of `runConformanceSuite`. fast-check generates
+random calls and checks after every call:
 
-- A call that fails validation changes nothing.
-- A refused step changes nothing, and no later step runs.
-- **No output ever holds a secret value or anything inside `data-agent-hidden`.** One sweep test
-  runs every tool on one page that holds hidden, secret, confirm, and danger content.
+- A call that fails a static check changes nothing.
+- A refused or rechecked-out step changes nothing, and no later step runs.
+- A pending step stops the call.
+- A ref is never reused, and a stale ref never resolves.
+- **No output ever holds a secret value, or text from a hidden region.**
 - A label that fits two entries never resolves, even when one fits exactly.
 
-### The conformance suite
+### The conformance suite (phase 6)
 
-`runConformanceSuite` gains a **bridge adapter**. It drives each kind through the bridge's verbs
-in place of direct commands, then checks the same reference models. If a verb mapping loses
-anything, such as `setValue(list)` on a `multiplePicker` that drops the mount order, the same
-models that guard the cores catch it. Under the
-[conformance decision](decisions/2026-07-31-conformance-is-not-a-package.md), this adapter
-lives with the suite in `logic`, not in a package of its own.
+`runConformanceSuite` gains a **verb adapter** once `act` exists. It drives each kind's value
+commands through `act` steps in place of direct calls, and checks the same reference models.
+**Lifecycle setup stays in the harness:** `register`, release, and roving-focus moves have no
+wire verb, so the harness calls the core for them. The adapter lives with the suite in `logic`
+([decision](decisions/2026-07-31-conformance-is-not-a-package.md)).
 
 ### The components and the stories
 
 - **`expectAgentReadable(bridge, { label, kind, actions })`** joins `expectAgentDrivable` in
-  `@charcuterie/ui/testing`, with no test-framework dependency. Every component test that
-  registers an entry calls it.
-- **A source rule** in the spirit of `sourceRules.test.ts`: every `ui` component that calls a
-  state-kind hook or renders a `<button>`, `<a>`, or `<input>` also calls `useAgentEntry`, or
-  is on an exemption list with a reason. `Tooltip` is an example; it reports text, not a
-  control.
-- **The bridge label must be contained in the accessible name.** Testing Library already
-  computes the accessible name for `getByRole`, so this check needs no new dependency.
-- **`Button`, `Dialog`, and `Field` behavior is Gherkin.** Their bridge scenarios belong in
-  `button.feature`, `dialog.feature`, and `field.feature`. A requirement change is the owner's
-  call, so the pull request that adds them lists the new IDs and asks first.
+  `@charcuterie/ui/testing`.
+- **Accept-and-ignore harnesses** for every caller-owned descriptor (section 2).
+- **Overlay tests:** two sibling triggers that open one `Dialog` (no `open` is advertised, and
+  each trigger is a `button`), a context menu in anchor mode (named by its `label`, with no
+  `open`), and stacked dialogs (the lower one's entries are disabled).
+- **Identity tests:** a `Picker` is one entry, shared prefixes are ambiguous, two rows with the
+  same label are ambiguous, and a row replaced during `askPerson` fails its step.
+- **Projection tests:** the echoed error and the hidden referenced label (section 5).
+- **Source rules:** every `ui` component that calls a state-kind hook or renders a `<button>`,
+  `<a>`, or `<input>` registers or contributes, or sits on an exemption list with a reason. No
+  element is bound to two entries.
+- **The bridge label is contained in the accessible name**, checked with Testing Library's name
+  computation.
+- **Gherkin:** `Button`, `Dialog`, and `Field` behavior is Gherkin, so their bridge scenarios
+  belong in their `.feature` files. A requirement change is the owner's call.
 - **Stories carry no assertions**
-  ([decision](decisions/2026-07-30-stories-are-demos-tests-are-tests.md)). A
-  `Utilities/AgentBridge` docs page shows a live snapshot of a settings screen beside the
-  screen. Its test mounts the story and runs the assertions.
+  ([decision](decisions/2026-07-30-stories-are-demos-tests-are-tests.md)).
 
 ### The benchmark
 
-A separate pull request is building a settings-screen benchmark under `benchmarks/agent/`. The
-bridge adds arms to it. Each arm runs the same task and the same system prompt, with Sonnet
-through Claude Code, three runs each, and reports the median, as the UI SDK did:
+A separate pull request is building a settings-screen benchmark under `benchmarks/agent/`. Its
+task includes removing a member and confirming the removal in a `Dialog` that is not mounted
+until the row's Remove button opens it. That `Dialog`'s confirm button has `intent="danger"`.
+Its oracle, **exactly one correct payload saved**, works for every arm.
+
+So **full-task comparisons start only in phase 9**, after deferred targeting (phase 8) and a
+**deterministic, fixture-only confirmation provider** exist. That provider is an `askPerson`
+that the benchmark's fixture installs. It approves only the sentences the task expects, and it
+refuses anything else. The model-facing tool endpoint arrives in the same phase.
 
 | Arm | Tools |
 | --- | --- |
 | Charcuterie + browser tools | Playwright MCP's accessibility snapshot, click, and type |
-| Charcuterie + bridge through the page | Playwright MCP's `browser_evaluate` on `window.__charcuterieAgent` |
+| Charcuterie + bridge through the page | Playwright MCP's `browser_evaluate` on the in-page object, in the fixture's test build |
 | Charcuterie + bridge as tools | `agentTools`, routed to `createPageAgent` |
 
-It measures tool calls, tokens, time, cost, and whether the saved settings are right. Each
-bridge pull request after phase 7 records the benchmark's numbers in its description, so a
-regression in tokens is visible in review. Telemetry stays off in every tool the benchmark runs.
+Each arm runs the same task and prompt with Sonnet through Claude Code, three runs, medians,
+measuring tool calls, tokens, time, cost, and the oracle. Telemetry stays off in every tool.
 
 ## Delivery: small pull requests, each shippable
 
-Each pull request carries a changeset, passes all four required checks, and gets an
-independent review. None of them is a `logic` major, so none forces a `ui` bump
+Each pull request carries a changeset, adds any new subpath to `optimizeDeps.include`, passes
+all four required checks, and gets an independent review. None is a `logic` major
 ([decision](decisions/2026-08-15-a-logic-major-requires-bumping-ui-in-the-same-change.md)).
 
 1. **This design and its decision record** (Proposed). No code.
-2. **The engine's registry and `snapshot`** at `@charcuterie/logic/agent`, for the five kinds,
-   with fake entries in Node tests, the property tests, and the `sourceRules` row. No `ui`
-   change. `logic` minor.
-3. **The React seam** at `@charcuterie/logic/agent/react`: `AgentRegistryProvider`,
-   `useAgentEntry`, and `getIsAgentChange`. The hooks also return `getState`. The conformance
-   suite gets its bridge adapter. Adds the `ui` size measurement. `logic` minor.
-4. **State-kind components register**: `Tabs`, `SegmentedControl`, `RadioGroup`, `Accordion`,
-   `Picker`, `Listbox`, `Combobox`, and `CatalogPicker`. Adds label and place resolution,
-   `expectAgentReadable`, and `expectAgentNamesUnique`. `ui` minor.
-5. **Free-form controls register**: `Field` text controls, `Checkbox`, `Switch`, `Button`,
-   `IconButton`, `Slider`, and links. Adds DOM actuation and `error` text. `ui` minor.
-6. **`act`**: the four stages, reveals, read-back, `expect`, settling, and `isPending`.
-7. **Permissions**: `allow`, `askPerson`, the three marks, danger and secret defaults, the owner
-   chain through portals, and the sweep test.
-8. **The in-page object, `agentTools`, and the Playwright helper.** The benchmark's bridge arms
-   start here.
-9. **Overlays**: `Dialog`, `Modal`, `Popover`, and `Menu` entries; deferred steps; menu items as
-   choices while closed.
-10. **WebMCP**, marked experimental.
-11. **The MCP server** (shape a), as a new package with its own decision record.
-12. **The Preact seam** at `@charcuterie/logic/agent/preact`, when a Preact consumer asks.
+2. **The engine's registry, `snapshot`, `query`, and the output projection**, with fake entries
+   in Node tests, the property tests, and the `sourceRules` row. No `ui` change.
+3. **The React seam**: `AgentRegistryProvider`, `useAgentEntry`, the composite and row scopes,
+   `AgentRegion`, and `getIsAgentChange`. The **React** hooks return `getState`. A server-render
+   test shows that nothing registers.
+4. **Component-owned kinds register**: `Tabs`, `SegmentedControl`, `RadioGroup`, and
+   `Accordion`, with label and place resolution, `expectAgentReadable`, and
+   `expectAgentNamesUnique`. **Measures** a representative `ui` consumer.
+5. **Caller-owned and DOM-owned controls register**: the `Picker` and `CatalogPicker`
+   composites, with the accept-and-ignore harnesses; `Field` text controls, `Checkbox`,
+   `Switch`, `Button`, `IconButton`, `Slider`, and links; and row scopes in `DataTable`,
+   `GroupedList`, and `Board`. **Measures** the same consumer again.
+6. **`act`**: static checks, binding, the run-time recheck, reveals, outcomes, completion
+   signals with `agentStatus`, navigation as the last step, and `expect`. The conformance suite
+   gets its **verb adapter** here.
+7. **Permissions**: `allow`, `askPerson`, `canRead`, the three marks, the item types' `agent`
+   field, choice and reveal policy, danger and secret defaults, and the sweep test.
+8. **Overlays**: `Dialog`, `Modal`, `Popover`, and `Menu` entries; explicit owners and `opener`;
+   `option` entries on the rendered path; deferred steps with reveal scopes; and the overlay
+   tests.
+9. **Transports for tests**: the gated in-page object, transport scopes, `agentTools`, and the
+   Playwright helper, plus the benchmark's fixture-only confirmation provider. **Full-task
+   benchmark comparisons start here.** Measures the engine's size.
+10. **WebMCP**, experimental, with a required scope.
+11. **The MCP server** (shape a), with authenticated agent sessions, as a new package with its
+    own decision record.
+12. **The Preact seam**, and `getState` on the Preact hooks, with slatecast measured before and
+    after. Only when a Preact consumer asks.
 13. **The guide**: a "Make an app agent-ready" section in
     [Building an app](../packages/docs/src/BuildingAnApp.mdx), with the paste-in block for an
-    app's `AGENTS.md`.
+    app's `AGENTS.md` and the `optimizeDeps` entries an app adds.
 
-The bridge is useful to an agent from phase 8 on. Phases 2 through 7 each ship real, tested code
-that nothing calls by default, so each one can merge on its own.
+The bridge is useful to an agent from phase 9 on. Phases 2 through 8 each ship tested code that
+nothing calls by default, so each can merge on its own.
 
 ## What it does not own
 
-- **Undo and history.** The UI SDK records changes and undoes them. An app that wants undo
-  builds it from `subscribe`. The bridge does not guess at inverses.
+- **Undo and history.** An app that wants undo builds it from `subscribe`.
 - **Anything outside Charcuterie components.** A bare element stays invisible.
 - **Scrolling a virtualizer**, **drag and drop on a `Board`**, and **text editing inside
-  CodeMirror** beyond `setValue`. Each needs its own verb and its own phase, if an app asks.
-- **Remembered off-page entries.** The UI SDK keeps up to 500 refs for components that left
-  the page, mostly so closed tabs can be read. Our closed tabs never leave, so the cost buys
-  little here.
+  CodeMirror** beyond `setValue`. Each needs its own verb and its own phase.
+- **Remembered off-page entries.** Our closed tabs never leave the page, so the cost buys little.
 
 ## Open questions for the owner
 
-1. **The default posture.** This design recommends allow by default, inside an opt-in, with
-   deny by default for WebMCP and MCP agents. Is that right, or should every bridge deny by
-   default?
-2. **`intent="danger"` needs a person.** Should an app be able to turn that off for one button,
-   for example with `data-agent-confirm="false"`? This design offers no switch.
-3. **Production exposure.** May a production build call `exposeAgentBridge`, or only
-   development and test builds?
-4. **Gherkin requirements.** May phases 5, 7, and 9 add bridge scenarios to `button.feature`,
+1. **The default posture.** This design recommends allow by default for the app's own agent,
+   inside the opt-in, with a required read and write scope for every exposed transport. Is that
+   right, or should every bridge deny by default?
+2. **`intent="danger"` needs a person.** Should an app be able to turn that off for one button?
+   This design offers no switch.
+3. **Gherkin requirements.** May phases 5, 7, and 8 add bridge scenarios to `button.feature`,
    `dialog.feature`, and `field.feature`?
-5. **The MCP server.** Is a headless browser that signs in like any other client the right
-   first shape? What should the package be named?
-6. **Status is read only by default.** Does any app need an agent to move a status, and should
-   that be allowed?
-7. **Batch confirmation.** Should a call with three steps that need a person ask once, with all
+4. **The MCP server.** Is a headless browser with a dedicated agent identity the right first
+   shape? What should the package be named?
+5. **Status is read only by default.** Does any app need an agent to move a status?
+6. **Batch confirmation.** Should a call with three steps that need a person ask once, with all
    three sentences, instead of three times?
-8. **Hidden-place entries in the snapshot.** This design includes them, up to 100 entries. A
-   screen with very large closed tabs could instead get a one-line summary per place.
+7. **`agentStatus` on `Button`.** Is a prop on `Button` the right place for the completion link,
+   or should the app register the link next to its save handler?
+
+## What changed after review round 1
+
+An independent review of the first draft returned ten findings. Each was checked against the
+code, and each one held. This revision:
+
+1. Gives each descriptor an authoritative read and reuses its existing commit path, because
+   `Picker` renders from its caller's prop, `Listbox`'s core is only a seed, and `Combobox`
+   keeps React state. Accept-and-ignore harnesses test it.
+2. Splits static checks from state checks, binds each step to a ref and canonical arguments,
+   rechecks right before the commit and after approval, scopes deferred steps to what an
+   earlier step revealed, and ends a call at a full-document navigation.
+3. Adds an `agent` field to item types, because `MenuItem` has no policy field and `MenuAction`
+   forwards no attributes, and runs full policy on reveals and choices.
+4. Scopes reads as well as writes for every exposed transport, composes transport policy with
+   app policy, gates the in-page object to development and test builds, and requires an
+   authenticated agent session for production MCP.
+5. Routes every output through one projection that drops hidden text before names are built,
+   suppresses a secret's error, description, and choices, scrubs secret values from all strings,
+   and keeps inputs out of transport logs.
+6. Defines completed, pending, failed, and navigated outcomes. A pending step stops the call. A
+   save proves durable success only through an app-supplied completion signal.
+7. Keeps each overlay's naming contract (`Modal`'s `aria-label`, `Menu`'s anchor-mode `label`)
+   and advertises `open` only when a real opener exists.
+8. Gives a composite one descriptor, uses explicit row scopes with stable row keys, and issues
+   refs that are never reused.
+9. Moves verb conformance to phase 6, and starts full-task benchmark comparisons in phase 9,
+   after deferred targeting and a fixture-only confirmation provider.
+10. Defers the Preact change to phase 12 with a slatecast measurement, measures a `ui` consumer
+    in phases 4 and 5, marks byte figures provisional, and adds subpaths to
+    `optimizeDeps.include` in the same pull request.
 
 ## Sources
 
