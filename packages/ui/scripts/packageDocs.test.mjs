@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   mkdirSync,
   mkdtempSync,
@@ -76,6 +77,7 @@ test.each(["ui", "logic", "tokens"])(
         join(directory, file),
         "utf8",
       )
+      // Exercise the default guard on the current generated docs and skills.
       assertPublicPackageDocs(contents, file)
       const expected = expectedDocs.get(
         file.slice("docs/".length),
@@ -200,8 +202,6 @@ test("tells contributors to build before testing missing declarations", () => {
 
 test("rejects generated prose and code containing private locations", () => {
   const blocked = [
-    ["example", "octen"].join("."),
-    ["example", "octen", "dev"].join("."),
     ["", "mnt", "example"].join("/"),
     [10, 0, 0, 1].join("."),
     [172, 31, 0, 1].join("."),
@@ -227,18 +227,50 @@ test("rejects generated prose and code containing private locations", () => {
   ).not.toThrow()
 })
 
+test("matches injected private suffix hashes case-insensitively", () => {
+  const privateSuffixHashes = [
+    "example",
+    "example.test",
+  ].map((suffix) =>
+    createHash("sha256").update(suffix).digest("hex"),
+  )
+  for (const hostname of [
+    "build.EXAMPLE",
+    "cdn.Example.Test",
+    "example.test",
+  ]) {
+    expect(() =>
+      assertPublicPackageDocs(
+        `See https://${hostname}/docs.`,
+        "example.md",
+        { privateSuffixHashes },
+      ),
+    ).toThrow("private hostname")
+  }
+  for (const hostname of [
+    "example.test.invalid",
+    "unrelated.test",
+    "notexample.test",
+  ]) {
+    expect(() =>
+      assertPublicPackageDocs(hostname, "example.md", {
+        privateSuffixHashes,
+      }),
+    ).not.toThrow()
+  }
+})
+
 test("refuses to generate a page containing private prose", () => {
   withFixture(
     "export declare const PrivateNote: () => null",
     (directory) => {
-      const hostname = ["internal", "octen"].join(".")
       const fence = "```"
       writeFileSync(
         join(directory, "src", "PrivateNote.mdx"),
         [
           "# PrivateNote",
           "",
-          `See ${hostname}.`,
+          ["", "mnt", "private"].join("/"),
           "",
           `${fence}tsx`,
           "<PrivateNote />",
@@ -246,7 +278,7 @@ test("refuses to generate a page containing private prose", () => {
         ].join("\n"),
       )
       expect(() => createPackageDocs(directory)).toThrow(
-        "private hostname",
+        "private mount path",
       )
     },
   )

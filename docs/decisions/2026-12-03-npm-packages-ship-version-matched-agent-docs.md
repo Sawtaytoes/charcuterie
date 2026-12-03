@@ -21,10 +21,12 @@ package. Every public component and hook requires a page. Other value
 exports need an explicit index-only entry. The README provides
 package-level background.
 
-The build scans every generated page and shipped skill file for private
-hostname suffixes, private mount paths, and RFC1918 addresses before it
-writes the docs. The pack test checks the published documentation and skill
-paths again.
+Before writing the docs, the build checks every generated page and shipped
+skill file for private hostnames, private mount paths, and RFC1918 addresses.
+It extracts hostname-like tokens and compares SHA-256 hashes of their final
+one and two lowercase labels against a list of private suffix digests. The
+pack test checks the published files with the default digests and tests
+hostname matching with an injected example suffix.
 
 ## Context
 
