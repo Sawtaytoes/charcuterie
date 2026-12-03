@@ -8,6 +8,7 @@ import {
 import { afterEach, test, vi } from "vitest"
 
 import { expectNoAxeViolations } from "../expectNoAxeViolations.testHelpers.ts"
+import { HELD_MOTION } from "../motion.testHelpers.ts"
 import { mountStory } from "../mountStory.testHelpers.ts"
 import { expectAgentDrivable } from "../testing/index.ts"
 import * as stories from "./CommandPalette.stories.tsx"
@@ -34,7 +35,7 @@ const findPalette = (body: Queries) =>
   )
 
 const getField = (palette: HTMLElement) =>
-  within(palette).getByRole("combobox", {
+  within(palette).getByRole<HTMLInputElement>("combobox", {
     name: PALETTE_NAME,
   })
 
@@ -443,11 +444,10 @@ test("typing a letter on the page opens it with that letter as the query", async
   })
 })
 
-test("letters typed before the field is focused stay in the query", async () => {
-  const { body } = await mountStory(Interactive)
-
+const holdComboboxFocus = () => {
   const originalFocus = HTMLElement.prototype.focus
-  const focusSpy = vi
+
+  return vi
     .spyOn(HTMLElement.prototype, "focus")
     .mockImplementation(function focusStub(
       this: HTMLElement,
@@ -459,6 +459,12 @@ test("letters typed before the field is focused stay in the query", async () => 
 
       return originalFocus.apply(this, args)
     })
+}
+
+test("letters typed before the field is focused stay in the query", async () => {
+  const { body } = await mountStory(Interactive)
+
+  const focusSpy = holdComboboxFocus()
 
   const press = (init: KeyboardEventInit) => {
     document.dispatchEvent(
@@ -529,6 +535,72 @@ test("letters typed before the field is focused stay in the query", async () => 
   await userEvent.keyboard("yz")
 
   await expect(field).toHaveValue("bedxyz")
+})
+
+test("typing reopens an exiting palette with a fresh query", async () => {
+  const { body } = await mountStory(Interactive)
+
+  await userEvent.keyboard("bed")
+
+  const palette = await findPalette(body)
+  const field = getField(palette)
+
+  await waitFor(() => {
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue("bed")
+  })
+
+  // Override the suite's motion freeze for this element. Keep the
+  // real exit animation running until the palette has reopened.
+  palette.style.setProperty(
+    "animation-duration",
+    HELD_MOTION,
+    "important",
+  )
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(body.queryByRole("dialog")).toBeNull()
+    expect(palette).toHaveClass("charcuterie-overlay-exit")
+  })
+
+  expect(field).toBeInTheDocument()
+  expect(field).toHaveValue("bed")
+
+  const focusSpy = holdComboboxFocus()
+
+  try {
+    await userEvent.keyboard("x")
+
+    expect(await findPalette(body)).toBe(palette)
+    expect(getField(palette)).toBe(field)
+    expect(field).not.toHaveFocus()
+
+    await userEvent.keyboard("y")
+
+    await waitFor(() => {
+      expect(field).toHaveValue("xy")
+    })
+  } finally {
+    focusSpy.mockRestore()
+  }
+
+  field.setSelectionRange(0, 0)
+  field.focus()
+
+  expect(field).toHaveFocus()
+
+  await userEvent.keyboard("z")
+
+  expect(field).toHaveValue("xyz")
+
+  palette.style.removeProperty("animation-duration")
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(palette).not.toBeInTheDocument()
+  })
 })
 
 test("a text field on the page keeps its keys", async () => {

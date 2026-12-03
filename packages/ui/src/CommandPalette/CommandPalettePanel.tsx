@@ -144,9 +144,28 @@ export const CommandPalettePanel = ({
   const [internalQuery, setInternalQuery] =
     useState(defaultQuery)
 
-  const currentQuery = query ?? internalQuery
-
   const [activeIndex, setActiveIndex] = useState(0)
+
+  const [isModalVisible, setIsModalVisible] = useState(
+    isBufferingKeysUntilFocus,
+  )
+
+  // Exit motion can keep this panel mounted across a close and
+  // reopen. Start the new session before its key listener reads the
+  // query. Inline panels never change this flag.
+  if (isModalVisible !== isBufferingKeysUntilFocus) {
+    setIsModalVisible(isBufferingKeysUntilFocus)
+
+    if (isBufferingKeysUntilFocus) {
+      if (query === undefined) {
+        setInternalQuery(defaultQuery)
+      }
+
+      setActiveIndex(0)
+    }
+  }
+
+  const currentQuery = query ?? internalQuery
 
   const sections = useMemo(
     () =>
@@ -217,6 +236,8 @@ export const CommandPalettePanel = ({
   const setQueryRef = useRef(setQuery)
   setQueryRef.current = setQuery
 
+  const hasPlacedCaret = useRef(false)
+
   /**
    * The field is focused on a later frame. Printable keys that land
    * after the palette has mounted and before that focus used to hit
@@ -227,6 +248,8 @@ export const CommandPalettePanel = ({
    */
   useLayoutEffect(() => {
     if (!isBufferingKeysUntilFocus) {
+      hasPlacedCaret.current = false
+
       return
     }
 
@@ -298,14 +321,6 @@ export const CommandPalettePanel = ({
       .getElementById(activeRow.id)
       ?.scrollIntoView?.({ block: "nearest" })
   }, [activeRow])
-
-  /**
-   * Opening with a typed character puts the caret AFTER it, so the
-   * next key extends the query instead of landing in front of it.
-   * Once per mount: a later focus (back from the clear button) keeps
-   * wherever the person left the caret.
-   */
-  const hasPlacedCaret = useRef(false)
 
   const choose = (row: IndexedRow) => {
     onChoose?.()
@@ -416,6 +431,8 @@ export const CommandPalettePanel = ({
           }
           onClear={() => setQuery("")}
           onFocus={(focusEvent) => {
+            // Place the caret after the opening query once per
+            // session. Later focus keeps the user's caret position.
             if (hasPlacedCaret.current) {
               return
             }
