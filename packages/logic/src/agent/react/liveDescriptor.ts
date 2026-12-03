@@ -1,36 +1,6 @@
+import { agentDescriptorKeys } from "../descriptorKeys.ts"
 import { getDomMarks } from "../marks.ts"
 import type { AgentEntryDescriptor } from "../types.ts"
-
-/**
- * Every descriptor field, checked against the type: a field added to
- * `AgentEntryDescriptor` and not here fails to compile, so a live
- * descriptor can never silently drop it.
- */
-const DESCRIPTOR_KEYS = {
-  component: true,
-  getChoices: true,
-  getDescription: true,
-  getElement: true,
-  getError: true,
-  getHasError: true,
-  getIsDisabled: true,
-  getIsReadOnly: true,
-  getLabel: true,
-  getRange: true,
-  getTransitions: true,
-  hasOpener: true,
-  isClearable: true,
-  isMovable: true,
-  isSecret: true,
-  kind: true,
-  label: true,
-  ownership: true,
-  read: true,
-} satisfies Record<keyof AgentEntryDescriptor, true>
-
-const descriptorKeys = Object.keys(
-  DESCRIPTOR_KEYS,
-) as (keyof AgentEntryDescriptor)[]
 
 /**
  * A descriptor whose every field reads `read()` when the engine reads
@@ -44,7 +14,7 @@ export const createLiveDescriptor = (
 ): AgentEntryDescriptor => {
   const live = {}
 
-  for (const key of descriptorKeys) {
+  for (const key of agentDescriptorKeys) {
     Object.defineProperty(live, key, {
       enumerable: true,
       // A fixed field is read without calling `read`.
@@ -116,7 +86,7 @@ export const mergeDescriptors = (
       hasSecretPart = true
     }
 
-    for (const key of descriptorKeys) {
+    for (const key of agentDescriptorKeys) {
       if (
         key !== "getElement" &&
         merged[key] === undefined
@@ -126,7 +96,7 @@ export const mergeDescriptors = (
     }
   }
 
-  for (const key of descriptorKeys) {
+  for (const key of agentDescriptorKeys) {
     if (key !== "getElement" && own[key] !== undefined) {
       merged[key] = own[key]
     }
@@ -152,6 +122,12 @@ export const mergeDescriptors = (
  * fields of that read merge from that one answer. A part whose element
  * changes between calls cannot be merged in one field and dropped in
  * the next.
+ *
+ * The marks this closure holds are the latest call's, and every read
+ * shares them. The engine copies every field right after `getElement`,
+ * with no page callback between, into a view that one read owns, so a
+ * nested read, such as a snapshot taken inside `canRead`, cannot
+ * change the fields of the read it runs inside.
  */
 export const createCompositeDescriptor = (
   getOwn: () => AgentEntryDescriptor,

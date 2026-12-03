@@ -393,7 +393,13 @@ make every picker ambiguous. So **a composite registers one descriptor**:
 - The outer component opens an `AgentCompositeScope`.
 - An inner component that finds an enclosing composite **contributes instead of registering**.
   `Listbox` contributes its choices and its `chooseValue` commit, and `Button` contributes its
-  element and its disabled state. `Picker` contributes the label and the authoritative read.
+  disabled state. `Picker` contributes the label and the authoritative read.
+- The composite's own element is its **anchor**, which `Picker` gives: the stable trigger's
+  element, which stays mounted while the panel opens and closes. The whole entry takes its marks
+  from the anchor, and no part gives the composite's element. Each part keeps its own element
+  for its own marks. A field at the control level, such as `Button`'s disabled state, anchors on
+  the trigger. A contribution tied to portaled content, such as a `Listbox` panel that mounts
+  only when open, anchors on the panel or its option elements.
 - A source rule checks that no element is bound to two entries.
 
 ### Refs
@@ -1269,8 +1275,18 @@ Review round 4 of the seam changed these details. None changes a decision.
     part gives the composite's element any more, so a hidden trigger cannot take the element
     with it and leave the composite readable. An anchor that is missing, `null`, or throws
     withholds the whole entry. The engine calls the anchor once per read, and that call also reads
-    each part's marks once for the whole read. This replaces "`Button` contributes its element"
-    in "One identity per control" above.
+    each part's marks once for the whole read. "One identity per control" above shows the
+    wiring.
+
+Review round 5 of the seam changed these details. None changes a decision.
+
+18. **Each read owns its view of every entry's fields.** The engine copies an entry's fields
+    right after its `getElement`, with no page callback between, and reads only that copy for
+    the rest of the read. A composite merges its fields from the part marks of that call, so a
+    nested read, such as a snapshot that `canRead` takes, cannot change the fields of the read
+    it runs inside. The registry hands each read its own records, and the bridge's secret
+    history only grows, so a nested read can only make an outer read withhold more. `act` must
+    call the same view's callbacks when it exists.
 
 ## Sources
 

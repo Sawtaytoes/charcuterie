@@ -49,10 +49,12 @@
  */
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
+import { agentDescriptorKeys } from "./descriptorKeys.ts"
 import { getIsImplicitlySecret } from "./marks.ts"
 import type {
   AgentChoice,
   AgentElement,
+  AgentEntryDescriptor,
   AgentKind,
   AgentNode,
   AgentOutputChoice,
@@ -179,12 +181,47 @@ const getAncestry = (record: AgentNodeRecord) => {
  * runs at most once per pass, so a callback that changes its answer
  * between calls cannot give one check one answer and the next another.
  * A callback that threw throws again for every entry that asks.
+ *
+ * Each entry's descriptor fields are read through the pass's own
+ * **view** of it, too: a copy of every field, taken right after its
+ * `getElement`. A composite reads its parts' marks in that call and
+ * merges its fields from them, so the copy holds the fields of this
+ * pass's answer. A nested pass, such as a snapshot that `canRead`
+ * takes, reads its own view, and cannot change this one.
  */
 type PassReader = {
   getElement: (
     record: AgentNodeRecord,
   ) => AgentElement | null
   getIsShown: (record: AgentNodeRecord) => boolean
+  getView: (record: EntryRecord) => AgentEntryDescriptor
+}
+
+/**
+ * Every field of a descriptor, read once. A field whose getter throws
+ * throws again wherever the pass reads it, inside that read's guard.
+ */
+const copyDescriptor = (
+  descriptor: AgentEntryDescriptor,
+): AgentEntryDescriptor => {
+  const view = {}
+
+  for (const key of agentDescriptorKeys) {
+    const field = attempt(() => descriptor[key])
+
+    Object.defineProperty(view, key, {
+      enumerable: true,
+      get: () => {
+        if (!field.isOk) {
+          throw new Error("field failed")
+        }
+
+        return field.value
+      },
+    })
+  }
+
+  return view as AgentEntryDescriptor
 }
 
 const createPassReader = (): PassReader => {
@@ -194,6 +231,8 @@ const createPassReader = (): PassReader => {
   >()
 
   const shown = new Map<AgentNodeRecord, Attempt<boolean>>()
+
+  const views = new Map<EntryRecord, AgentEntryDescriptor>()
 
   const readOnce = <Value>(
     cache: Map<AgentNodeRecord, Attempt<Value>>,
@@ -211,13 +250,15 @@ const createPassReader = (): PassReader => {
     return cached.value
   }
 
+  const getElement = (record: AgentNodeRecord) =>
+    readOnce(
+      elements,
+      record,
+      () => record.descriptor.getElement?.() ?? null,
+    )
+
   return {
-    getElement: (record) =>
-      readOnce(
-        elements,
-        record,
-        () => record.descriptor.getElement?.() ?? null,
-      ),
+    getElement,
     getIsShown: (record) =>
       readOnce(
         shown,
@@ -226,6 +267,23 @@ const createPassReader = (): PassReader => {
           record.type !== "place" ||
           record.descriptor.getIsShown?.() !== false,
       ),
+    getView: (record) => {
+      const known = views.get(record)
+
+      if (known) {
+        return known
+      }
+
+      // The element first, then every field at once, with no page
+      // callback between them: the fields are this call's merge.
+      attempt(() => getElement(record))
+
+      const view = copyDescriptor(record.descriptor)
+
+      views.set(record, view)
+
+      return view
+    },
   }
 }
 
@@ -254,7 +312,7 @@ const readMarks = (record: EntryRecord, pass: PassReader) =>
     const ownElement = elements[0] ?? null
 
     const isSecret =
-      record.descriptor.isSecret === true ||
+      pass.getView(record).isSecret === true ||
       (ownElement !== null &&
         getIsImplicitlySecret(ownElement)) ||
       ancestry.some(
@@ -527,6 +585,10 @@ const classify = (
   const hiddenPhrases = new Set<string>()
 
   const classified = records.map((record): Classified => {
+    // Before any other callback of this entry or its places, so
+    // nothing runs between its element and its fields.
+    const descriptor = pass.getView(record)
+
     const marks = readMarks(record, pass)
 
     // Marks that cannot be read are treated as both: dropped, and
@@ -536,13 +598,10 @@ const classify = (
     const isSecret = !marks.isOk || marks.value.isSecret
 
     const value = attempt(() =>
-      toWireValue(
-        record.descriptor.kind,
-        record.descriptor.read?.(),
-      ),
+      toWireValue(descriptor.kind, descriptor.read?.()),
     )
 
-    const name = readName(record)
+    const name = readName(descriptor)
 
     if (isSecret && value.isOk) {
       const own =
@@ -563,9 +622,7 @@ const classify = (
     const choices =
       isHidden || !isSecret
         ? attempt(() =>
-            copyChoices(
-              record.descriptor.getChoices?.() ?? [],
-            ),
+            copyChoices(descriptor.getChoices?.() ?? []),
           )
         : undefined
 
@@ -610,17 +667,15 @@ type NameRead = {
   text: string
 }
 
-const readName = (record: EntryRecord) =>
+const readName = (descriptor: AgentEntryDescriptor) =>
   attempt((): NameRead => {
-    const label = record.descriptor.label?.trim()
+    const label = descriptor.label?.trim()
 
     return label
       ? { isComputed: false, text: label }
       : {
           isComputed: true,
-          text: (
-            record.descriptor.getLabel?.() ?? ""
-          ).trim(),
+          text: (descriptor.getLabel?.() ?? "").trim(),
         }
   })
 
@@ -681,7 +736,9 @@ const readEntry = (
     state: ProjectionState
   },
 ): ReadableEntry | null => {
-  const { descriptor } = record
+  // This pass's view, taken in pass one: a nested pass that `canRead`
+  // starts cannot change the fields read after it returns.
+  const descriptor = pass.getView(record)
 
   const fixed = attempt(() => {
     const kind = descriptor.kind
