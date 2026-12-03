@@ -13,6 +13,7 @@ allowBuilds:
 enableGlobalVirtualStore: false
 verifyDepsBeforeRun: false
 overrides:
+  "ws@>=8.0.0 <8.23.0": ^8.23.0
   "react-router@>=8.0.0 <8.5.1": ^8.5.1
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   http-cache-semantics@^4.0.0: 4.3.0
