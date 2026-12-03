@@ -1,6 +1,6 @@
 # The agent bridge is an opt-in registry the components feed, through their own commit paths
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-03
 - **Type:** Architecture
 - **Supersedes:** —
@@ -39,10 +39,13 @@ that later pull requests must not reopen without a new record:
    report every failure at once. State checks (availability, legality, marks, and identity) run
    on each step right before its commit, and again after any wait for approval. Each step binds
    to a ref and canonical arguments. A deferred step binds to the instance that an earlier
-   step's **declared reveal edge** opened, and approval binds to that instance and its subject.
-   A full-document navigation must be the last step, and the engine reports before it
-   navigates.
-7. **Outcomes are completed, pending, failed, or navigated.** A pending step stops the call.
+   step's **declared reveal edge** opened. Every target inside a place with a subject, deferred
+   or direct, binds to that subject, and approval binds to it too. The effective read and write
+   authorization, including a live production session, is rechecked at the commit of every step
+   and every reveal. A full-document navigation must be the last step. The engine reports it as
+   `scheduled` before it navigates, and the transport reports `navigated` only after it sees the
+   navigation begin.
+7. **Outcomes are completed, pending, failed, scheduled, or navigated.** A pending step stops the call.
    A press can declare an observed completion condition, and durable success comes only from
    one tied to real persistence. There is **no
    rollback**; a failed step reports the changes it applied.
@@ -143,5 +146,9 @@ confirmation (it can answer for the person).
   0.1.0-beta.23, and its pull request 1106, <https://github.com/vercel-labs/ui/pull/1106>.
 - WebMCP draft: <https://webmachinelearning.github.io/webmcp/>.
 
-This record moves to **Accepted** after an independent review of the design passes. The owner's
-answers to the design's open questions may change items 9, 11, and 12 before then.
+Independent design review: round 1 (rework) at `87ac115`, round 2 (rework) at `42070e4`, and
+round 3 (approve with changes) at `ba4504e`, each by an independent Codex GPT-6.2 Sol agent. The
+round 3 changes are in the design.
+
+Until the owner answers the design's open questions, the bridge uses the design's recommended
+defaults. An answer that changes a default supersedes this record with a new one.

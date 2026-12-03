@@ -3,9 +3,10 @@
 **Date:** 2026-12-03
 **Status:** **Design only.** No code, no subpath, and no placeholder export. This document and
 [its decision record](decisions/2026-12-03-the-agent-bridge-is-an-opt-in-registry-the-components-feed.md)
-are the deliverable. The decision stays **Proposed** until an independent review passes.
-Code comes in the small pull requests listed under [Delivery](#delivery-small-pull-requests-each-shippable).
-**Revised** after review round 1; see [what changed](#what-changed-after-review-round-1).
+are the deliverable. The decision is **Accepted**: the independent design review passed in
+round 3. Code comes in the small pull requests listed under
+[Delivery](#delivery-small-pull-requests-each-shippable).
+**Revised** after three review rounds; see [what changed](#what-changed-after-review-round-1).
 
 ## The goal, in one paragraph
 
@@ -201,10 +202,14 @@ assembled `Picker` derives its selected option and its opening focus from the ac
 prop. A standalone `Listbox` keeps its current behavior. This also fixes the mismatch for a
 person, not only for an agent.
 
-**Test plan for every caller-owned descriptor:** one harness parent that accepts the change and
-one that ignores it. The first must end `completed` with the new prop. The second must end
-`failed`, with no later step run, **and** both surfaces must show the old value: the trigger, and
-the selected option and focus in the reopened list.
+**Test plan for every caller-owned descriptor,** split by the phase that can run it. Each uses
+one harness parent that accepts the change and one that ignores it.
+
+- **Phase 5 (no `act` yet):** a person's choice through the rendered list. With the ignoring
+  parent, both surfaces show the old value: the trigger, and the selected option and focus in
+  the reopened list. With the accepting parent, both show the new one.
+- **Phase 7 (`act`):** the same two parents through a batch. The accepting parent ends
+  `completed`. The ignoring parent ends `failed`, and the later step in the batch does not run.
 
 ### The kinds and their value types
 
@@ -451,8 +456,13 @@ and canonical arguments: a choice's label becomes its value, and a row's label b
 2. **Asks `allow`**, then **asks the person** when the target, the choice, or a place on the way
    needs confirmation.
 3. **Rechecks the binding, right before the commit and after any wait for approval.** The ref
-   must still name the same registration, the row key must match, and the entry must be
-   mounted, shown, enabled, and not inert. Its marks must be the same marks the approval saw.
+   must still name the same registration, the row key and the **subject** must match, and the
+   entry must be mounted, shown, enabled, and not inert. Its marks must be the same marks the
+   approval saw. **Authorization is rechecked here too:** the effective read and write policy
+   (the bridge's and the transport's) must still allow this target, and in production the
+   agent session must still be live. Removing the in-page object does not stop a batch that is
+   already waiting, so this commit-time check is what does. The same check runs before every
+   reveal's commit.
    The state checks run here: a status transition must be legal now, and a choice must be
    enabled now. Any difference fails the step with the reason: `k7qc9 changed while waiting for
    the person: its row was replaced.` An overlay that turns another overlay `inert` makes the
@@ -474,8 +484,20 @@ of the members table, and its confirm handler reads whichever member is current 
 - **Approval binds to that instance and its subject.** After `askPerson` returns, the recheck
   confirms the same registration, the same subject, and the current arguments, including that
   a chosen value is still a member of the choice set.
-- **Test:** two rows' Remove buttons share one dialog. The subject changes while the person
-  decides, and the step fails without committing.
+
+**Subject binding covers direct targets too.** A call can start after the Remove dialog is
+already open. Then "Confirm removal" resolves directly, with no deferral, and its handler still
+reads whichever member is current when it runs. So **every** target inside a place that has a
+subject binds to that subject when it resolves, whether it was deferred or direct, and the
+approval and the recheck use it.
+
+- **Test, run through both paths:** two rows' Remove buttons share one dialog. Once with the
+  confirm step deferred behind the Remove press, and once with the dialog already open when the
+  call starts, the subject changes while the person decides, and the step fails without
+  committing.
+- **Test, authorization while approval is pending:** the production session is revoked while
+  `askPerson` waits, and the step fails without committing. In a second run, the transport's
+  scope narrows to deny the target while `askPerson` waits, with the same result.
 
 **4. Report.**
 
@@ -486,7 +508,7 @@ type AgentActResult = {
   steps: readonly {
     step: number
     ref: string
-    outcome: "completed" | "pending" | "failed" | "navigated"
+    outcome: "completed" | "pending" | "failed" | "scheduled" | "navigated"
     changes: readonly AgentChange[] // includes reveals, and what a failed step applied
   }[]
   notRun: readonly number[]
@@ -508,7 +530,9 @@ and it never sets `aria-busy`. So each step ends in one of four outcomes:
   `notRun`, because they may depend on it. The agent reads again before it continues.
 - **failed**: the evidence shows the change did not take, or a check failed. The step reports
   the `changes` it already applied, such as a reveal, and later steps are in `notRun`.
-- **navigated**: the step began a full-document navigation (see below).
+- **scheduled**: the step is a full-document navigation that the engine handed off but has not
+  seen begin (see below).
+- **navigated**: the transport saw that navigation begin.
 
 **Completion signals**, in order of preference:
 
@@ -538,9 +562,13 @@ unload, so they are exempt.
 
 **Requirement:** the record survives the unload because the engine **reports, then navigates**.
 Before it commits a navigating step, `act` resolves with every earlier step's record and marks
-the last one `navigated`. The commit runs only after the transport has the result. The next read
-shows where the page went. **Test:** a call ending in a full-document link press returns every
-earlier step's record through the Playwright helper.
+the last one **`scheduled`**, because a handler can still cancel the navigation. The commit runs
+only after the transport has the result. The transport upgrades the step to `navigated` **only
+when it sees the navigation begin**, such as Playwright's frame navigation event. If none
+begins, the step stays `scheduled`, and the next read shows where the page is. **Tests,** through
+the Playwright helper: a full-document link press returns every earlier step's record and ends
+`navigated`; a press whose handler cancels the navigation keeps the same earlier records and
+ends `scheduled`.
 
 ### A failure in the middle
 
@@ -842,8 +870,8 @@ no wire verb, so the harness calls the core for them. The adapter lives with the
 
 - **`expectAgentReadable(bridge, { label, kind, actions })`** joins `expectAgentDrivable` in
   `@charcuterie/ui/testing`.
-- **Accept-and-ignore harnesses** for every caller-owned descriptor, asserting the trigger and the
-  reopened list (section 2).
+- **Accept-and-ignore harnesses** for every caller-owned descriptor: rendered state in phase 5,
+  batch outcomes and stop assertions in phase 7 (section 2).
 - **Overlay tests:** two sibling triggers that open one `Dialog`, a context menu in anchor mode
   (named by its `label`, with no `open`), stacked dialogs (the lower one's entries are disabled),
   and a subject that changes during approval (section 4).
@@ -904,7 +932,7 @@ review. None is a `logic` major
 **Nothing can mutate a page until policy exists**: `act` lands in phase 7, after policy in
 phase 6, and no transport exists before phase 9.
 
-1. **This design and its decision record** (Proposed). No code.
+1. **This design and its decision record** (Accepted). No code.
 2. **The engine's registry, `snapshot`, `query`, and the output projection**, including the
    hidden and secret marks and `canRead`, with fake entries, the phase 2 properties, and the
    `sourceRules` row. Read only. No `ui` change.
@@ -919,18 +947,24 @@ phase 6, and no transport exists before phase 9.
    `Accordion`, with label and place resolution, `expectAgentReadable`, `expectAgentNamesUnique`,
    and the identity properties. **Measures** a representative `ui` consumer.
 5. **Caller-owned and DOM-owned controls register**: the `Picker` and `CatalogPicker`
-   composites, with `Picker` showing only the accepted value and the accept-and-ignore
-   harnesses; `Field` text controls, `Checkbox`, `Switch`, `Button`, `IconButton`, `Slider`, and
+   composites, with `Picker` showing only the accepted value and the human-interaction half of
+   the accept-and-ignore tests (rendered state only); `Field` text controls, `Checkbox`, `Switch`, `Button`, `IconButton`, `Slider`, and
    links; and row scopes, with `DataTable`'s top-level `getRowLabel`. **Measures** the same
    consumer again.
 6. **Write policy**: `allow`, `askPerson`, the confirm mark, the item types' `agent` field,
    choice policy on values and diagnostics, reveal policy, danger defaults, and the phase 6
    properties. Checked through resolution and fake steps; nothing commits yet.
-7. **`act`**: static checks, binding, the run-time recheck, reveals, outcomes, declared
-   completion conditions, report-then-navigate, `expect`, the phase 7 properties, and the
+7. **`act`**: static checks, binding, the run-time recheck with commit-time authorization,
+   reveals, outcomes, declared completion conditions, report-then-navigate, `expect`, the
+   phase 7 properties, the batch half of the `Picker` accept-and-ignore tests, and the
    conformance **verb adapter**. Policy is enforced from its first commit.
+   - Test that an earlier Save's `success` cannot complete a new press: an observed completion
+     is tied to the persistence operation that this press started.
 8. **Overlays**: `Dialog`, `Modal`, `Popover`, and `Menu` entries; declared reveal edges and
    subjects; `option` entries on the rendered path; deferred steps; and the overlay tests.
+   - Verify that the model-facing tools put enough in the first snapshot for an agent to find
+     the deferred confirmation, such as the Remove button's declared edge. A hard-coded replay
+     can pass even when a model could not discover the target.
 9. **Transports for tests**: the gated in-page object, transport scopes, `agentTools`, and the
    Playwright helper. **Gate:** the deterministic replay passes the benchmark oracle. Then
    model-driven benchmark comparisons start. Measures the engine's size.
@@ -955,6 +989,9 @@ nothing calls by default, so each can merge on its own.
 - **Remembered off-page entries.** Our closed tabs never leave the page, so the cost buys little.
 
 ## Open questions for the owner
+
+Until the owner answers, each question uses the design's recommended default. An answer that
+changes a default supersedes the decision record with a new one.
 
 1. **The default posture.** This design recommends allow by default for the app's own agent,
    inside the opt-in, with a required read and write scope for every exposed transport. Is that
@@ -1031,6 +1068,25 @@ requirement and a test for each, and leaves the mechanism to its phase:
    policy exists. Each property suite moves to the phase that adds its behavior.
 10. Phase 3 moves the first affected suite's `optimizeDeps` list into its own module with the
     CI parity check.
+
+## What changed after review round 3
+
+The third review approved the design with four contract fixes, and each one held against the
+code:
+
+1. Effective read and write authorization, including a live production session, is rechecked at
+   the commit of every step and every reveal. Tests revoke the session and narrow the scope while
+   approval is pending.
+2. Subject binding covers direct targets as well as deferred ones, because the fixture's confirm
+   handler reads the current member whether or not the dialog was already open. The subject-change
+   test runs through both paths.
+3. A handed-off navigation reports `scheduled`. The transport reports `navigated` only after it
+   sees navigation begin, and a canceled-navigation test sits beside the successful one.
+4. The `Picker` accept-and-ignore tests are split: rendered state in phase 5, batch outcomes and
+   stop assertions in phase 7.
+
+Phase 7 also gains a test that an earlier Save's success cannot complete a new press. Phase 8
+gains a check that the first snapshot lets a model find the deferred confirmation.
 
 ## Sources
 
