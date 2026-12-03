@@ -210,6 +210,8 @@ export type AgentSnapshotEntry = {
   isDisabled?: true
   /** The entry's name held a secret value or hidden text, so `label` is empty. Use the ref. */
   isNameWithheld?: true
+  /** The place path, whole, held a secret or hidden text, so `place` is left out. */
+  isPlaceWithheld?: true
   isReadOnly?: true
   isSecret?: true
   isShown?: false

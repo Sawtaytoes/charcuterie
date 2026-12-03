@@ -34,6 +34,14 @@
  *     in someone else's text, which is why steps 3 and 4 are the rules
  *     and this is not.
  *
+ *  8. **Check every string built from several pieces of page text,
+ *     whole**: a place path, a diagnostic. Each piece passed steps 3
+ *     and 7 alone, but two together can spell a secret (`Billing` and
+ *     `Settings` make `Billing > Settings`). A check that hits withholds
+ *     the string, or answers with a fixed message. It never rewrites:
+ *     a rewrite is itself a change an agent can see. The engine's own
+ *     strings are never checked.
+ *
  * `canRead` decides first, from the page's own unscrubbed names, so a
  * secret elsewhere on the page cannot change what the policy sees.
  * Every callback result is copied inside its guard, so a getter on a
@@ -134,6 +142,8 @@ export type ReadableEntry = {
   isDisabled: boolean
   isMovable: boolean
   isNameWithheld: boolean
+  /** The place path, whole, held a secret or hidden text, so `context.place` is "". */
+  isPlaceWithheld: boolean
   isReadOnly: boolean
   isSecret: boolean
   isShown: boolean
@@ -263,7 +273,47 @@ const createScrubber = (
   return (text: string) => text.replace(pattern, REDACTED)
 }
 
-/** Every string inside a copied value, scrubbed. */
+export type TextGuard = {
+  /**
+   * A string built from several pieces of page text holds a secret, of
+   * the length the scrubber knows, or hidden text as whole words.
+   */
+  isUnsafe: (text: string) => boolean
+  /**
+   * A computed name holds any secret, of any length and any
+   * characters, or hidden text as whole words.
+   */
+  isUnsafeName: (text: string) => boolean
+}
+
+const createTextGuard = (
+  secretHistory: ReadonlySet<string>,
+  hiddenPhrases: ReadonlySet<string>,
+): TextGuard => {
+  const allSecrets = [...secretHistory].filter(
+    (secret) => secret.trim() !== "",
+  )
+
+  const longSecrets = allSecrets.filter(
+    (secret) => secret.length >= SCRUB_MINIMUM_LENGTH,
+  )
+
+  const phrases = [...hiddenPhrases]
+
+  const hasHiddenText = (text: string) =>
+    phrases.some((phrase) => getHasPhrase(text, phrase))
+
+  return {
+    isUnsafe: (text) =>
+      longSecrets.some((secret) => text.includes(secret)) ||
+      hasHiddenText(text),
+    isUnsafeName: (text) =>
+      allSecrets.some((secret) => text.includes(secret)) ||
+      hasHiddenText(text),
+  }
+}
+
+/** Every string inside a wire value, scrubbed. */
 const scrubValue = (
   value: unknown,
   scrub: (text: string) => string,
@@ -272,32 +322,68 @@ const scrubValue = (
     ? scrub(value)
     : Array.isArray(value)
       ? value.map((inner) => scrubValue(inner, scrub))
-      : value !== null && typeof value === "object"
-        ? Object.fromEntries(
-            Object.entries(value).map(([key, inner]) => [
-              key,
-              scrubValue(inner, scrub),
-            ]),
-          )
-        : value
+      : value
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value)
 
 /**
- * A plain copy, made inside the guard: no getter, proxy, or iterator
- * on what a callback returned can run, or throw, after it.
+ * The read, checked against its kind's wire shape and copied, inside
+ * the guard. Anything else throws, so the caller records a read
+ * failure: an object's keys, a `toString`, or a getter never reach an
+ * output or run after the guard. `undefined` is no value, for every
+ * kind.
  */
-const copyValue = (value: unknown): unknown =>
-  value === null || typeof value !== "object"
-    ? typeof value === "function"
-      ? undefined
-      : value
-    : Array.isArray(value)
-      ? Array.from(value, copyValue)
-      : Object.fromEntries(
-          Object.entries(value).map(([key, inner]) => [
-            key,
-            copyValue(inner),
-          ]),
-        )
+const toWireValue = (
+  kind: AgentKind,
+  value: unknown,
+): unknown => {
+  if (value === undefined) {
+    return undefined
+  }
+
+  const isValid = (() => {
+    switch (kind) {
+      case "checkbox":
+      case "visibility":
+        return typeof value === "boolean"
+      case "link":
+      case "status":
+      case "text":
+        return typeof value === "string"
+      case "singlePicker":
+      case "visibilityGroup":
+        return value === null || typeof value === "string"
+      case "multiplePicker":
+        return Array.isArray(value)
+      case "number":
+        return isFiniteNumber(value) || Array.isArray(value)
+      default:
+        return false
+    }
+  })()
+
+  if (!isValid) {
+    throw new Error("not the kind's wire shape")
+  }
+
+  if (!Array.isArray(value)) {
+    return value
+  }
+
+  const copy: unknown[] = Array.from(value)
+
+  const isEveryValid =
+    kind === "number"
+      ? copy.length === 2 && copy.every(isFiniteNumber)
+      : copy.every((inner) => typeof inner === "string")
+
+  if (!isEveryValid) {
+    throw new Error("not the kind's wire shape")
+  }
+
+  return copy
+}
 
 const copyChoices = (
   choices: readonly AgentChoice[],
@@ -352,8 +438,11 @@ const copyTransitions = (
     : undefined
 
 type Classified = {
+  /** Read once, here; `undefined` when the entry's choices are never read. */
+  choices: Attempt<AgentChoice[]> | undefined
   isHidden: boolean
   isSecret: boolean
+  name: Attempt<NameRead>
   record: EntryRecord
   value: Attempt<unknown>
 }
@@ -380,8 +469,13 @@ const classify = (
     const isSecret = !marks.isOk || marks.value.isSecret
 
     const value = attempt(() =>
-      copyValue(record.descriptor.read?.()),
+      toWireValue(
+        record.descriptor.kind,
+        record.descriptor.read?.(),
+      ),
     )
+
+    const name = readName(record)
 
     if (isSecret && value.isOk) {
       const own =
@@ -397,22 +491,27 @@ const classify = (
       state.secretHistoryByNode.set(record.node, own)
     }
 
+    // Read once, for every use: a list that changed between two calls
+    // could show a choice that one call hid. A secret's are never read.
+    const choices =
+      isHidden || !isSecret
+        ? attempt(() =>
+            copyChoices(
+              record.descriptor.getChoices?.() ?? [],
+            ),
+          )
+        : undefined
+
     // Hidden text a computed name must not quote: everything in a
-    // hidden entry, including one whose marks could not be read, and
-    // the hidden choices of the rest.
-    if (isHidden || !isSecret) {
-      const choices = attempt(() =>
-        copyChoices(record.descriptor.getChoices?.() ?? []),
-      )
+    // hidden entry, its name included, including one whose marks could
+    // not be read, and the hidden choices of the rest.
+    for (const choice of choices?.isOk
+      ? choices.value
+      : []) {
+      if (isHidden || choice.isHidden) {
+        hiddenPhrases.add(choice.label)
 
-      for (const choice of choices.isOk
-        ? choices.value
-        : []) {
-        if (isHidden || choice.isHidden) {
-          hiddenPhrases.add(choice.label)
-
-          hiddenPhrases.add(choice.value)
-        }
+        hiddenPhrases.add(choice.value)
       }
     }
 
@@ -422,7 +521,18 @@ const classify = (
       }
     }
 
-    return { isHidden, isSecret, record, value }
+    if (isHidden && name.isOk && name.value.text) {
+      hiddenPhrases.add(name.value.text)
+    }
+
+    return {
+      choices,
+      isHidden,
+      isSecret,
+      name,
+      record,
+      value,
+    }
   })
 
   return { classified, hiddenPhrases }
@@ -469,15 +579,21 @@ const splitChoices = (choices: readonly AgentChoice[]) => {
  * content, each read once and made safe.
  */
 const readEntry = (
-  { isSecret, record, value }: Classified,
+  {
+    choices: classifiedChoices,
+    isSecret,
+    name,
+    record,
+    value,
+  }: Classified,
   {
     canRead,
-    namePhrases,
+    guard,
     scrub,
     state,
   }: {
     canRead: (entry: AgentReadContext) => boolean
-    namePhrases: readonly string[]
+    guard: TextGuard
     scrub: (text: string) => string
     state: ProjectionState
   },
@@ -499,8 +615,6 @@ const readEntry = (
       kind,
     }
   })
-
-  const name = readName(record)
 
   const ancestry = getAncestry(record).slice(1)
 
@@ -554,9 +668,7 @@ const readEntry = (
         plainName.includes(toPlainText(secret)),
       )) ||
     (name.value.isComputed &&
-      namePhrases.some((phrase) =>
-        getHasPhrase(name.value.text, phrase),
-      ))
+      guard.isUnsafeName(name.value.text))
 
   // The policy decides first, from the page's own names. A scrubbed
   // name would let a secret elsewhere on the page change what the
@@ -580,11 +692,17 @@ const readEntry = (
     return null
   }
 
+  // Each name was safe alone; the path is checked whole.
+  const place = places.value.map(scrub).join(" > ")
+
+  const isPlaceWithheld =
+    place !== "" && guard.isUnsafe(place)
+
   const context: AgentReadContext = {
     component: scrub(fixed.value.component),
     kind: fixed.value.kind,
     label: isNameWithheld ? "" : scrub(name.value.text),
-    place: places.value.map(scrub).join(" > "),
+    place: isPlaceWithheld ? "" : place,
     ref: record.ref,
     ...(row.value?.rowLabel
       ? { row: scrub(row.value.rowLabel) }
@@ -600,11 +718,10 @@ const readEntry = (
     ),
   )
 
-  const choices = isSecret
-    ? ({ isOk: true, value: [] } as const)
-    : attempt(() =>
-        copyChoices(descriptor.getChoices?.() ?? []),
-      )
+  const choices =
+    isSecret || classifiedChoices === undefined
+      ? ({ isOk: true, value: [] } as const)
+      : classifiedChoices
 
   const { hiddenValues, visible } = splitChoices(
     choices.isOk ? choices.value : [],
@@ -695,6 +812,7 @@ const readEntry = (
     isDisabled: !isDisabled.isOk || isDisabled.value,
     isMovable: fixed.value.isMovable,
     isNameWithheld,
+    isPlaceWithheld,
     isReadOnly: isReadOnly.isOk && isReadOnly.value,
     isSecret,
     isShown: isShown.isOk && isShown.value,
@@ -737,7 +855,7 @@ export const selectReadableEntries = (
   nodes: readonly AgentNodeRecord[],
   canRead: (entry: AgentReadContext) => boolean,
   state: ProjectionState,
-): ReadableEntry[] => {
+): { entries: ReadableEntry[]; guard: TextGuard } => {
   const records = nodes.filter(
     (record): record is EntryRecord =>
       record.type === "entry",
@@ -750,25 +868,27 @@ export const selectReadableEntries = (
 
   const scrub = createScrubber(state.secretHistory)
 
-  const namePhrases = [
-    ...state.secretHistory,
-    ...hiddenPhrases,
-  ]
+  const guard = createTextGuard(
+    state.secretHistory,
+    hiddenPhrases,
+  )
 
-  return classified.flatMap((entry) => {
+  const entries = classified.flatMap((entry) => {
     if (entry.isHidden) {
       return []
     }
 
     const readable = readEntry(entry, {
       canRead,
-      namePhrases,
+      guard,
       scrub,
       state,
     })
 
     return readable ? [readable] : []
   })
+
+  return { entries, guard }
 }
 
 const getIsEmpty = (value: unknown) =>
@@ -849,6 +969,9 @@ export const projectEntry = (
       : {}),
     ...(isPlaceShown && entry.context.place
       ? { place: entry.context.place }
+      : {}),
+    ...(isPlaceShown && entry.isPlaceWithheld
+      ? { isPlaceWithheld: true }
       : {}),
     ...(entry.context.row
       ? { row: entry.context.row }

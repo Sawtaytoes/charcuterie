@@ -304,6 +304,13 @@ policy sees. A secret's error state comes only from `getHasError`, and a secret
 `status` lists no states. The engine never rewrites its own strings, such as kinds,
 actions, and diagnostics, even when a secret spells one.
 
+Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
+a string for `text`, `status`, and `link`, a string or `null` for `singlePicker` and
+`visibilityGroup`, a string array for `multiplePicker`, and a number or a pair of numbers
+for `number`. Anything else is a read failure. A place path or an ambiguity message is
+checked whole, because two safe names can join into a secret. One that holds a secret or
+hidden text is withheld (`isPlaceWithheld: true`), never rewritten.
+
 Names are author text. A `label`, a place's label, and a row's label must hold no user
 data and no text from a hidden region. The engine withholds a secret entry's name that
 holds the entry's own value, and a computed name that holds a secret or hidden text it

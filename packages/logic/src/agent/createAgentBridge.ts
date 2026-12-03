@@ -18,7 +18,10 @@ import {
   GENERATION_LENGTH,
   readAgentNodes,
 } from "./createAgentRegistry.ts"
-import type { ReadableEntry } from "./projection.ts"
+import type {
+  ReadableEntry,
+  TextGuard,
+} from "./projection.ts"
 import {
   createProjectionState,
   getSharedLabels,
@@ -110,6 +113,7 @@ const resolveTarget = (
   target: string,
   entries: readonly ReadableEntry[],
   generation: string,
+  guard: TextGuard,
 ): Resolution => {
   const trimmed = target.trim()
 
@@ -140,10 +144,17 @@ const resolveTarget = (
     return { error: UNKNOWN_NAME_ERROR }
   }
 
+  // Each label, place, and row is safe alone; the list joins them, so
+  // it is checked whole. If it spells a secret or hidden text, the
+  // answer names refs only, which are the engine's own text.
+  const described = matches.map(describeEntry).join("; ")
+
   return {
-    error: `That name fits ${matches.length} entries: ${matches
-      .map(describeEntry)
-      .join("; ")}. Use a ref.`,
+    error: `That name fits ${matches.length} entries: ${
+      guard.isUnsafe(described)
+        ? matches.map((entry) => entry.ref).join("; ")
+        : described
+    }. Use a ref.`,
   }
 }
 
@@ -179,7 +190,7 @@ export const createAgentBridge = (
     const { generation, nodes } = readAgentNodes(registry)
 
     return {
-      entries: selectReadableEntries(nodes, canRead, state),
+      ...selectReadableEntries(nodes, canRead, state),
       generation,
     }
   }
@@ -274,12 +285,12 @@ export const createAgentBridge = (
       return { error: '"from" needs "within".' }
     }
 
-    const { entries, generation } = readEntries()
+    const { entries, generation, guard } = readEntries()
 
     if (within !== undefined) {
       return queryWithin(
         request,
-        resolveTarget(within, entries, generation),
+        resolveTarget(within, entries, generation, guard),
       )
     }
 

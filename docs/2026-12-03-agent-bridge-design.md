@@ -277,6 +277,7 @@ type AgentSnapshotEntry = {
   error?: string               // the control's error text; never for a secret
   hasReadFailure?: true        // a descriptor callback threw; its message is never shown
   isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
+  isPlaceWithheld?: true       // the place path, whole, held a secret or hidden text
   description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
   isValueWithheld?: true       // the current value is a hidden choice
@@ -1147,6 +1148,20 @@ Review round 2 of the engine changed these details. None changes a decision.
     `agent`**, in place of `./src/*`. Node accepted `./src//agent/...` under the old wildcard. The
     isolation test now walks every source file that `pnpm pack` ships, the conformance harness
     included.
+
+Review round 3 of the engine changed these details. None changes a decision.
+
+17. **The engine checks every string it joins from page text, whole, and never rewrites it.** Each
+    piece of a place path or an ambiguity message passed its own checks, but `Billing` and
+    `Settings` can make the secret `Billing > Settings`. A place path that holds a secret or hidden
+    text is left out, with `isPlaceWithheld: true`. An ambiguity message that would hold one names
+    refs only.
+18. **A read must match its kind's wire shape**, from the kinds table above, or it is a read
+    failure. An object's keys, a `toString`, or a getter never reach an output.
+19. **A computed name is checked for every secret at any length**, not only by whole words, and for
+    the labels of hidden entries.
+20. **Every callback runs once per read.** `getChoices` is read once, and that one result decides
+    hidden values, value withholding, and output.
 
 ## Sources
 

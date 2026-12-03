@@ -96,7 +96,9 @@ test("canRead sees the real place, so an unrelated secret cannot turn a denial i
 
 // Finding 2: a secret status disclosed its state through `states` and `next`.
 
-test("a secret status answers the same whatever state it is in", () => {
+test("a secret status answers the same whatever state it is in, and its transitions are never read", () => {
+  let transitionReads = 0
+
   const snapshotWith = (state: string) => {
     const registry = createAgentRegistry({
       generation: "test",
@@ -104,11 +106,15 @@ test("a secret status answers the same whatever state it is in", () => {
 
     registry.register(
       describe({
-        getTransitions: () => ({
-          DONE: [],
-          OTP: ["PIN", "DONE"],
-          PIN: ["OTP"],
-        }),
+        getTransitions: () => {
+          transitionReads += 1
+
+          return {
+            DONE: [],
+            OTP: ["PIN", "DONE"],
+            PIN: ["OTP"],
+          }
+        },
         isMovable: true,
         isSecret: true,
         kind: "status",
@@ -127,6 +133,9 @@ test("a secret status answers the same whatever state it is in", () => {
   expect(getEntries(pin)[0]).not.toHaveProperty("next")
 
   expect(getEntries(pin)[0]).not.toHaveProperty("states")
+
+  // Not read and discarded: never read at all.
+  expect(transitionReads).toBe(0)
 })
 
 // Finding 3: the final scrub rewrote the engine's own strings.

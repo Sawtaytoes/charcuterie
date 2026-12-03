@@ -15,7 +15,7 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { readdir, readFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -213,22 +213,31 @@ test("a self-import is followed, so it cannot hide an edge", async () => {
 test("no export pattern covers the agent's internals, in any spelling, so readAgentNodes is reachable from no entry", async () => {
   const exports = await readExports()
 
-  const directories = (
-    await readdir(sourceDirectory, { withFileTypes: true })
-  )
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
+  // The directories the package ships, from the pack listing, not
+  // from the disk: a stray local folder must not count.
+  const directories = [
+    ...new Set(
+      getShippedSourceFiles().map(
+        (file) =>
+          relative(sourceDirectory, file).split("/")[0] ??
+          "",
+      ),
+    ),
+  ]
     .filter((name) => name !== "agent")
     .sort()
 
-  const patterns = Object.entries(exports).filter(([key]) =>
-    key.includes("*"),
-  )
+  const patterns = Object.entries(exports)
+    .filter(([key]) => key.includes("*"))
+    .sort(([first], [second]) =>
+      first.localeCompare(second),
+    )
 
   // One pattern for each shipped directory but `agent`, each mapping
-  // to itself. A pattern starts with a whole directory name, so no
-  // spelling of a path can match it and land in `src/agent/`: Node
-  // refuses `.` and `..` segments in what a pattern matches.
+  // to itself, in any order in the manifest. A pattern starts with a
+  // whole directory name, so no spelling of a path can match it and
+  // land in `src/agent/`: Node refuses `.` and `..` segments in what a
+  // pattern matches.
   expect(patterns).toEqual(
     directories.map((name) => [
       `./src/${name}/*`,

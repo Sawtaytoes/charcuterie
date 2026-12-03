@@ -146,6 +146,12 @@ const entryArbitrary = fc.record({
       nil: null,
     },
   ),
+  /**
+   * In the leak property only, a long secret or a hidden entry's label
+   * that spells joined page names. The paired property cannot use it:
+   * a secret that spells public text changes what the page may show.
+   */
+  composes: fc.option(fc.nat(), { freq: 2, nil: null }),
   echo: fc.option(fc.nat(), { nil: null }),
   hasDescription: fc.boolean(),
   hasError: fc.boolean(),
@@ -230,7 +236,11 @@ const throwing = (message: string) => (): never => {
  * `salt` changes every forbidden token and nothing else, so two pages
  * built from one spec differ only in text the agent may not see.
  */
-const buildPage = (spec: PageSpec, salt: "a" | "b") => {
+const buildPage = (
+  spec: PageSpec,
+  salt: "a" | "b",
+  { isComposing = false }: { isComposing?: boolean } = {},
+) => {
   const registry = createAgentRegistry({
     generation: "gen0",
   })
@@ -266,6 +276,8 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
   const places: {
     isHidden: boolean
     isSecret: boolean
+    /** The place path a snapshot would print. */
+    path: string
     registration: AgentRegistration
   }[] = []
 
@@ -283,16 +295,19 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
 
     const element = wrapperFor(place.hide, place.secret)
 
+    const label = isHidden
+      ? token("hidplace", true)
+      : `Place ${index}`
+
     places.push({
       isHidden,
       isSecret,
+      path: parent ? `${parent.path} > ${label}` : label,
       registration: registry.registerPlace(
         {
           getElement: () => element,
           getIsShown: () => place.isShown,
-          label: isHidden
-            ? token("hidplace", true)
-            : `Place ${index}`,
+          label,
         },
         {
           marks: {
@@ -308,6 +323,8 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
   const rows: {
     isHidden: boolean
     isSecret: boolean
+    label: string
+    placePath: string
     registration: AgentRegistration
   }[] = []
 
@@ -322,16 +339,20 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
 
     const element = wrapperFor(row.hide, "none")
 
+    const label = isHidden
+      ? token("hidrow", true)
+      : `Row ${index}`
+
     rows.push({
       isHidden,
       isSecret: place?.isSecret ?? false,
+      label,
+      placePath: place?.path ?? "",
       registration: registry.registerRow(
         {
           getElement: () => element,
           rowKey: `row-${index}`,
-          rowLabel: isHidden
-            ? token("hidrow", true)
-            : `Row ${index}`,
+          rowLabel: label,
         },
         {
           marks: { isHidden: row.hide === "marks" },
@@ -366,6 +387,19 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
   }[] = []
 
   const forbiddenRefs = new Set<string>()
+
+  /**
+   * In the leak property, secrets and hidden labels that spell text
+   * that exists only once the engine joins page names: a place path,
+   * or how an ambiguity message names an entry. Each piece is public,
+   * so only a check of the whole string can keep it out.
+   */
+  const composing: {
+    pick: number
+    set: (text: string) => void
+  }[] = []
+
+  const descriptions: string[] = []
 
   spec.entries.forEach((entry, index) => {
     const parent =
@@ -477,8 +511,13 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
 
       // A collision is engine text, so no leak check can find it; the
       // paired property, whose second page has a token here, does.
+      const isComposingSlot =
+        isComposing && isLong && entry.composes !== null
+
       const collision =
-        isLong && salt === "a" ? entry.collides : null
+        !isComposingSlot && isLong && salt === "a"
+          ? entry.collides
+          : null
 
       // Always drawn, so both pages count tokens alike.
       const drawn = isLong
@@ -487,9 +526,25 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
 
       const value = collision ?? drawn
 
+      // Set once the whole page exists; see `compositions` below.
+      if (isComposingSlot && entry.composes !== null) {
+        composing.push({
+          pick: entry.composes,
+          set: (text) => {
+            const composed = slots[slotIndex]
+
+            if (composed) {
+              composed.value = text
+            }
+          },
+        })
+      }
+
       if (collision === null) {
         forbidden.add(value)
       }
+
+      const slotIndex = slots.length
 
       slots.push({
         isLong,
@@ -578,6 +633,50 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
         : isHidden || throws === "getElement"
           ? `Field ${token("label", true)}`
           : `Field ${index}`
+
+    // How a snapshot or an ambiguity message would name this entry.
+    const entryPlace =
+      entry.parent.type === "place"
+        ? ((parent as { path?: string } | null)?.path ?? "")
+        : entry.parent.type === "row"
+          ? ((parent as { placePath?: string } | null)
+              ?.placePath ?? "")
+          : ""
+
+    const entryRow =
+      entry.parent.type === "row"
+        ? ((parent as { label?: string } | null)?.label ??
+          "")
+        : ""
+
+    const where = [entryPlace, entryRow]
+      .filter(Boolean)
+      .join(", ")
+
+    if (!isGone && !isComputed && where !== "") {
+      descriptions.push(`${label} (${where})`)
+    }
+
+    // A hidden entry's label that spells joined names, set once the
+    // page exists. A getter, as the seam's latest-ref reads it.
+    const hiddenLabel = { text: label }
+
+    const isComposingLabel =
+      isComposing &&
+      isHidden &&
+      !entry.isDenied &&
+      throws === "none" &&
+      !isComputed &&
+      entry.composes !== null
+
+    if (isComposingLabel && entry.composes !== null) {
+      composing.push({
+        pick: entry.composes,
+        set: (text) => {
+          hiddenLabel.text = text
+        },
+      })
+    }
 
     const element = createElement(
       {
@@ -672,6 +771,13 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
       })
     }
 
+    if (isComposingLabel) {
+      Object.defineProperty(descriptor, "label", {
+        enumerable: true,
+        get: () => hiddenLabel.text,
+      })
+    }
+
     const registration = registry.register(descriptor, {
       marks: {
         isHidden: entry.hide === "marks",
@@ -690,6 +796,26 @@ const buildPage = (spec: PageSpec, salt: "a" | "b") => {
       slot,
     })
   })
+
+  const compositions = [
+    ...places.flatMap((place) =>
+      !place.isHidden && place.path.includes(" > ")
+        ? [place.path]
+        : [],
+    ),
+    ...descriptions,
+  ]
+
+  for (const { pick, set } of composing) {
+    const text =
+      compositions[pick % (compositions.length || 1)]
+
+    if (text !== undefined) {
+      set(text)
+
+      forbidden.add(text)
+    }
+  }
 
   // Wire echoes and quotes now that every slot and hidden text
   // exists: only a public entry with no other error echoes, and only
@@ -952,7 +1078,9 @@ test("no output holds a secret value, a secret's free text, a hidden choice, hid
       pageArbitrary,
       commandsArbitrary,
       async (spec, commands) => {
-        const page = buildPage(spec, "a")
+        const page = buildPage(spec, "a", {
+          isComposing: true,
+        })
 
         const bridge = createAgentBridge(page.registry, {
           canRead: page.canRead,
