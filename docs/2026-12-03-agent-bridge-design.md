@@ -636,6 +636,8 @@ const bridge = createAgentBridge(registry, {
 - **`canRead`** is read policy. An entry it refuses is left out of every output, as if it were
   hidden. **A write cannot target an entry that reads deny.** Target resolution sees only
   readable entries, so naming one fails as "not found", and no ambiguity list or hint names it.
+  **A read started from inside a descriptor callback or `canRead` is refused**, on any registry:
+  `snapshot` returns no entries, `query` returns a fixed error, and neither calls anything.
 
 The UI SDK puts write policy and confirmation in one `allow`, and its own docs warn that an
 `allow` which returns `true` without reading `step.confirm` answers yes for the person. Two
@@ -1282,11 +1284,20 @@ Review round 5 of the seam changed these details. None changes a decision.
 
 18. **Each read owns its view of every entry's fields.** The engine copies an entry's fields
     right after its `getElement`, with no page callback between, and reads only that copy for
-    the rest of the read. A composite merges its fields from the part marks of that call, so a
-    nested read, such as a snapshot that `canRead` takes, cannot change the fields of the read
-    it runs inside. The registry hands each read its own records, and the bridge's secret
-    history only grows, so a nested read can only make an outer read withhold more. `act` must
-    call the same view's callbacks when it exists.
+    the rest of the read. Each copied callback keeps the descriptor as its receiver, so a class
+    descriptor that uses `this` or private fields reads as before. `act` must call the same
+    view's callbacks when it exists.
+
+Review round 6 of the seam changed these details. None changes a decision.
+
+19. **A read started inside another read is refused**, on any registry, from `canRead` or from
+    any descriptor callback. It calls nothing, and returns no entries or a fixed error. Two
+    nested reads leaked in a row, each through state the outer read held across a callback, so
+    the engine now supports none. Nothing that shipped used one.
+20. **A composite merges from local state.** Its `getElement` reads each part's marks, calls the
+    anchor, and then merges, all from what that call read. It keeps only that whole result, so
+    no shared map is read across a callback. A live or merged descriptor binds each callback to
+    the object it came from.
 
 ## Sources
 

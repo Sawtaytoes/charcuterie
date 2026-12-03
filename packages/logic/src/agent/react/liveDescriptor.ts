@@ -1,6 +1,9 @@
 import { agentDescriptorKeys } from "../descriptorKeys.ts"
 import { getDomMarks } from "../marks.ts"
-import type { AgentEntryDescriptor } from "../types.ts"
+import type {
+  AgentElement,
+  AgentEntryDescriptor,
+} from "../types.ts"
 
 /**
  * A descriptor whose every field reads `read()` when the engine reads
@@ -8,6 +11,22 @@ import type { AgentEntryDescriptor } from "../types.ts"
  * every render without re-registering, so its ref never changes while
  * the component stays mounted.
  */
+/**
+ * A field of `source`, with a callback bound to it: a class whose
+ * methods use `this`, or private fields, works through a live or
+ * merged descriptor as it does registered directly.
+ */
+const withReceiver = (
+  source: AgentEntryDescriptor,
+  key: keyof AgentEntryDescriptor,
+): unknown => {
+  const value: unknown = source[key]
+
+  return typeof value === "function"
+    ? Function.prototype.bind.call(value, source)
+    : value
+}
+
 export const createLiveDescriptor = (
   read: () => AgentEntryDescriptor,
   fixed: Partial<AgentEntryDescriptor> = {},
@@ -20,7 +39,7 @@ export const createLiveDescriptor = (
       // A fixed field is read without calling `read`.
       get: Object.hasOwn(fixed, key)
         ? () => fixed[key]
-        : () => read()[key],
+        : () => withReceiver(read(), key),
     })
   }
 
@@ -91,14 +110,14 @@ export const mergeDescriptors = (
         key !== "getElement" &&
         merged[key] === undefined
       ) {
-        merged[key] = part[key]
+        merged[key] = withReceiver(part, key)
       }
     }
   }
 
   for (const key of agentDescriptorKeys) {
     if (key !== "getElement" && own[key] !== undefined) {
-      merged[key] = own[key]
+      merged[key] = withReceiver(own, key)
     }
   }
 
@@ -118,45 +137,45 @@ export const mergeDescriptors = (
  * withholds an entry whose marks it cannot read.
  *
  * The engine calls `getElement` once per read, before any other
- * field, so that call also reads every part's marks once, and the
- * fields of that read merge from that one answer. A part whose element
- * changes between calls cannot be merged in one field and dropped in
- * the next.
- *
- * The marks this closure holds are the latest call's, and every read
- * shares them. The engine copies every field right after `getElement`,
- * with no page callback between, into a view that one read owns, so a
- * nested read, such as a snapshot taken inside `canRead`, cannot
- * change the fields of the read it runs inside.
+ * field. That call reads each part's marks once, calls the anchor, and
+ * then merges the fields, all from its own local state, and the merged
+ * fields it keeps are only ever one call's whole answer. A part whose
+ * element changes between calls cannot be merged in one field and
+ * dropped in the next. A read started from inside a part's or the
+ * anchor's `getElement` cannot change the marks of the call it runs
+ * inside: that call merges last, from the marks it read itself. The
+ * engine refuses such a read anyway.
  */
 export const createCompositeDescriptor = (
   getOwn: () => AgentEntryDescriptor,
   getParts: () => readonly AgentEntryDescriptor[],
 ): AgentEntryDescriptor => {
-  let partMarks = new Map<AgentEntryDescriptor, PartMarks>()
-
-  const getMarks = (part: AgentEntryDescriptor) => {
-    const known = partMarks.get(part)
-
-    if (known) {
-      return known
-    }
-
-    const read = readPartMarks(part)
-
-    partMarks.set(part, read)
-
-    return read
-  }
+  // The latest `getElement` call's merge, set whole, after its last
+  // page callback.
+  let latest: AgentEntryDescriptor | null = null
 
   const getElement = () => {
-    partMarks = new Map()
+    const own = getOwn()
 
-    for (const part of getParts()) {
-      getMarks(part)
+    const parts = getParts()
+
+    const marks = new Map(
+      parts.map((part) => [part, readPartMarks(part)]),
+    )
+
+    let anchor: AgentElement | null = null
+
+    try {
+      anchor = own.getElement?.() ?? null
+    } finally {
+      // Even when the anchor fails, so the engine still learns the
+      // fields of an entry it withholds, such as a secret's value.
+      latest = mergeDescriptors(
+        own,
+        parts,
+        (part) => marks.get(part) ?? UNREADABLE_MARKS,
+      )
     }
-
-    const anchor = getOwn().getElement?.() ?? null
 
     if (anchor === null) {
       throw new Error(
@@ -170,7 +189,8 @@ export const createCompositeDescriptor = (
   // `getElement` is fixed, so reading the field does not merge, and
   // the call itself is where a read begins.
   return createLiveDescriptor(
-    () => mergeDescriptors(getOwn(), getParts(), getMarks),
+    // Before any `getElement` call, a merge of its own.
+    () => latest ?? mergeDescriptors(getOwn(), getParts()),
     { getElement },
   )
 }

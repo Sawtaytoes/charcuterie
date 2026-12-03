@@ -303,7 +303,9 @@ the agent's own text.
 as the components give them. A secret elsewhere on the page cannot change what the
 policy sees. A secret's error state comes only from `getHasError`, and a secret
 `status` lists no states. The engine never rewrites its own strings, such as kinds,
-actions, and diagnostics, even when a secret spells one.
+actions, and diagnostics, even when a secret spells one. A read started from inside
+`canRead` or a descriptor callback is refused: `snapshot` returns no entries, `query`
+returns an error, and neither calls anything.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
 a string for `text`, `status`, and `link`, a string or `null` for `singlePicker` and

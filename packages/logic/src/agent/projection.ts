@@ -186,8 +186,7 @@ const getAncestry = (record: AgentNodeRecord) => {
  * **view** of it, too: a copy of every field, taken right after its
  * `getElement`. A composite reads its parts' marks in that call and
  * merges its fields from them, so the copy holds the fields of this
- * pass's answer. A nested pass, such as a snapshot that `canRead`
- * takes, reads its own view, and cannot change this one.
+ * pass's answer, and nothing a later callback does can change it.
  */
 type PassReader = {
   getElement: (
@@ -198,8 +197,11 @@ type PassReader = {
 }
 
 /**
- * Every field of a descriptor, read once. A field whose getter throws
- * throws again wherever the pass reads it, inside that read's guard.
+ * Every field of a descriptor, read once. A callback keeps the
+ * descriptor as its receiver, so a class whose methods use `this`, or
+ * private fields, reads as it would called on the descriptor itself. A
+ * field whose getter throws throws again wherever the pass reads it,
+ * inside that read's guard.
  */
 const copyDescriptor = (
   descriptor: AgentEntryDescriptor,
@@ -207,7 +209,13 @@ const copyDescriptor = (
   const view = {}
 
   for (const key of agentDescriptorKeys) {
-    const field = attempt(() => descriptor[key])
+    const field = attempt((): unknown => {
+      const value: unknown = descriptor[key]
+
+      return typeof value === "function"
+        ? Function.prototype.bind.call(value, descriptor)
+        : value
+    })
 
     Object.defineProperty(view, key, {
       enumerable: true,
@@ -736,8 +744,8 @@ const readEntry = (
     state: ProjectionState
   },
 ): ReadableEntry | null => {
-  // This pass's view, taken in pass one: a nested pass that `canRead`
-  // starts cannot change the fields read after it returns.
+  // This pass's view, taken in pass one: nothing `canRead` does can
+  // change the fields read after it returns.
   const descriptor = pass.getView(record)
 
   const fixed = attempt(() => {
@@ -982,16 +990,12 @@ const readEntry = (
   }
 }
 
-/**
- * Steps 1 to 3: which entries exist for an agent at all, and their
- * safe view. Everything after this works only from the list it
- * returns.
- */
-export const selectReadableEntries = (
+/** One pass, the body of `selectReadableEntries`. */
+const readPass = (
   nodes: readonly AgentNodeRecord[],
   canRead: (entry: AgentReadContext) => boolean,
   state: ProjectionState,
-): { entries: ReadableEntry[]; guard: TextGuard } => {
+) => {
   const records = nodes.filter(
     (record): record is EntryRecord =>
       record.type === "entry",
@@ -1029,6 +1033,41 @@ export const selectReadableEntries = (
   })
 
   return { entries, guard }
+}
+
+/** A pass is running, on any registry: see `selectReadableEntries`. */
+let isPassRunning = false
+
+/**
+ * Steps 1 to 3: which entries exist for an agent at all, and their
+ * safe view. Everything after this works only from the list it
+ * returns.
+ *
+ * **A read started inside another read is refused**, on any registry:
+ * from `canRead`, or from any descriptor callback. It returns `null`
+ * and calls nothing. A nested read could change state the outer read
+ * holds between two of its callbacks, such as a composite's part
+ * marks, so the engine supports none.
+ */
+export const selectReadableEntries = (
+  nodes: readonly AgentNodeRecord[],
+  canRead: (entry: AgentReadContext) => boolean,
+  state: ProjectionState,
+): {
+  entries: ReadableEntry[]
+  guard: TextGuard
+} | null => {
+  if (isPassRunning) {
+    return null
+  }
+
+  isPassRunning = true
+
+  try {
+    return readPass(nodes, canRead, state)
+  } finally {
+    isPassRunning = false
+  }
 }
 
 const getIsEmpty = (value: unknown) =>

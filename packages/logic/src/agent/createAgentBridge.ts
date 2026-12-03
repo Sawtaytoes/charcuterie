@@ -98,6 +98,10 @@ const getIsRefShaped = (
 export const UNKNOWN_REF_ERROR =
   "That ref is not on this page. Read the page again."
 
+/** A `query` started inside another read. See `selectReadableEntries`. */
+export const NESTED_READ_ERROR =
+  "A read cannot start inside another read."
+
 /** Every name that fits nothing the agent may read. */
 export const UNKNOWN_NAME_ERROR =
   "Nothing on this page has that name."
@@ -246,13 +250,17 @@ export const createAgentBridge = (
 ): AgentBridge => {
   const state = createProjectionState()
 
+  /** `null` for a read started inside another read: it is refused. */
   const readEntries = () => {
     const { generation, nodes } = readAgentNodes(registry)
 
-    return {
-      ...selectReadableEntries(nodes, canRead, state),
-      generation,
-    }
+    const read = selectReadableEntries(
+      nodes,
+      canRead,
+      state,
+    )
+
+    return read && { ...read, generation }
   }
 
   /** `place` only where it does work: a shared label, or a closed place. */
@@ -267,7 +275,13 @@ export const createAgentBridge = (
     })
 
   const snapshot = () => {
-    const { entries } = readEntries()
+    const read = readEntries()
+
+    if (!read) {
+      return []
+    }
+
+    const { entries } = read
 
     const sharedLabels = getSharedLabels(entries)
 
@@ -345,7 +359,13 @@ export const createAgentBridge = (
       return { error: '"from" needs "within".' }
     }
 
-    const { entries, generation, guard } = readEntries()
+    const read = readEntries()
+
+    if (!read) {
+      return { error: NESTED_READ_ERROR }
+    }
+
+    const { entries, generation, guard } = read
 
     if (within !== undefined) {
       return queryWithin(
