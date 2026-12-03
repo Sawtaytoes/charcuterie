@@ -188,20 +188,23 @@ const resolveTarget = (
 
   const message = pieces.map(({ text }) => text).join("")
 
-  const engineSpans = pieces.flatMap(
-    ({ isEngine, text }, index) => {
-      const start = pieces
-        .slice(0, index)
-        .reduce(
-          (length, piece) => length + piece.text.length,
-          0,
-        )
+  // One span for each run of engine pieces: a match across the opening
+  // and the first ref lies wholly inside the engine's own text.
+  const engineSpans: [number, number][] = []
 
-      return isEngine
-        ? [[start, start + text.length] as const]
-        : []
-    },
-  )
+  let offset = 0
+
+  for (const { isEngine, text } of pieces) {
+    const last = engineSpans.at(-1)
+
+    if (isEngine && last?.[1] === offset) {
+      last[1] = offset + text.length
+    } else if (isEngine) {
+      engineSpans.push([offset, offset + text.length])
+    }
+
+    offset += text.length
+  }
 
   const isWithheld =
     matches.some((entry) =>
