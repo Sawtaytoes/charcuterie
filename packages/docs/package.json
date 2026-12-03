@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "vrt:capture": "node scripts/vrtCapture.mjs",
     "vrt:configure": "node scripts/writeRegConfig.mjs",
-    "vrt:compare": "reg-suit --config .regconfig.json run",
+    "vrt:compare": "node scripts/vrtCompare.mjs",
     "vrt:notify": "node scripts/vrtReportStatus.mjs"
   },
   "dependencies": {

@@ -376,6 +376,7 @@ jobs:
       - run: pnpm --filter @charcuterie/docs vrt:configure
 
       - name: Compare against baseline and publish to S3
+        timeout-minutes: 25
         id: regsuit
         working-directory: packages/docs
         env:
