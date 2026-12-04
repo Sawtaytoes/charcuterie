@@ -1,3 +1,5 @@
+import { REDACTED } from "@charcuterie/logic/agent"
+import { AgentCompositeScope } from "@charcuterie/logic/agent/react"
 import { act } from "react"
 import { expect, test } from "vitest"
 
@@ -17,7 +19,7 @@ import { RadioGroup } from "../RadioGroup/RadioGroup.tsx"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
-} from "../testing/index.ts"
+} from "../testing/agent/index.ts"
 import { Tabs } from "./Tabs.tsx"
 
 /**
@@ -284,6 +286,73 @@ test("read-denied: the bar and what its panels hold are left out", async () => {
   await page.unmount()
 })
 
+/**
+ * The bar inside a composite whose anchor sits apart from it, so the
+ * panels take no mark from the anchor through the DOM: only the
+ * composite's entry can withhold them.
+ */
+const composeBay = (isAnchorHidden: boolean) => {
+  const anchor = document.body.appendChild(
+    document.createElement("span"),
+  )
+
+  anchor.textContent = "Workspace"
+
+  if (isAnchorHidden) {
+    anchor.setAttribute("data-agent-hidden", "")
+  }
+
+  return (
+    <AgentCompositeScope
+      descriptor={{
+        component: "Workspace",
+        getElement: () => anchor,
+        kind: "singlePicker",
+        label: "Workspace",
+        ownership: "component",
+      }}
+    >
+      <BayTabs />
+    </AgentCompositeScope>
+  )
+}
+
+test.each([
+  { privacy: "read-denied" },
+  { privacy: "hidden" },
+])(
+  "a composite that is $privacy withholds the panels of a Tabs inside it",
+  async ({ privacy }) => {
+    await expectExposedUnmarked(
+      composeBay(false),
+      "Workspace",
+      ["Rip speed"],
+      /Rip speed|Careful/,
+    )
+
+    const page = await renderForAgent(
+      composeBay(privacy === "hidden"),
+    )
+
+    const bridge = page.bridge(
+      privacy === "read-denied"
+        ? {
+            canRead: ({ component }) =>
+              component !== "Workspace",
+          }
+        : {},
+    )
+
+    expect(readEntries(bridge)).toEqual([])
+
+    expect(
+      await readEveryOutput(bridge, [...NAMES, "Fast"]),
+    ).not.toMatch(/Rip speed|Fast|Careful|fast|careful/)
+
+    await page.unmount()
+  },
+)
+
 test("one read reads each tab's fields once, shared by the bar and its panels", async () => {
   const counted = countFieldReads(BAY_TABS)
 
@@ -334,7 +403,11 @@ test.each([
 
     expect(entry.choices).toEqual([
       { label: "Open", value: "open" },
-      { isValueWithheld: true, label: "Log" },
+      {
+        isValueWithheld: true,
+        label: "Log",
+        value: REDACTED,
+      },
     ])
 
     expect("value" in entry).toBe(!isSelected)

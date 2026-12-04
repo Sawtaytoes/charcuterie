@@ -16,7 +16,7 @@ import { Switch } from "../Switch/Switch.tsx"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
-} from "../testing/index.ts"
+} from "../testing/agent/index.ts"
 import { Accordion } from "./Accordion.tsx"
 
 const ITEMS = [

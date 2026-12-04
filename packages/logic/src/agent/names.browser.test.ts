@@ -5,12 +5,19 @@
  * must" list asks.
  */
 
-import { afterEach, expect, test } from "vitest"
+import {
+  afterEach,
+  expect,
+  expectTypeOf,
+  test,
+} from "vitest"
 
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
 import type { AgentName } from "./nameReader.ts"
 import { readNameFromDom } from "./names.ts"
+import { REDACTED } from "./projection.ts"
+import type { AgentOutputChoice } from "./types.ts"
 
 /** The name's text, which most tests check. */
 const readAgentName = (element: Element) =>
@@ -950,6 +957,30 @@ test("a value or a choice value that spells a name's hidden text is withheld, an
       label: "Sections",
     },
   ])
+
+  // The published shape: a choice's `value` is always a string, so a
+  // withheld one reads as `REDACTED`.
+  const [entry] = snapshot
+
+  expect(
+    entry && "choices" in entry ? entry.choices?.[0] : null,
+  ).toEqual({
+    isValueWithheld: true,
+    label: "General",
+    value: REDACTED,
+  })
+
+  expectTypeOf<
+    AgentOutputChoice["value"]
+  >().toEqualTypeOf<string>()
+
+  // The placeholder is not the choice's text: no query finds it by it.
+  expect(
+    await bridge.query({
+      text: "redacted",
+      within: "Sections",
+    }),
+  ).toMatchObject([{ choiceCount: 0 }])
 
   const output = JSON.stringify([
     snapshot,

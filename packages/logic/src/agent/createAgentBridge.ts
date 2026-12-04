@@ -347,7 +347,9 @@ export const createAgentBridge = (
       (choice) =>
         text === undefined ||
         getHasText(choice.label, text) ||
-        getHasText(choice.value ?? "", text),
+        // A withheld value is a placeholder, not the choice's text.
+        (!choice.isValueWithheld &&
+          getHasText(choice.value, text)),
     )
 
     if (entry.isSecret || choices.length === 0) {

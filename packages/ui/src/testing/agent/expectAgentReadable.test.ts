@@ -217,7 +217,9 @@ describe("expectAgentNamesUnique", () => {
           { label: "board ", value: "kanban" },
         ]),
       ),
-    ).rejects.toThrow(/has 2 choices named "board"/)
+    ).rejects.toThrow(
+      /has 2 choices with one name: "Board", "board"/,
+    )
   })
 
   test("a hidden choice is not the author's to name", async () => {
@@ -311,7 +313,9 @@ describe("expectAgentNamesUnique", () => {
           { label: "Layout 3", value: "copy" },
         ]),
       ),
-    ).rejects.toThrow(/has 2 choices named "layout 3"/)
+    ).rejects.toThrow(
+      /has 2 choices with one name: "Layout 3", "Layout 3"/,
+    )
   })
 
   test("a ref that page text spells in another row is not a fit", async () => {
@@ -371,6 +375,89 @@ describe("expectAgentNamesUnique", () => {
           { label: "Strasse", value: "strasse" },
         ]),
       ),
-    ).rejects.toThrow(/has 2 choices named "strasse"/)
+    ).rejects.toThrow(
+      /has 2 choices with one name: "Straße", "Strasse"/,
+    )
+  })
+
+  test("a name inside a longer one is not the same name", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          { label: "Small", value: "small" },
+          { label: "Extra small", value: "extra-small" },
+        ]),
+      ),
+    ).resolves.toBeUndefined()
+  })
+
+  /** A picker past one page of choices, whose later pages answer `answer`. */
+  const createPagedPicker = (
+    answer: (query: {
+      from?: number
+      within?: string
+    }) => unknown,
+  ) => {
+    const bridge = createPicker(
+      Array.from({ length: 60 }, (_, index) => ({
+        label: `Layout ${index}`,
+        value: `layout-${index}`,
+      })),
+    )
+
+    return {
+      query: async (query: {
+        from?: number
+        text?: string
+        within?: string
+      }) =>
+        query.within !== undefined && (query.from ?? 0) > 0
+          ? answer(query)
+          : bridge.query(query),
+      snapshot: () => bridge.snapshot(),
+    }
+  }
+
+  test("a later page of choices that fails, fails the check", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPagedPicker(() => ({ error: "Try again." })),
+      ),
+    ).rejects.toThrow(
+      /could not read testc1 singlePicker "View"'s choices: the bridge answered "Try again."/,
+    )
+  })
+
+  test("a later page that answers for another entry, or adds nothing, fails the check", async () => {
+    const other = createPicker([
+      { label: "Other", value: "other" },
+    ])
+
+    await expect(
+      expectAgentNamesUnique(
+        createPagedPicker(() => [
+          { ...other.snapshot()[0], ref: "testc9" },
+        ]),
+      ),
+    ).rejects.toThrow(/a page answered for testc9/)
+
+    await expect(
+      expectAgentNamesUnique(
+        createPagedPicker(async (query) => {
+          const [page] = (await createPicker([]).query({
+            within: "View",
+          })) as unknown[]
+
+          return [
+            {
+              ...(page as object),
+              choiceCount: 60,
+              choices: [],
+              ref: query.within,
+            },
+          ]
+        }),
+      ),
+    ).rejects.toThrow(/read 50 of 60 choices/)
   })
 })

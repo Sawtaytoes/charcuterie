@@ -42,7 +42,9 @@ export type AgentPlaceScopeProps = AgentPlaceLabel & {
    * panel belongs to its `Tabs`, a section to its `Accordion`. Whether
    * the place is shown, and its name, tell the entry's value, so the
    * engine keeps the place out of every output that entry's privacy
-   * would refuse. Without it, the place sits under the enclosing scope.
+   * would refuse. Left out, the place sits under the enclosing scope.
+   * **`null` inside a provider means an owner that cannot be found**,
+   * and the place is hidden, with everything in it: it fails closed.
    */
   owner?: AgentNode | null
 }
@@ -64,6 +66,10 @@ export const AgentPlaceScope = (
 
   const owner = props.owner ?? null
 
+  // Owned, but the owner is unknown: withheld, never left to the
+  // enclosing scope, whose privacy may be looser.
+  const isOwnerMissing = "owner" in props && owner === null
+
   useSeamLayoutEffect(() => {
     if (!scope || !node) {
       return undefined
@@ -83,9 +89,15 @@ export const AgentPlaceScope = (
             : current.label
         },
       },
-      { node, parent: owner ?? scope.parent },
+      {
+        node,
+        parent: owner ?? scope.parent,
+        ...(isOwnerMissing
+          ? { marks: { isHidden: true } }
+          : {}),
+      },
     ).release
-  }, [scope, node, latest, owner])
+  }, [scope, node, latest, owner, isOwnerMissing])
 
   const childScope = useChildScope(scope, node)
 

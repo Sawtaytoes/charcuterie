@@ -242,13 +242,13 @@ export type AgentBridgeOptions = {
 export type AgentOutputChoice = {
   isDisabled?: true
   /**
-   * The value spells text the page hid, so it is left out. Choose the
-   * choice by its label.
+   * The value spells text the page hid, so `value` is `"[redacted]"`
+   * (`REDACTED`). Choose the choice by its label.
    */
   isValueWithheld?: true
   label: string
-  /** Left out when `isValueWithheld`. */
-  value?: string
+  /** `"[redacted]"` when `isValueWithheld`. */
+  value: string
 }
 
 export type AgentSnapshotEntry = {

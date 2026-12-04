@@ -3,15 +3,14 @@
  * its name, and every name on a page is enough to reach its control.
  *
  * The bridge is taken structurally, so a test passes
- * `createAgentBridge(registry)` from `@charcuterie/logic/agent`. The
- * one thing taken from the engine is how it compares names,
- * `toAgentPlainText`, so these checks fold text exactly as the bridge
- * does. Plain `Error`s with messages built from the bridge's own
- * output, which the engine has already made safe.
+ * `createAgentBridge(registry)` from `@charcuterie/logic/agent`. No
+ * engine code runs here: whether two names are the same is asked of
+ * the bridge, so these checks compare names exactly as it does. Plain
+ * `Error`s with messages built from the bridge's own output, which
+ * the engine has already made safe.
  */
 
 import type { AgentKind } from "@charcuterie/logic/agent"
-import { toAgentPlainText } from "@charcuterie/logic/agent"
 
 /** The fields of a bridge's snapshot entry these checks read. */
 export type AgentReadableEntry = {
@@ -33,6 +32,7 @@ export type AgentReadableBridge = {
   query: (query: {
     from?: number
     kind?: AgentKind
+    text?: string
     within?: string
   }) => Promise<unknown> | unknown
   snapshot: () => readonly AgentReadableEntry[]
@@ -193,43 +193,92 @@ const readEveryEntry = async (
   return [...byRef.values()]
 }
 
+type Choice = { label: string; value?: string }
+
 /**
- * Every choice of an entry. Past a few, an entry shows only how many
- * it has, so the choices are read through its ref, a page at a time.
+ * Every choice of the entry `ref` that `text` fits, or every choice
+ * when no `text` is given, read through the ref a page at a time. Each
+ * page must answer for that entry, agree on the total, and add
+ * choices until the total is reached. An error or a page that does
+ * not fails: a check that saw only part of the choices would pass what
+ * it did not see.
  */
-const readEveryChoice = async (
+const readChoicePages = async (
   bridge: AgentReadableBridge,
   entry: AgentReadableEntry,
-) => {
-  if (entry.choiceCount === undefined) {
-    return entry.choices ?? []
+  text?: string,
+): Promise<readonly Choice[]> => {
+  const choices: Choice[] = []
+
+  let total: number | undefined
+
+  const fail = (reason: string): never => {
+    throw new Error(
+      `expectAgentNamesUnique could not read ${describeEntry(entry)}'s choices${
+        text === undefined ? "" : ` that "${text}" fits`
+      }: ${reason}. It cannot check them all.`,
+    )
   }
 
-  const choices: { label: string; value?: string }[] = []
+  do {
+    const result = await bridge.query({
+      from: choices.length,
+      ...(text === undefined ? {} : { text }),
+      within: entry.ref,
+    })
 
-  for (;;) {
-    const page = readOne(
-      await bridge.query({
-        from: choices.length,
-        within: entry.ref,
-      }),
-    )
+    if (!Array.isArray(result)) {
+      fail(
+        `the bridge answered ${JSON.stringify(
+          (result as { error?: unknown } | null)?.error ??
+            null,
+        )}`,
+      )
+    }
+
+    const page = readOne(result)
+
+    if (!page || page.ref !== entry.ref) {
+      fail(`a page answered for ${page?.ref ?? "no entry"}`)
+    }
+
+    const pageTotal = page?.choiceCount ?? 0
+
+    if (total !== undefined && pageTotal !== total) {
+      fail(
+        `the pages count ${total} and then ${pageTotal} choices`,
+      )
+    }
+
+    total = pageTotal
 
     const found = page?.choices ?? []
 
+    if (choices.length < total && found.length === 0) {
+      fail(`read ${choices.length} of ${total} choices`)
+    }
+
     choices.push(...found)
+  } while (choices.length < (total ?? 0))
 
-    if (choices.length >= (page?.choiceCount ?? 0)) {
-      return choices
-    }
-
-    if (found.length === 0) {
-      throw new Error(
-        `expectAgentNamesUnique read ${choices.length} of ${describeEntry(entry)}'s ${entry.choiceCount} choices, so it cannot check them all.`,
-      )
-    }
+  if (choices.length !== total) {
+    fail(`read ${choices.length} of ${total} choices`)
   }
+
+  return choices
 }
+
+/**
+ * Every choice of an entry. Past a few, an entry shows only how many
+ * it has, so the choices are read through its ref.
+ */
+const readEveryChoice = (
+  bridge: AgentReadableBridge,
+  entry: AgentReadableEntry,
+): Promise<readonly Choice[]> | readonly Choice[] =>
+  entry.choiceCount === undefined
+    ? (entry.choices ?? [])
+    : readChoicePages(bridge, entry)
 
 /**
  * The refs of every entry the bridge says a name fits: the one entry
@@ -251,14 +300,21 @@ const readFits = (result: unknown): readonly string[] => {
     : []
 }
 
-/** Spacing aside, as the bridge compares names. */
-const toPlainName = (text: string) =>
-  toAgentPlainText(text).replace(/\s+/g, " ").trim()
+const toChoiceKey = ({ label, value }: Choice) =>
+  JSON.stringify([label, value ?? null])
 
-/** What an author must fix in an entry's choices. */
-const findChoiceFailures = (
+/**
+ * What an author must fix in an entry's choices: a choice with no
+ * name, and choices that share one. The bridge says which: two
+ * choices share a name when each one's label, asked of the bridge as
+ * text within the entry, fits the other. The bridge's text matching
+ * finds a label inside a longer one too, so "Small" fits "Extra small",
+ * but only the same name fits both ways.
+ */
+const findChoiceFailures = async (
+  bridge: AgentReadableBridge,
   entry: AgentReadableEntry,
-  choices: readonly { label: string }[],
+  choices: readonly Choice[],
 ) => {
   const failures: string[] = []
 
@@ -270,23 +326,54 @@ const findChoiceFailures = (
     )
   }
 
-  const counts = new Map<string, number>()
+  const named = choices.filter(
+    (choice) => choice.label.trim() !== "",
+  )
 
-  for (const choice of choices) {
-    const name = toPlainName(choice.label)
+  const fits = await Promise.all(
+    named.map(
+      async (choice) =>
+        new Set(
+          (
+            await readChoicePages(
+              bridge,
+              entry,
+              choice.label,
+            )
+          ).map(toChoiceKey),
+        ),
+    ),
+  )
 
-    if (name !== "") {
-      counts.set(name, (counts.get(name) ?? 0) + 1)
+  const reported = new Set<number>()
+
+  named.forEach((choice, index) => {
+    if (reported.has(index)) {
+      return
     }
-  }
 
-  for (const [name, count] of counts) {
-    if (count > 1) {
+    const same = named.flatMap((other, otherIndex) =>
+      otherIndex === index ||
+      (fits[index]?.has(toChoiceKey(other)) &&
+        fits[otherIndex]?.has(toChoiceKey(choice)))
+        ? [otherIndex]
+        : [],
+    )
+
+    if (same.length > 1) {
+      for (const one of same) {
+        reported.add(one)
+      }
+
       failures.push(
-        `${describeEntry(entry)} has ${count} choices named "${name}"`,
+        `${describeEntry(entry)} has ${same.length} choices with one name: ${same
+          .map(
+            (one) => `"${named[one]?.label.trim() ?? ""}"`,
+          )
+          .join(", ")}`,
       )
     }
-  }
+  })
 
   return failures
 }
@@ -318,10 +405,11 @@ export const expectAgentNamesUnique = async (
 
   for (const entry of entries) {
     choiceFailures.push(
-      ...findChoiceFailures(
+      ...(await findChoiceFailures(
+        bridge,
         entry,
         await readEveryChoice(bridge, entry),
-      ),
+      )),
     )
 
     if (!entry.label) {

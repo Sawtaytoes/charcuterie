@@ -1255,8 +1255,13 @@ const finishEntry = (
   return {
     choices: draft.choices.map((choice) => ({
       label: scrub(choice.label),
+      // The published shape keeps `value` a string: a withheld one
+      // reads as `REDACTED`, beside `isValueWithheld`.
       ...(getHasHiddenText(choice.value, hiddenTexts)
-        ? { isValueWithheld: true as const }
+        ? {
+            isValueWithheld: true as const,
+            value: REDACTED,
+          }
         : { value: scrub(choice.value) }),
       ...(choice.isDisabled ? { isDisabled: true } : {}),
     })),

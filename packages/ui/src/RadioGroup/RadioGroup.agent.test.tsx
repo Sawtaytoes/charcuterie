@@ -16,7 +16,7 @@ import {
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
-} from "../testing/index.ts"
+} from "../testing/agent/index.ts"
 import { RadioGroup } from "./RadioGroup.tsx"
 
 const ITEMS = [

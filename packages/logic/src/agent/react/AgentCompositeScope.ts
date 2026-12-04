@@ -13,6 +13,7 @@ import type {
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { createCompositeDescriptor } from "./liveDescriptor.ts"
+import { useScopeNode } from "./useScopeNode.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
@@ -43,6 +44,10 @@ export type AgentCompositeScopeProps = {
  * A composite inside another composite contributes its merged
  * descriptor to the outer one.
  *
+ * A part's places, such as a `Tabs` part's panels, belong to the
+ * composite's entry: `useAgentEntry` returns the composite's node, so
+ * a composite that is read-denied or hidden withholds them too.
+ *
  * Only entries in the composite's **own** scope contribute. A place, a
  * row, or a region inside the composite starts a new scope, and the
  * entries inside it register on their own, under it. So a portaled
@@ -57,6 +62,13 @@ export const AgentCompositeScope = ({
 
   // Also this composite's identity as a part of an outer composite.
   const latest = useScopedLatestRef(scope, descriptor)
+
+  // Only an outermost composite registers, so only it makes a node.
+  const node = useScopeNode(scope?.composite ? null : scope)
+
+  const owner = scope?.composite
+    ? scope.composite.owner
+    : node
 
   // Each part's place is the order it first mounted in — React runs
   // layout effects in tree order — and it keeps that place while the
@@ -92,9 +104,10 @@ export const AgentCompositeScope = ({
     }
 
     return scope.registry.register(live, {
+      ...(node ? { node } : {}),
       parent: scope.parent,
     }).release
-  }, [scope, latest, parts])
+  }, [scope, latest, parts, node])
 
   const childScope = useMemo(
     (): AgentScope | null =>
@@ -128,10 +141,11 @@ export const AgentCompositeScope = ({
                   }
                 }
               },
+              owner,
             },
           }
         : null,
-    [scope, parts],
+    [scope, parts, owner],
   )
 
   return createElement(

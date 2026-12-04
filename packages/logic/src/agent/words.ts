@@ -9,9 +9,8 @@
 
 /**
  * Text as the bridge compares it: accents removed, `ß` as `ss`, and
- * case folded. `@charcuterie/logic/agent` exports it as
- * `toAgentPlainText`, so a check outside the engine compares names as
- * the bridge does.
+ * case folded. Internal: a check outside the engine asks the bridge
+ * whether names match, rather than folding them itself.
  */
 export const toPlainText = (text: string) =>
   text

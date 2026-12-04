@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,409 bytes gzip after the second review's fixes (1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,442 bytes gzip after the third review's fixes (1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -270,7 +270,7 @@ type AgentSnapshotEntry = {
   place?: string               // "Notifications > Email", when it disambiguates or is closed
   row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value?: string; label: string; isDisabled?: true; isValueWithheld?: true; confirm?: string }[]  // 10 or fewer; value left out when it spells hidden text
+  choices?: readonly { value: string; label: string; isDisabled?: true; isValueWithheld?: true; confirm?: string }[]  // 10 or fewer; value "[redacted]" when it spells hidden text
   choiceCount?: number         // more than 10; read them with query({ within })
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
@@ -425,7 +425,7 @@ could take over a step aimed at the real Save button.
 Matching is by whole words, and it ignores case and accents. `"Name"` finds "Display name" but
 not "Username". `"Tip"` fits both "Tip" and "Custom tip", so it is ambiguous.
 
-A dev-only check, `expectAgentNamesUnique(bridge)` in `@charcuterie/ui/testing`, fails a story
+A dev-only check, `expectAgentNamesUnique(bridge)` in `@charcuterie/ui/testing/agent`, fails a story
 in which two entries need a ref to tell apart.
 
 **Tests:** shared word prefixes ("Tip" and "Custom tip"), two rows with the same label, a
@@ -889,8 +889,11 @@ no wire verb, so the harness calls the core for them. The adapter lives with the
 
 ### The components and the stories
 
-- **`expectAgentReadable(bridge, { label, kind, actions })`** joins `expectAgentDrivable` in
-  `@charcuterie/ui/testing`.
+- **`expectAgentReadable(bridge, { label, kind, actions })`** ships in
+  `@charcuterie/ui/testing/agent`, apart from `expectAgentDrivable` in
+  `@charcuterie/ui/testing`, which reaches nothing. The agent gates name the bridge's kinds,
+  so their entry reaches `@charcuterie/logic/agent`, and they compare names by asking the
+  bridge.
 - **Accept-and-ignore harnesses** for every caller-owned descriptor: rendered state in phase 5,
   batch outcomes and stop assertions in phase 7 (section 2).
 - **Overlay tests:** two sibling triggers that open one `Dialog`, a context menu in anchor mode
@@ -1457,6 +1460,12 @@ Building the component-owned kinds changed these details. None changes a decisio
      owner's value.
    - The places above a masking owner stay in the path, so `Outer area > Same child` still
      resolves; `isPlaceWithheld` says the rest is withheld.
+   - **Ownership carries through a composite.** A part registers no entry of its own, so
+     inside an `AgentCompositeScope` `useAgentEntry` returns the composite's node, and a
+     part's places, such as a `Tabs` part's panels, belong to the one entry the composite
+     registers. A composite that is read-denied or hidden takes them along. A place whose
+     owner cannot be found (`owner={null}` inside a provider) is hidden, with everything in
+     it, rather than left to the enclosing scope.
 4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
 5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
    and `Accordion` is named by its element's whole name, as a person's tools compute it. A
@@ -1469,8 +1478,9 @@ Building the component-owned kinds changed these details. None changes a decisio
      inside the engine for the read, joined as the name's text is: a word that inline markup
      splits, such as `pro<strong>ject</strong>`, is one hidden word. A value, or a choice's
      value, that holds it, as all of it or as whole words, compared as the bridge folds names,
-     is left out and marked `isValueWithheld`, and the choice keeps its
-     public label. A selected tab keyed `partial-key` whose name is `General` plus a hidden
+     is withheld and marked `isValueWithheld`, and the choice keeps its
+     public label. An entry's withheld value is left out. A choice's reads `"[redacted]"`, so
+     `AgentOutputChoice.value` stays a required `string`, as 2.14.0 published it. A selected tab keyed `partial-key` whose name is `General` plus a hidden
      `partial-key` shows `General` and no value. Places are not masked for it: a place shows
      a name, which holds no hidden text.
    - **A choice with no text at all stays, unnamed.** An agent cannot ask for it by name, and
@@ -1496,6 +1506,8 @@ Building the component-owned kinds changed these details. None changes a decisio
    brought it to 317,409 bytes and 99,923 bytes gzip, +1,314 bytes gzip. The second
    review's engine fixes brought it to 317,552 bytes and 100,000 bytes gzip, +1,391 bytes gzip,
    and its component fixes to 317,610 bytes and 100,018 bytes gzip, +1,409 bytes gzip. The
+   third review's fixes, which give a composite a node of its own, brought it to 317,697
+   bytes and 100,051 bytes gzip, +1,442 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

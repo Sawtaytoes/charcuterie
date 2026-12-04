@@ -225,3 +225,43 @@ test("a read-denied owner takes its places' entries along", async () => {
     error: "Nothing on this page has that name.",
   })
 })
+
+test("a place whose owner cannot be found is withheld, never left to the enclosing scope", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  // `owner: null` inside a provider: owned, by nothing it can find.
+  await act(async () => {
+    createRoot(container).render(
+      createElement(
+        AgentRegistryProvider,
+        { registry },
+        createElement(
+          AgentPlaceScope,
+          { label: "Billing", owner: null },
+          createElement(Field, { label: "Card number" }),
+        ),
+        createElement(
+          AgentPlaceScope,
+          { label: "Payroll" },
+          createElement(Field, { label: "Pay day" }),
+        ),
+      ),
+    )
+  })
+
+  const { field, snapshot } = await read(registry)
+
+  expect(snapshot).toMatchObject([{ label: "Pay day" }])
+
+  expect(snapshot).toHaveLength(1)
+
+  expect(JSON.stringify([field, snapshot])).not.toMatch(
+    /Billing|Card number/,
+  )
+})

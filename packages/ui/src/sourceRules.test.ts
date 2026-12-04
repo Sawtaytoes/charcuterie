@@ -695,14 +695,10 @@ test("dependency direction is tokens ← logic ← ui", async () => {
  *   reaches `react` — `preact/compat` is most of `slatecast`'s 60 KB
  *   gz budget, and an accidental `react` import there is a bundle
  *   blow-up that typechecks.
- * - `ui/testing` reaches no test framework, which is the promise
+ * - `ui/testing` reaches **nothing**, which is the promise
  *   `expectAgentDrivable.ts` makes in prose: it ships for consumers
  *   to hold *their* components to, and a published package must not
- *   drag a test framework into an app's dependency graph. It reaches
- *   only `@charcuterie/logic/agent`, which `ui` already depends on and
- *   which itself reaches nothing: `expectAgentNamesUnique` compares
- *   names with the bridge's own text folding, so the two never
- *   disagree about whether two names are the same.
+ *   drag a test framework into an app's dependency graph.
  *
  * A type-only import counts. It is erased from the bundle but not
  * from the `.d.ts`, so a consumer still needs the package installed
@@ -870,7 +866,11 @@ const ENTRY_POINT_RUNTIMES: Record<
     // the main entry never resolve it. Six of them do not have a
     // react-router at all.
     "./react-router": ["react", "react-router"],
-    "./testing": ["@charcuterie/logic/agent"],
+    "./testing": [],
+    // The agent bridge's gates, apart so `./testing` still reaches
+    // nothing. They name the bridge's kinds, a type-only import of an
+    // entry `ui` already depends on, which itself reaches nothing.
+    "./testing/agent": ["@charcuterie/logic/agent"],
     "./tokens": ["@charcuterie/tokens"],
   },
 }

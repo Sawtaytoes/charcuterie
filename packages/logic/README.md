@@ -291,6 +291,21 @@ bridge.snapshot()
 await bridge.query({ within: "Region", text: "europe" })
 ```
 
+When `within` fits more than one entry, `query` returns an error with `refs`: the ref
+of every entry it fits, in mount order. Read each one by its ref, or ask again with a
+place that tells them apart. The message describes the matches for a person; use
+`refs`, never refs parsed out of the message, which page text can spell.
+
+```ts
+const answer = await bridge.query({ within: "Remove" })
+
+if ("refs" in answer && answer.refs) {
+  for (const ref of answer.refs) {
+    await bridge.query({ within: ref })
+  }
+}
+```
+
 Every output goes through one projection. It drops entries in a region marked
 `data-agent-hidden` and entries `canRead` refuses, redacts a filled secret's value,
 never emits a secret field's error or description text, and withholds a value that is

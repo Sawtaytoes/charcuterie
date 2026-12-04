@@ -210,6 +210,8 @@ test("without a provider, an entry calls only the hooks it needs", async () => {
   ])
 })
 
+// A composite adds its parts' state and, like an entry, a state for
+// its node identity, which owns the places its parts render.
 test("without a provider, a composite calls only the hooks it needs, and runs no effect", async () => {
   const recordedComposite = await recordRerender(
     (child) => child,
@@ -222,6 +224,7 @@ test("without a provider, a composite calls only the hooks it needs, and runs no
     "useContext",
     "useRef",
     "useLayoutEffect",
+    "useState",
     "useState",
     "useLayoutEffect",
     "useMemo",
