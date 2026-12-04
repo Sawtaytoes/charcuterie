@@ -50,5 +50,7 @@ test("a secret that spans the engine's opening and its first ref leaves an ambig
   ).toEqual({
     error:
       "That name fits 2 entries: testc2 Save; testc3 Save. Use a ref.",
+
+    refs: ["testc2", "testc3"],
   })
 })

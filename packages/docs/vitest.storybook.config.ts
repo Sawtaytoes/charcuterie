@@ -18,8 +18,8 @@ export default defineConfig({
       configDir: join(import.meta.dirname, ".storybook"),
     }),
   ],
-  // Pre-bundled. `storybookTest()` sets this suite's cache itself;
-  // see the module for why CI does not check the list yet.
+  // Pre-bundled, and checked in CI against the cache `storybookTest()`
+  // sets for this suite; see the module.
   optimizeDeps: {
     include: [...optimizeDepsInclude],
   },

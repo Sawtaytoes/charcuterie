@@ -7,6 +7,12 @@
  * `"Notifications"` in either order.
  */
 
+/**
+ * Text as the bridge compares it: accents removed, `ß` as `ss`, and
+ * case folded. `@charcuterie/logic/agent` exports it as
+ * `toAgentPlainText`, so a check outside the engine compares names as
+ * the bridge does.
+ */
 export const toPlainText = (text: string) =>
   text
     .normalize("NFKD")

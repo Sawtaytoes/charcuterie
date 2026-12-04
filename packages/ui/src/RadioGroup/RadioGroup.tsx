@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef } from "react"
 import {
   readRenderedName,
   toRenderedChoice,
+  toRenderedValue,
 } from "../agentNames.ts"
 import {
   TILE_COLUMNS_CLASS,
@@ -211,10 +212,15 @@ export const RadioGroup = ({
     kind: "singlePicker",
     label,
     ownership: "component",
+    // The pending fallback renders; only a value a rendered option
+    // still shows is published.
     read: () => {
       const state = selection.getState()
 
-      return state.selectedValue ?? state.pendingValue
+      return toRenderedValue(
+        optionElements.current,
+        state.selectedValue ?? state.pendingValue,
+      )
     },
   })
 

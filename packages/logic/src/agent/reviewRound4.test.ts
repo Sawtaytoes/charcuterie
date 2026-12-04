@@ -66,6 +66,8 @@ test("an ambiguity message is checked whole, so a secret that spans a ref and a 
   expect(result).toEqual({
     error:
       "That name fits 2 entries: testc2; testc3. Use a ref.",
+
+    refs: ["testc2", "testc3"],
   })
 })
 
@@ -98,6 +100,8 @@ test("a secret that spells only the engine's text still leaves an ambiguity mess
   ).toEqual({
     error:
       "That name fits 2 entries: testc2 Save; testc3 Save. Use a ref.",
+
+    refs: ["testc2", "testc3"],
   })
 })
 

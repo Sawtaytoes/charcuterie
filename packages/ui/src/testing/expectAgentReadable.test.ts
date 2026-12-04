@@ -230,4 +230,147 @@ describe("expectAgentNamesUnique", () => {
       ),
     ).resolves.toBeUndefined()
   })
+
+  test("a name that fits past the snapshot's limit is still seen", async () => {
+    // 100 fields, then two buttons: the snapshot shows 100 entries.
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    for (let index = 0; index < 100; index += 1) {
+      registry.register({
+        component: "Field",
+        kind: "text",
+        label: `Field ${index}`,
+        ownership: "dom",
+        read: () => "",
+      })
+    }
+
+    registry.register(button("Tip"))
+
+    registry.register(button("Custom tip"))
+
+    const bridge = createAgentBridge(registry)
+
+    expect(
+      bridge
+        .snapshot()
+        .some((entry) => entry.ref === "more"),
+    ).toBe(true)
+
+    await expect(
+      expectAgentNamesUnique(bridge),
+    ).rejects.toThrow(/"Tip" is not the only fit for "Tip"/)
+  })
+
+  test("a page it cannot read whole fails, and says so", async () => {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    for (let index = 0; index < 101; index += 1) {
+      registry.register(button(`Action ${index}`))
+    }
+
+    await expect(
+      expectAgentNamesUnique(createAgentBridge(registry)),
+    ).rejects.toThrow(
+      /more button entries than one answer shows/,
+    )
+  })
+
+  test("every choice is read, past the ones a snapshot shows", async () => {
+    const choices = Array.from(
+      { length: 10 },
+      (_, index) => ({
+        label: `View ${index}`,
+        value: `view-${index}`,
+      }),
+    )
+
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          ...choices,
+          { label: "", value: "eleventh" },
+        ]),
+      ),
+    ).rejects.toThrow(/has a choice with no name/)
+
+    // Past one page of choices too.
+    const many = Array.from({ length: 60 }, (_, index) => ({
+      label: `Layout ${index}`,
+      value: `layout-${index}`,
+    }))
+
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          ...many,
+          { label: "Layout 3", value: "copy" },
+        ]),
+      ),
+    ).rejects.toThrow(/has 2 choices named "layout 3"/)
+  })
+
+  test("a ref that page text spells in another row is not a fit", async () => {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    const own = registry.registerRow({
+      rowKey: "sam",
+      rowLabel: "Sam Rivera",
+    }).node
+
+    const other = registry.registerRow({
+      rowKey: "ada",
+      rowLabel: "Ada Park",
+    }).node
+
+    registry.register(button("Tip"), { parent: own })
+
+    registry.register(button("Total"), { parent: own })
+
+    let spelled = ""
+
+    // A name in another row that spells the ref of "Total".
+    registry.register(
+      {
+        component: "Button",
+        getLabel: () => `Custom tip ${spelled}`,
+        kind: "button",
+        ownership: "dom",
+      },
+      { parent: other },
+    )
+
+    const bridge = createAgentBridge(registry)
+
+    spelled =
+      bridge
+        .snapshot()
+        .find(
+          (entry) =>
+            "label" in entry && entry.label === "Total",
+        )?.ref ?? ""
+
+    expect(spelled).not.toBe("")
+
+    await expect(
+      expectAgentNamesUnique(bridge),
+    ).resolves.toBeUndefined()
+  })
+
+  test("choices are compared as the bridge folds names: ß is ss", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          { label: "Straße", value: "street" },
+          { label: "Strasse", value: "strasse" },
+        ]),
+      ),
+    ).rejects.toThrow(/has 2 choices named "strasse"/)
+  })
 })

@@ -959,3 +959,55 @@ test("a value or a choice value that spells a name's hidden text is withheld, an
 
   expect(output).not.toMatch(/partial/)
 })
+
+test("hidden text matches a value as the bridge folds names: case, accents, ß, and punctuation as separators", () => {
+  const container = mount(`
+    <button id="log">Log <span data-agent-hidden>Jo Smith</span></button>
+    <button id="street">Street <span data-agent-hidden>Hauptstraße</span></button>
+    <button id="plain">Plain</button>
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readAgentName(find(container, "#log")),
+        value: "log-jo-smith",
+      },
+      {
+        label: readAgentName(find(container, "#street")),
+        value: "HAUPTSTRASSE",
+      },
+      {
+        label: readAgentName(find(container, "#plain")),
+        value: "plain-smithy",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "log-jo-smith",
+  })
+
+  const snapshot = createAgentBridge(registry).snapshot()
+
+  expect(snapshot).toMatchObject([
+    {
+      choices: [
+        { isValueWithheld: true, label: "Log" },
+        { isValueWithheld: true, label: "Street" },
+        // Whole words only: "smithy" is not "Smith".
+        { label: "Plain", value: "plain-smithy" },
+      ],
+      isValueWithheld: true,
+    },
+  ])
+
+  expect(JSON.stringify(snapshot)).not.toMatch(
+    /jo-smith|hauptstrasse/i,
+  )
+})

@@ -699,6 +699,7 @@ test("a shared label carries its place, and a place path picks between look-alik
   ).toEqual({
     error:
       "That name fits 2 entries: testc1 Deploy failures (Email); testc2 Deploy failures (Slack). Use a ref.",
+    refs: ["testc1", "testc2"],
   })
 
   expect(
@@ -732,6 +733,7 @@ test("an exact match does not win over a superset, because labels are page text"
   expect(await bridge.query({ within: "Tip" })).toEqual({
     error:
       "That name fits 2 entries: testc1 Tip; testc2 Custom tip. Use a ref.",
+    refs: ["testc1", "testc2"],
   })
 
   // Whole words: "Name" does not find "Username".
@@ -954,4 +956,45 @@ test("a real DOM element satisfies AgentElement", () => {
     element
 
   expect(typeof acceptsElement).toBe("function")
+})
+
+test("a name that fits several entries answers with every ref it fits, as data", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  for (const label of ["Tip", "Custom tip", "Total"]) {
+    registry.register({
+      component: "Field",
+      kind: "text",
+      label,
+      ownership: "dom",
+      read: () => "",
+    })
+  }
+
+  const bridge = createAgentBridge(registry)
+
+  const refs = bridge
+    .snapshot()
+    .flatMap((entry) =>
+      "label" in entry && /tip/i.test(entry.label)
+        ? [entry.ref]
+        : [],
+    )
+
+  expect(refs).toHaveLength(2)
+
+  const answer = await bridge.query({ within: "Tip" })
+
+  expect(answer).toMatchObject({ refs })
+
+  // One fit answers with the entry, and no name answers with no refs.
+  expect(
+    await bridge.query({ within: "Total" }),
+  ).toHaveLength(1)
+
+  expect(
+    await bridge.query({ within: "Missing" }),
+  ).not.toHaveProperty("refs")
 })

@@ -44,3 +44,4 @@ export type {
   AgentRowDescriptor,
   AgentSnapshotEntry,
 } from "./types.ts"
+export { toPlainText as toAgentPlainText } from "./words.ts"

@@ -56,3 +56,20 @@ export const toRenderedChoice = ({
     ? { isHidden: true }
     : {}),
 })
+
+/**
+ * The value a picker publishes: only one a rendered member still shows,
+ * otherwise `null`. A core keeps a pending value for rendering after
+ * its member is gone, such as a selected tab removed without a
+ * remount. That value may be a hidden choice's key, which no choice
+ * list can mark hidden any more, so it is never published.
+ */
+export const toRenderedValue = (
+  elements: ReadonlyMap<string, Element>,
+  value: string | null | undefined,
+): string | null =>
+  value !== null &&
+  value !== undefined &&
+  elements.has(value)
+    ? value
+    : null

@@ -2,17 +2,25 @@
  * The agent bridge's two story gates: an agent can read a control by
  * its name, and every name on a page is enough to reach its control.
  *
- * Dependency-free, like `expectAgentDrivable`: the bridge is taken
- * structurally, so a test passes `createAgentBridge(registry)` from
- * `@charcuterie/logic/agent` without this file importing the engine.
- * Plain `Error`s with messages built from the bridge's own output,
- * which the engine has already made safe.
+ * The bridge is taken structurally, so a test passes
+ * `createAgentBridge(registry)` from `@charcuterie/logic/agent`. The
+ * one thing taken from the engine is how it compares names,
+ * `toAgentPlainText`, so these checks fold text exactly as the bridge
+ * does. Plain `Error`s with messages built from the bridge's own
+ * output, which the engine has already made safe.
  */
+
+import type { AgentKind } from "@charcuterie/logic/agent"
+import { toAgentPlainText } from "@charcuterie/logic/agent"
 
 /** The fields of a bridge's snapshot entry these checks read. */
 export type AgentReadableEntry = {
   actions?: readonly string[]
+  /** The whole number of choices, when the entry shows only some. */
+  choiceCount?: number
   choices?: readonly { label: string; value?: string }[]
+  /** On the snapshot's `more` marker: how many entries it left out. */
+  count?: number
   kind?: string
   label?: string
   place?: string
@@ -23,7 +31,9 @@ export type AgentReadableEntry = {
 /** What these checks need from an agent bridge. */
 export type AgentReadableBridge = {
   query: (query: {
-    within: string
+    from?: number
+    kind?: AgentKind
+    within?: string
   }) => Promise<unknown> | unknown
   snapshot: () => readonly AgentReadableEntry[]
 }
@@ -109,55 +119,147 @@ const readOne = (result: unknown) =>
     ? (result[0] as AgentReadableEntry | undefined)
     : undefined
 
-const escapeForPattern = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+/** Every kind, so a capped snapshot can be read whole, kind by kind. */
+const AGENT_KINDS = Object.keys({
+  button: true,
+  checkbox: true,
+  link: true,
+  multiplePicker: true,
+  number: true,
+  option: true,
+  singlePicker: true,
+  status: true,
+  text: true,
+  visibility: true,
+  visibilityGroup: true,
+} satisfies Record<AgentKind, true>) as AgentKind[]
+
+/**
+ * Every entry an agent can see. A snapshot shows a limited number, and
+ * its `more` marker counts the rest, so a capped page is read kind by
+ * kind. A kind with more entries than one answer shows, or a count
+ * that does not add up, fails: a check that saw only part of the page
+ * would pass what it did not see.
+ */
+const readEveryEntry = async (
+  bridge: AgentReadableBridge,
+): Promise<readonly AgentReadableEntry[]> => {
+  const snapshot = bridge.snapshot()
+
+  const shown = snapshot.filter(
+    (entry) => entry.ref !== "more",
+  )
+
+  const more = snapshot.find(
+    (entry) => entry.ref === "more",
+  )
+
+  if (!more) {
+    return shown
+  }
+
+  const total = shown.length + (more.count ?? 0)
+
+  const byRef = new Map<string, AgentReadableEntry>()
+
+  for (const kind of AGENT_KINDS) {
+    const result = await bridge.query({ kind })
+
+    if (!Array.isArray(result)) {
+      throw new Error(
+        `expectAgentNamesUnique could not read the page's ${kind} entries: ${String((result as { error?: unknown } | null)?.error)}`,
+      )
+    }
+
+    const entries = result as readonly AgentReadableEntry[]
+
+    if (entries.some((entry) => entry.ref === "more")) {
+      throw new Error(
+        `The page has more ${kind} entries than one answer shows, so expectAgentNamesUnique cannot see them all. Check a smaller page.`,
+      )
+    }
+
+    for (const entry of entries) {
+      byRef.set(entry.ref, entry)
+    }
+  }
+
+  if (byRef.size !== total) {
+    throw new Error(
+      `expectAgentNamesUnique read ${byRef.size} of the page's ${total} entries, so it cannot check them all. Check a smaller page.`,
+    )
+  }
+
+  return [...byRef.values()]
+}
+
+/**
+ * Every choice of an entry. Past a few, an entry shows only how many
+ * it has, so the choices are read through its ref, a page at a time.
+ */
+const readEveryChoice = async (
+  bridge: AgentReadableBridge,
+  entry: AgentReadableEntry,
+) => {
+  if (entry.choiceCount === undefined) {
+    return entry.choices ?? []
+  }
+
+  const choices: { label: string; value?: string }[] = []
+
+  for (;;) {
+    const page = readOne(
+      await bridge.query({
+        from: choices.length,
+        within: entry.ref,
+      }),
+    )
+
+    const found = page?.choices ?? []
+
+    choices.push(...found)
+
+    if (choices.length >= (page?.choiceCount ?? 0)) {
+      return choices
+    }
+
+    if (found.length === 0) {
+      throw new Error(
+        `expectAgentNamesUnique read ${choices.length} of ${describeEntry(entry)}'s ${entry.choiceCount} choices, so it cannot check them all.`,
+      )
+    }
+  }
+}
 
 /**
  * The refs of every entry the bridge says a name fits: the one entry
- * it resolved, or each ref its "That name fits N entries" answer
- * lists. Refs are the engine's own text, so the answer always names
- * them, even when it leaves out page text.
+ * it resolved, or the `refs` of its answer when the name fits more.
  */
-const readFits = (
-  result: unknown,
-  entries: readonly AgentReadableEntry[],
-): readonly string[] => {
+const readFits = (result: unknown): readonly string[] => {
   if (Array.isArray(result)) {
     return result.flatMap((one: AgentReadableEntry) =>
       typeof one?.ref === "string" ? [one.ref] : [],
     )
   }
 
-  const error = (result as { error?: unknown } | null)
-    ?.error
+  const refs = (result as { refs?: unknown } | null)?.refs
 
-  if (typeof error !== "string") {
-    return []
-  }
-
-  return entries
-    .filter((entry) =>
-      new RegExp(
-        `(?<![\\p{L}\\p{N}])${escapeForPattern(entry.ref)}(?![\\p{L}\\p{N}])`,
-        "u",
-      ).test(error),
-    )
-    .map((entry) => entry.ref)
+  return Array.isArray(refs)
+    ? refs.filter(
+        (ref): ref is string => typeof ref === "string",
+      )
+    : []
 }
 
-/** Case, accents, and spacing aside, as the bridge compares names. */
+/** Spacing aside, as the bridge compares names. */
 const toPlainName = (text: string) =>
-  text
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim()
+  toAgentPlainText(text).replace(/\s+/g, " ").trim()
 
 /** What an author must fix in an entry's choices. */
-const findChoiceFailures = (entry: AgentReadableEntry) => {
-  const choices = entry.choices ?? []
-
+const findChoiceFailures = (
+  entry: AgentReadableEntry,
+  choices: readonly { label: string }[],
+) => {
   const failures: string[] = []
 
   if (
@@ -204,7 +306,7 @@ const findChoiceFailures = (entry: AgentReadableEntry) => {
 export const expectAgentNamesUnique = async (
   bridge: AgentReadableBridge,
 ): Promise<void> => {
-  const entries = readEntries(bridge)
+  const entries = await readEveryEntry(bridge)
 
   const byRef = new Map(
     entries.map((entry) => [entry.ref, entry]),
@@ -215,7 +317,12 @@ export const expectAgentNamesUnique = async (
   const choiceFailures: string[] = []
 
   for (const entry of entries) {
-    choiceFailures.push(...findChoiceFailures(entry))
+    choiceFailures.push(
+      ...findChoiceFailures(
+        entry,
+        await readEveryChoice(bridge, entry),
+      ),
+    )
 
     if (!entry.label) {
       failures.push(`${describeEntry(entry)} has no name`)
@@ -235,7 +342,6 @@ export const expectAgentNamesUnique = async (
 
     const fits = readFits(
       await bridge.query({ within: target }),
-      entries,
     )
 
     // Naming the entry's row leaves only the entries in that row.

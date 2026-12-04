@@ -180,6 +180,7 @@
     "selectStatus",
     "selectTabIndex",
     "selectVisibleKey",
+    "toAgentPlainText",
     "toQueryWords"
   ],
   "@charcuterie/tokens": [

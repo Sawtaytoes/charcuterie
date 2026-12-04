@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef } from "react"
 import {
   readRenderedName,
   toRenderedChoice,
+  toRenderedValue,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
@@ -215,7 +216,10 @@ export const PanelTabs = ({
     kind: "singlePicker",
     label,
     ownership: "component",
-    read: readShownKey,
+    // The pending fallback renders; only a key a rendered tab still
+    // shows is published.
+    read: () =>
+      toRenderedValue(tabElements.current, readShownKey()),
   })
 
   const keys = ORIENTATION_KEYS[orientation]

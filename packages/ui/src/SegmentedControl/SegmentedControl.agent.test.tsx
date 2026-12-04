@@ -8,6 +8,7 @@ import {
   expectFieldsReadOnce,
   expectHiddenChoiceWithheld,
   findEntry,
+  HIDDEN_KEY_NAMES,
   readEntries,
   readEveryOutput,
   renderForAgent,
@@ -202,6 +203,50 @@ test("one read reads each item's fields once", async () => {
     "isDisabled",
     "value",
   ])
+
+  await page.unmount()
+})
+
+test("a selected hidden option removed without a remount does not publish its value", async () => {
+  const items = [
+    // Disabled, so the group cannot move its selection here.
+    { isDisabled: true, label: "Open", value: "open" },
+    {
+      label: <span data-agent-hidden>private-record</span>,
+      value: "private-record",
+    },
+  ]
+
+  const page = await renderForAgent(
+    <SegmentedControl
+      items={items}
+      label="Folders"
+      selectedValue="private-record"
+    />,
+  )
+
+  await page.rerender(
+    <SegmentedControl
+      items={items.slice(0, 1)}
+      label="Folders"
+      selectedValue="private-record"
+    />,
+  )
+
+  const bridge = page.bridge()
+
+  // Nothing, or a member still rendered.
+  expect([null, "open"]).toContain(
+    findEntry(bridge, "Folders").value ?? null,
+  )
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Folders",
+      "Open",
+      ...HIDDEN_KEY_NAMES,
+    ]),
+  ).not.toMatch(/private|record/i)
 
   await page.unmount()
 })

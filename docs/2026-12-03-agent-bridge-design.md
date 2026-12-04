@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,391 bytes gzip after the second review's fixes (1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,409 bytes gzip after the second review's fixes (1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -270,17 +270,19 @@ type AgentSnapshotEntry = {
   place?: string               // "Notifications > Email", when it disambiguates or is closed
   row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value: string; label: string; isDisabled?: true; confirm?: string }[]  // 10 or fewer
+  choices?: readonly { value?: string; label: string; isDisabled?: true; isValueWithheld?: true; confirm?: string }[]  // 10 or fewer; value left out when it spells hidden text
   choiceCount?: number         // more than 10; read them with query({ within })
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
   error?: string               // the control's error text; never for a secret
   hasReadFailure?: true        // a descriptor callback threw; its message is never shown
   isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
-  isPlaceWithheld?: true       // the place path, whole, held a secret or hidden text
+  isPlaceWithheld?: true       // some or all of the path is withheld: all when it held a secret or
+                               // hidden text; below an owner whose value is unshown, with the
+                               // places above that owner kept in place
   description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
-  isValueWithheld?: true       // the current value is a hidden choice
+  isValueWithheld?: true       // the current value is a hidden choice, or spells hidden text
   confirm?: string             // the sentence a person must agree to
   isShown?: false              // in a closed tab or section
   isPending?: true             // an earlier step on it has not completed
@@ -1479,21 +1481,28 @@ Building the component-owned kinds changed these details. None changes a decisio
    JavaScript went from 313,930 to 317,206 bytes, and from 98,609 to 99,856 bytes gzip
    (level 9): +1,247 bytes gzip for an app that renders no provider. The first review's fixes
    brought it to 317,409 bytes and 99,923 bytes gzip, +1,314 bytes gzip. The second
-   review's fixes brought it to 317,552 bytes and 100,000 bytes gzip, +1,391 bytes gzip. The
+   review's engine fixes brought it to 317,552 bytes and 100,000 bytes gzip, +1,391 bytes gzip,
+   and its component fixes to 317,610 bytes and 100,018 bytes gzip, +1,409 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.
 10. **The `ui` browser suites prebundle the seam.** `ui` now imports
     `@charcuterie/logic/agent/react`, and the agent tests import `@charcuterie/logic/agent`.
-    Each docs suite keeps its `optimizeDeps.include` in its own module. `ui-dom` and the two
-    requirement suites keep their own Vite caches, and CI checks the `ui-dom` and
-    `requirements` lists against a cold run's optimizer. A cold run does not optimize the
-    seam for the requirement suites, so their list leaves it out. A cold CI run optimizes
-    fewer of that list's entries than a cold local run, so its check allows listed entries
-    that were not optimized, and still fails on one found mid-run. Two gaps remain:
-    `storybookTest()` owns the Storybook suite's cache, in a layout the check cannot find,
-    with generated entry names; and `requirements-responsive` has no scenario yet, so it
-    writes no metadata.
+    Each docs suite keeps its `optimizeDeps.include` in its own module, and CI checks the
+    `ui-dom`, `requirements`, and Storybook lists against a cold run's optimizer, exactly: an
+    entry found mid-run fails, and so does a listed entry that was not optimized. A cold run
+    does not optimize the seam for the requirement suites, so their list leaves it out.
+    - **Every entry resolves from `packages/docs`**, the configs' root. Vite skips an entry
+      it cannot resolve there, with "Failed to resolve dependency", and then finds it
+      mid-run. So `packages/docs` lists the runtimes it shares with `ui`, the seam included,
+      as devDependencies at `ui`'s ranges.
+    - **The Storybook check reads the cache `storybookTest()` owns**, at the repo root, with
+      `--metadata-file`. The plugin and the Storybook presets add entries of their own, two
+      under generated names (`setup-file.browser.3` and `setup-file.browser.4`).
+      `optimizeDeps.storybook.js` lists them as `pluginOptimizeDepsInclude`, so they count as
+      declared, and a Storybook upgrade that changes them fails the check.
+    - **One gap remains.** `requirements-responsive` has no scenario yet, so it writes no
+      metadata to check.
 11. **Marks follow the composed tree too.** A mark on a wrapper around the slot an element is
     assigned to covers the element, and everything its entry owns, and an element no slot
     renders is hidden. A component with a closed shadow root names it through

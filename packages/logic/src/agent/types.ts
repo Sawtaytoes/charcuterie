@@ -264,11 +264,21 @@ export type AgentSnapshotEntry = {
   isDisabled?: true
   /** The entry's name held a secret value or hidden text, so `label` is empty. Use the ref. */
   isNameWithheld?: true
-  /** The place path, whole, held a secret or hidden text, so `place` is left out. */
+  /**
+   * Some or all of the place path is withheld. When the path, whole,
+   * held a secret or hidden text, `place` is left out. When the entry
+   * sits under an owner whose value no output shows, such as a secret
+   * `Tabs`, the places below that owner are left out, and `place` keeps
+   * only the places above it, so a step can still name them.
+   */
   isPlaceWithheld?: true
   isReadOnly?: true
   isSecret?: true
   isShown?: false
+  /**
+   * `value` is left out: it is a hidden choice, the choice list that
+   * would say so could not be read, or it spells text the page hid.
+   */
   isValueWithheld?: true
   kind: AgentKind
   label: string
@@ -307,7 +317,16 @@ export type AgentQuery = {
 
 export type AgentQueryResult =
   | readonly AgentOutputEntry[]
-  | { error: string }
+  | {
+      error: string
+      /**
+       * When `within` names more than one entry: the ref of each entry
+       * the name fits, every one, in mount order. Refs are the
+       * engine's own text, so they are given even when the message
+       * leaves out page text.
+       */
+      refs?: readonly string[]
+    }
 
 export type AgentBridge = {
   query: (query: AgentQuery) => Promise<AgentQueryResult>

@@ -8,6 +8,7 @@ import {
   expectFieldsReadOnce,
   expectHiddenChoiceWithheld,
   findEntry,
+  HIDDEN_KEY_NAMES,
   readEntries,
   readEveryOutput,
   renderForAgent,
@@ -294,6 +295,112 @@ test("one read reads each tab's fields once, shared by the bar and its panels", 
     "isDisabled",
     "key",
   ])
+
+  await page.unmount()
+})
+
+test.each([
+  { activeKey: "open", isSelected: false },
+  { activeKey: "log-jo-smith", isSelected: true },
+])(
+  "a key that spells a tab's hidden text is withheld, and the tab keeps its shown name (selected: $isSelected)",
+  async ({ activeKey, isSelected }) => {
+    const page = await renderForAgent(
+      <Tabs
+        activeKey={activeKey}
+        label="Folders"
+        tabs={[
+          {
+            content: <p>Open items</p>,
+            key: "open",
+            label: "Open",
+          },
+          {
+            content: <p>Log lines</p>,
+            key: "log-jo-smith",
+            label: (
+              <>
+                Log <span data-agent-hidden>Jo Smith</span>
+              </>
+            ),
+          },
+        ]}
+      />,
+    )
+
+    const bridge = page.bridge()
+
+    const entry = findEntry(bridge, "Folders")
+
+    expect(entry.choices).toEqual([
+      { label: "Open", value: "open" },
+      { isValueWithheld: true, label: "Log" },
+    ])
+
+    expect("value" in entry).toBe(!isSelected)
+
+    expect(entry.isValueWithheld === true).toBe(isSelected)
+
+    expect(
+      await readEveryOutput(bridge, [
+        "Folders",
+        "Open",
+        "Log",
+        "log-jo-smith",
+        "Smith",
+      ]),
+    ).not.toMatch(/smith/i)
+
+    await page.unmount()
+  },
+)
+
+test("a selected hidden tab removed without a remount does not publish its key", async () => {
+  const tabs = [
+    {
+      content: <p>Open items</p>,
+      key: "open",
+      label: "Open",
+    },
+    {
+      content: <p>Record body</p>,
+      key: "private-record",
+      label: <span data-agent-hidden>private-record</span>,
+    },
+  ]
+
+  const page = await renderForAgent(
+    <Tabs
+      activation="manual"
+      activeKey="private-record"
+      label="Folders"
+      tabs={tabs}
+    />,
+  )
+
+  await page.rerender(
+    <Tabs
+      activation="manual"
+      activeKey="private-record"
+      label="Folders"
+      tabs={tabs.slice(0, 1)}
+    />,
+  )
+
+  const bridge = page.bridge()
+
+  // Nothing, or a member still rendered.
+  expect([null, "open"]).toContain(
+    findEntry(bridge, "Folders").value ?? null,
+  )
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Folders",
+      "Open",
+      ...HIDDEN_KEY_NAMES,
+    ]),
+  ).not.toMatch(/private|record/i)
 
   await page.unmount()
 })

@@ -55,7 +55,7 @@ export const CHOICE_PAGE_SIZE = 50
 
 type Resolution =
   | { entry: ReadableEntry }
-  | { error: string }
+  | { error: string; refs?: readonly string[] }
 
 /** Where a diagnostic says an entry sits: its place, then its row. */
 const getWhere = (entry: ReadableEntry) =>
@@ -220,10 +220,13 @@ const resolveTarget = (
       guard.isUnsafe(getDescribedText(entry)),
     ) || guard.isUnsafe(message, engineSpans)
 
+  const refs = matches.map((entry) => entry.ref)
+
   return {
     error: isWithheld
-      ? `${opening}${matches.map((entry) => entry.ref).join("; ")}${closing}`
+      ? `${opening}${refs.join("; ")}${closing}`
       : message,
+    refs,
   }
 }
 
@@ -335,7 +338,7 @@ export const createAgentBridge = (
     resolution: Resolution,
   ): AgentQueryResult => {
     if ("error" in resolution) {
-      return { error: resolution.error }
+      return resolution
     }
 
     const { entry } = resolution
