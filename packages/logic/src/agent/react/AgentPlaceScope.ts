@@ -25,7 +25,7 @@ type AgentPlaceLabel =
       /**
        * The label read when the engine reads, for a place named by
        * an element it renders, such as a tab panel named by its tab:
-       * `() => readAgentName(tab)`. Read inside the read, so the read
+       * `() => readAgentName(tab).text`. Read inside the read, so the read
        * checks every source of the name again at its end.
        */
       getLabel: () => string

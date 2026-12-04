@@ -14,6 +14,7 @@
  * module adds only its own strings, and nothing rewrites them.
  */
 
+import { installComposedTree } from "./composedTree.ts"
 import {
   GENERATION_LENGTH,
   readAgentNodes,
@@ -51,8 +52,6 @@ export const ENTRY_LIMIT = 100
 
 /** Choices per `query({ within })` page. */
 export const CHOICE_PAGE_SIZE = 50
-
-const allowEveryRead = () => true
 
 type Resolution =
   | { entry: ReadableEntry }
@@ -252,10 +251,13 @@ const capEntries = (
 
 export const createAgentBridge = (
   registry: AgentRegistry,
-  { canRead = allowEveryRead }: AgentBridgeOptions = {},
+  { canRead }: AgentBridgeOptions = {},
 ): AgentBridge => {
-  // Every read needs a bridge, so names are read wherever a read runs.
+  // Every read needs a bridge, so names, and marks along the composed
+  // tree, are read wherever a read runs.
   installAgentNames()
+
+  installComposedTree()
 
   const state = createProjectionState()
 

@@ -13,21 +13,30 @@
  *    A descendant with an `aria-label`, or an `<img>` with `alt`,
  *    gives that text in place of its content.
  *
- * **Hidden text gives nothing.** A text source is hidden when an
- * element on its way up the **composed tree** has `hidden`,
- * `aria-hidden="true"`, or `data-agent-hidden`. The composed tree is
- * the one a person sees: a slotted node goes up through the slot it is
- * assigned to and that slot's shadow tree, then the shadow host, and a
- * same-origin iframe's document goes up to its `<iframe>`. A node a
- * shadow root assigns to no slot does not render, so it is hidden too.
- * `hidden` and `aria-hidden` on the named element, or above it, hide
- * the whole control, not its name, so they count only below it; a
- * `data-agent-hidden` counts anywhere.
+ * **Hidden text gives nothing.** A source, the control's own
+ * `aria-label` included, is hidden when an element on its way up the
+ * **composed tree** has `hidden`, `aria-hidden="true"`,
+ * `display: none`, `visibility: hidden`, or `data-agent-hidden`. The
+ * composed tree is the one a person sees (see `composedTree.ts`): a
+ * slotted node goes up through the slot it is assigned to, then the
+ * shadow host, and a same-origin iframe's document goes up to its
+ * `<iframe>`. A node no slot takes, and a slot's fallback while nodes
+ * are assigned to it, do not render, so they are hidden too. Hiding on
+ * the named element, or above it, hides the whole control, not its
+ * name, so it counts only below it; a `data-agent-hidden` counts
+ * anywhere. A control in a closed tab panel keeps its name, and a
+ * source in another closed panel gives nothing.
+ *
+ * **The result says when text was hidden** (`hasHiddenText`). A
+ * component that names a choice by it treats a choice whose name is
+ * empty only because its text is hidden as a hidden choice. Its value,
+ * often a key the app built from the same text, must not reach an
+ * agent either. A choice with no text at all is merely unnamed.
  *
  * **Every source is checked again when the read ends.** Inside a
- * read, each name, each text node, each attribute, and each
- * `aria-labelledby` target and `<label>` it used is logged with the
- * page's marks. At the end, each name is built again from the DOM
+ * read, each name, each text node, each attribute, each
+ * `aria-labelledby` target and `<label>` it used, and whether each
+ * source was shown is logged with the page's marks. At the end, each name is built again from the DOM
  * alone, and each source is read again. A source that left the
  * document, or that reads differently now or read differently twice,
  * throws the read away, as a changed mark does. A change inside a
@@ -39,17 +48,20 @@
  * `createAgentBridge` installs it (see `nameReader.ts`).
  */
 
+import {
+  getComposedChain,
+  getIsElement,
+  getIsNode,
+  getOwnRoot,
+} from "./composedTree.ts"
 import { samplePage } from "./marks.ts"
-import type { AgentNameContext } from "./nameReader.ts"
+import type {
+  AgentName,
+  AgentNameContext,
+} from "./nameReader.ts"
 import { installNameReader } from "./nameReader.ts"
 
-const ELEMENT_NODE = 1
-
 const TEXT_NODE = 3
-
-const DOCUMENT_NODE = 9
-
-const DOCUMENT_FRAGMENT_NODE = 11
 
 /** Far deeper than any page; a guard against a loop. */
 const DEPTH_LIMIT = 4096
@@ -64,155 +76,43 @@ const SKIPPED_ELEMENTS = new Set([
 
 const NO_CONTEXT: AgentNameContext = {}
 
-const getIsNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as { nodeType?: unknown }).nodeType ===
-    "number"
-
-const getIsElement = (node: Node): node is Element =>
-  node.nodeType === ELEMENT_NODE
-
-/** An element's own shadow root: an open one, or a closed one the component named. */
-const getOwnRoot = (
-  element: Element,
-  context: AgentNameContext,
-): ShadowRoot | null =>
-  element.shadowRoot ??
-  context.roots?.find((root) => root.host === element) ??
-  null
-
-/**
- * The slot a node renders in. `undefined` when its parent hosts no
- * shadow root this code can see, so the node renders where it sits;
- * `null` when the root assigns it no slot, so it does not render.
- */
-const findAssignedSlot = (
-  node: Node,
-  context: AgentNameContext,
-): Element | null | undefined => {
-  const parent = node.parentNode
-
-  if (!parent || !getIsElement(parent)) {
-    return undefined
-  }
-
-  const root = getOwnRoot(parent, context)
-
-  if (!root) {
-    return undefined
-  }
-
-  // `assignedSlot` is `null` for a slot inside a closed root, so the
-  // root the component named is searched instead.
-  const direct = (node as { assignedSlot?: Element | null })
-    .assignedSlot
-
-  if (direct) {
-    return direct
-  }
-
-  for (const slot of root.querySelectorAll("slot")) {
-    if (slot.assignedNodes().includes(node as ChildNode)) {
-      return slot
-    }
-  }
-
-  return null
-}
-
-const NOT_RENDERED = Symbol("not rendered")
-
-/**
- * A node's parent in the composed tree: its assigned slot, its parent,
- * a shadow root's host, or an iframe document's `<iframe>`.
- */
-const getComposedParent = (
-  node: Node,
-  context: AgentNameContext,
-): Node | null | typeof NOT_RENDERED => {
-  const slot = findAssignedSlot(node, context)
-
-  if (slot === null) {
-    return NOT_RENDERED
-  }
-
-  if (slot) {
-    return slot
-  }
-
-  const parent = node.parentNode
-
-  if (!parent) {
-    return null
-  }
-
-  if (parent.nodeType === DOCUMENT_FRAGMENT_NODE) {
-    return (parent as ShadowRoot).host ?? null
-  }
-
-  if (parent.nodeType === DOCUMENT_NODE) {
-    try {
-      return (
-        (parent as Document).defaultView?.frameElement ??
-        null
-      )
-    } catch {
-      // A cross-origin parent: nothing above can be read.
-      return null
-    }
-  }
-
-  return parent
-}
-
-type Chain = {
-  /** From the node, itself included when it is an element, up to the top document. */
-  elements: Element[]
-  isRendered: boolean
-}
-
-/**
- * The elements a node renders under. A `Text` node starts at its
- * assigned slot or its parent element: it has no attributes of its
- * own, so its marks are its parent's.
- */
-const getComposedChain = (
-  node: Node,
-  context: AgentNameContext,
-): Chain => {
-  const elements: Element[] = []
-
-  let current: Node | null | typeof NOT_RENDERED = node
-
-  for (
-    let depth = 0;
-    current !== null && depth < DEPTH_LIMIT;
-    depth += 1
-  ) {
-    if (current === NOT_RENDERED) {
-      return { elements, isRendered: false }
-    }
-
-    if (getIsElement(current)) {
-      elements.push(current)
-    }
-
-    current = getComposedParent(current, context)
-  }
-
-  return { elements, isRendered: current === null }
-}
+/** What a name is when nothing can be known about it: hidden. */
+const UNKNOWN_NAME: AgentName = Object.freeze({
+  hasHiddenText: true,
+  text: "",
+})
 
 const getIsHiddenFromPeople = (element: Element) =>
   element.hasAttribute("hidden") ||
   element.getAttribute("aria-hidden") === "true"
 
+const readStyle = (element: Element) => {
+  const style =
+    element.ownerDocument.defaultView?.getComputedStyle(
+      element,
+    )
+
+  if (!style) {
+    throw new Error("no computed style")
+  }
+
+  return style
+}
+
 /**
- * A source gives text only when nothing on its way up hides it. The
- * elements the named control itself sits under are `shared`: a closed
- * tab panel or a hidden wrapper hides the whole control, and its name
- * stays its name. `data-agent-hidden` hides text wherever it sits.
+ * A source gives text only when nothing on its way up hides it, as
+ * accessible-name rules say: `hidden`, `aria-hidden="true"`,
+ * `display: none`, or `visibility: hidden`.
+ *
+ * The elements the named control itself sits under are `shared`: a
+ * closed tab panel or a hidden wrapper hides the whole control, and
+ * its name stays its name. So hiding counts only between the source
+ * and the control's own chain. A source inside a closed panel that
+ * holds the control too names it; a source inside another closed
+ * panel does not. `visibility` is inherited, so a source that is
+ * `hidden` only because the control's chain is gives text, and one
+ * that a descendant hid again does not. `data-agent-hidden` hides text
+ * wherever it sits. A style that cannot be read hides.
  */
 const getIsSourceShown = (
   source: Node,
@@ -221,18 +121,60 @@ const getIsSourceShown = (
 ) => {
   const { elements, isRendered } = getComposedChain(
     source,
-    context,
+    context.roots,
   )
 
-  return (
-    isRendered &&
-    elements.every(
-      (element) =>
-        !element.hasAttribute("data-agent-hidden") &&
-        (shared.has(element) ||
-          !getIsHiddenFromPeople(element)),
+  if (
+    !isRendered ||
+    elements.some((element) =>
+      element.hasAttribute("data-agent-hidden"),
     )
+  ) {
+    return false
+  }
+
+  // Between the source and the control's chain.
+  const own = elements.filter(
+    (element) => !shared.has(element),
   )
+
+  try {
+    if (
+      own.some(
+        (element) =>
+          getIsHiddenFromPeople(element) ||
+          readStyle(element).display === "none",
+      )
+    ) {
+      return false
+    }
+
+    const [start] = elements
+
+    if (
+      !start ||
+      readStyle(start).visibility === "visible"
+    ) {
+      return true
+    }
+
+    // Hidden at the source. Shown only when that is the control's
+    // chain's `visibility`, inherited unchanged on the way down.
+    const boundary = elements.find((element) =>
+      shared.has(element),
+    )
+
+    return (
+      boundary !== undefined &&
+      readStyle(boundary).visibility !== "visible" &&
+      own.every(
+        (element) =>
+          readStyle(element).visibility !== "visible",
+      )
+    )
+  } catch {
+    return false
+  }
 }
 
 /** What a name is built from, so the end of a read can check each one again. */
@@ -242,13 +184,50 @@ type Sources = {
   texts: Set<Text>
   /** Elements and the attribute whose value gave text. */
   attributes: Map<Element, Set<string>>
+  /** Whether a source with text was hidden, so gave none. */
+  hasHiddenText: boolean
 }
 
 const createSources = (): Sources => ({
   attributes: new Map(),
   elements: new Set(),
+  hasHiddenText: false,
   texts: new Set(),
 })
+
+/**
+ * `text` when its source is shown, and a note when hidden text is
+ * lost. Whether the source is shown is logged too, so the end of the
+ * read checks it again: two sources of the same text that swap which
+ * one is hidden leave the name as it was.
+ */
+const giveIfShown = (
+  source: Node,
+  text: string,
+  walk: Walk,
+) => {
+  const { context, element, shared } = walk
+
+  const isShown = getIsSourceShown(source, shared, context)
+
+  samplePage(
+    source,
+    element,
+    isShown,
+    () =>
+      getIsSourceShown(source, shared, context) !== isShown,
+  )
+
+  if (isShown) {
+    return text
+  }
+
+  if (getHasText(text)) {
+    walk.sources.hasHiddenText = true
+  }
+
+  return ""
+}
 
 const addAttribute = (
   sources: Sources,
@@ -280,6 +259,8 @@ const getIsInline = (element: Element) => {
 
 type Walk = {
   context: AgentNameContext
+  /** The element being named. */
+  element: Element
   /** Skipped: the named control, inside one of its own labels. */
   excluded: Element | null
   shared: ReadonlySet<Element>
@@ -304,9 +285,7 @@ const readContent = (
   if (node.nodeType === TEXT_NODE) {
     walk.sources.texts.add(node as Text)
 
-    return getIsSourceShown(node, walk.shared, walk.context)
-      ? (node.nodeValue ?? "")
-      : ""
+    return giveIfShown(node, node.nodeValue ?? "", walk)
   }
 
   if (!getIsElement(node) || node === walk.excluded) {
@@ -330,12 +309,14 @@ const readContent = (
   if (ownLabel) {
     addAttribute(walk.sources, node, ownLabel)
 
-    return getIsSourceShown(node, walk.shared, walk.context)
-      ? ` ${node.getAttribute(ownLabel) ?? ""} `
-      : ""
+    return giveIfShown(
+      node,
+      ` ${node.getAttribute(ownLabel) ?? ""} `,
+      walk,
+    )
   }
 
-  const root = getOwnRoot(node, walk.context)
+  const root = getOwnRoot(node, walk.context.roots)
 
   const assigned =
     node.localName === "slot"
@@ -379,9 +360,10 @@ const computeName = (
 ): string => {
   const walk: Walk = {
     context,
+    element,
     excluded: null,
     shared: new Set(
-      getComposedChain(element, context).elements,
+      getComposedChain(element, context.roots).elements,
     ),
     sources,
   }
@@ -413,13 +395,7 @@ const computeName = (
           addAttribute(sources, target, "aria-label")
 
           if (ownLabel) {
-            return getIsSourceShown(
-              target,
-              walk.shared,
-              context,
-            )
-              ? ownLabel
-              : ""
+            return giveIfShown(target, ownLabel, walk)
           }
 
           return readContent(target, walk, true, 0)
@@ -434,8 +410,14 @@ const computeName = (
 
   addAttribute(sources, element, "aria-label")
 
+  // The control's own label is a source like any other: a control in
+  // a hidden region, or one no slot renders, gives no name.
   const ariaLabel = normalize(
-    element.getAttribute("aria-label") ?? "",
+    giveIfShown(
+      element,
+      element.getAttribute("aria-label") ?? "",
+      walk,
+    ),
   )
 
   if (ariaLabel) {
@@ -480,16 +462,22 @@ const getIsConnected = (node: Node) => node.isConnected
 const sampleName = (
   element: Element,
   context: AgentNameContext,
-  name: string,
+  name: AgentName,
   sources: Sources,
 ) => {
   samplePage(
     element,
     context,
-    name,
-    () =>
-      computeName(element, context, createSources()) !==
-      name,
+    `${name.hasHiddenText}:${name.text}`,
+    () => {
+      const again = createSources()
+
+      return (
+        computeName(element, context, again) !==
+          name.text ||
+        again.hasHiddenText !== name.hasHiddenText
+      )
+    },
   )
 
   for (const text of sources.texts) {
@@ -538,21 +526,27 @@ const sampleName = (
 
 /**
  * The element's name, as an agent may see it: built from shown text
- * only, with whitespace collapsed. `""` when nothing shown names it,
- * and for anything that is not a DOM element. Inside a read, it logs
- * every source, and the read checks each one again at its end.
+ * only, with whitespace collapsed, and whether hidden text was left
+ * out. Anything that is not a DOM element has no name, and counts as
+ * hidden. Inside a read, it logs every source, and the read checks
+ * each one again at its end.
  */
 export const readNameFromDom = (
   element: Element,
   context: AgentNameContext = NO_CONTEXT,
-): string => {
+): AgentName => {
   if (!getIsNode(element) || !getIsElement(element)) {
-    return ""
+    return UNKNOWN_NAME
   }
 
   const sources = createSources()
 
-  const name = computeName(element, context, sources)
+  const text = computeName(element, context, sources)
+
+  const name = {
+    hasHiddenText: sources.hasHiddenText,
+    text,
+  }
 
   sampleName(element, context, name, sources)
 

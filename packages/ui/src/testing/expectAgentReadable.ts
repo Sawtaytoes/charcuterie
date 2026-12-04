@@ -12,6 +12,7 @@
 /** The fields of a bridge's snapshot entry these checks read. */
 export type AgentReadableEntry = {
   actions?: readonly string[]
+  choices?: readonly { label: string; value: string }[]
   kind?: string
   label?: string
   place?: string
@@ -108,22 +109,114 @@ const readOne = (result: unknown) =>
     ? (result[0] as AgentReadableEntry | undefined)
     : undefined
 
+const escapeForPattern = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * The refs of every entry the bridge says a name fits: the one entry
+ * it resolved, or each ref its "That name fits N entries" answer
+ * lists. Refs are the engine's own text, so the answer always names
+ * them, even when it leaves out page text.
+ */
+const readFits = (
+  result: unknown,
+  entries: readonly AgentReadableEntry[],
+): readonly string[] => {
+  if (Array.isArray(result)) {
+    return result.flatMap((one: AgentReadableEntry) =>
+      typeof one?.ref === "string" ? [one.ref] : [],
+    )
+  }
+
+  const error = (result as { error?: unknown } | null)
+    ?.error
+
+  if (typeof error !== "string") {
+    return []
+  }
+
+  return entries
+    .filter((entry) =>
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])${escapeForPattern(entry.ref)}(?![\\p{L}\\p{N}])`,
+        "u",
+      ).test(error),
+    )
+    .map((entry) => entry.ref)
+}
+
+/** Case, accents, and spacing aside, as the bridge compares names. */
+const toPlainName = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+
+/** What an author must fix in an entry's choices. */
+const findChoiceFailures = (entry: AgentReadableEntry) => {
+  const choices = entry.choices ?? []
+
+  const failures: string[] = []
+
+  if (
+    choices.some((choice) => choice.label.trim() === "")
+  ) {
+    failures.push(
+      `${describeEntry(entry)} has a choice with no name. Give each choice text a person can see; a choice whose text is all hidden is left out instead`,
+    )
+  }
+
+  const counts = new Map<string, number>()
+
+  for (const choice of choices) {
+    const name = toPlainName(choice.label)
+
+    if (name !== "") {
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+  }
+
+  for (const [name, count] of counts) {
+    if (count > 1) {
+      failures.push(
+        `${describeEntry(entry)} has ${count} choices named "${name}"`,
+      )
+    }
+  }
+
+  return failures
+}
+
 /**
  * Every entry an agent can see is reached by its name, with its place
  * first when it has one, through the bridge's own matching: whole
  * words, ignoring case and accents, so `"Tip"` fits `"Custom tip"`
- * too. An entry with no name, or whose name with its place also fits
- * another entry, needs a ref, and fails the check. Two entries in
- * different rows may share a name: a step names the row.
+ * too. A step can also name a row, so of the entries the name fits,
+ * only those in the entry's own row count. An entry with no name, or
+ * whose name also fits another entry in its row, needs a ref, and
+ * fails the check.
+ *
+ * Every choice an entry shows needs a name of its own, too: a choice
+ * with no name, or two with the same name, cannot be chosen by name.
  */
 export const expectAgentNamesUnique = async (
   bridge: AgentReadableBridge,
 ): Promise<void> => {
   const entries = readEntries(bridge)
 
+  const byRef = new Map(
+    entries.map((entry) => [entry.ref, entry]),
+  )
+
   const failures: string[] = []
 
+  const choiceFailures: string[] = []
+
   for (const entry of entries) {
+    choiceFailures.push(...findChoiceFailures(entry))
+
     if (!entry.label) {
       failures.push(`${describeEntry(entry)} has no name`)
 
@@ -140,28 +233,26 @@ export const expectAgentNamesUnique = async (
       ? `${place} > ${entry.label}`
       : entry.label
 
+    const fits = readFits(
+      await bridge.query({ within: target }),
+      entries,
+    )
+
+    // Naming the entry's row leaves only the entries in that row.
+    const fitsInRow = fits.filter(
+      (ref) =>
+        entry.row === undefined ||
+        byRef.get(ref)?.row === entry.row,
+    )
+
     if (
-      readOne(await bridge.query({ within: target }))
-        ?.ref === entry.ref
+      fitsInRow.length !== 1 ||
+      fitsInRow[0] !== entry.ref
     ) {
-      continue
-    }
-
-    // `query` cannot name a row; a step can. Naming this entry's row
-    // leaves only the entries in it, so it is enough when no other
-    // entry in the row has the same name.
-    const isToldApartByRow =
-      entry.row !== undefined &&
-      entries.every(
-        (other) =>
-          other === entry ||
-          other.row !== entry.row ||
-          other.label !== entry.label,
-      )
-
-    if (!isToldApartByRow) {
       failures.push(
-        `${describeEntry(entry)} is not the only fit for "${target}"`,
+        fits.includes(entry.ref)
+          ? `${describeEntry(entry)} is not the only fit for "${target}"`
+          : `${describeEntry(entry)} is not reached by "${target}"`,
       )
     }
   }
@@ -169,6 +260,12 @@ export const expectAgentNamesUnique = async (
   if (failures.length > 0) {
     throw new Error(
       `An agent could reach these entries only by ref: ${failures.join("; ")}. Give each control a name that no other control's name contains, or a place that tells them apart.`,
+    )
+  }
+
+  if (choiceFailures.length > 0) {
+    throw new Error(
+      `An agent could not choose these by name: ${choiceFailures.join("; ")}.`,
     )
   }
 }

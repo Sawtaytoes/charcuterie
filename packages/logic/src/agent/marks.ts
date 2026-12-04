@@ -9,6 +9,29 @@
 
 import type { AgentElement } from "./types.ts"
 
+/** Closed shadow roots a component named, so their slots can be found. */
+export type ShadowRoots = readonly ShadowRoot[] | undefined
+
+type ComposedMatcher = (
+  element: AgentElement,
+  selectors: string,
+  roots: ShadowRoots,
+) => boolean
+
+/**
+ * The composed-tree half of a mark check, which `createAgentBridge`
+ * installs, as it installs the name computation: marks are read only
+ * inside a read, which needs a bridge, so a page without one does not
+ * pay for the walk.
+ */
+let composedMatcher: ComposedMatcher | null = null
+
+export const installComposedMarks = (
+  matcher: ComposedMatcher,
+) => {
+  composedMatcher = matcher
+}
+
 /** Every `cc-` token is secret too; see `getIsImplicitlySecret`. */
 const SECRET_AUTOCOMPLETE = new Set([
   "current-password",
@@ -98,16 +121,41 @@ const getClosestAcrossRoots = (
   return null
 }
 
-const readDomMarks = (element: AgentElement): DomMarks => ({
-  isHidden:
-    getClosestAcrossRoots(element, "[data-agent-hidden]") !=
-    null,
+/**
+ * Whether a mark covers `element`: on it or a DOM ancestor, across
+ * shadow hosts and iframes, **or** on an element it renders under in
+ * the composed tree, such as a hidden wrapper around the slot it is
+ * assigned to. A closed root's slots are found through `roots`.
+ * Either path is enough, so a node no slot renders keeps the marks
+ * above it.
+ */
+const getHasMark = (
+  element: AgentElement,
+  selectors: string,
+  roots: ShadowRoots,
+) =>
+  getClosestAcrossRoots(element, selectors) != null ||
+  composedMatcher?.(element, selectors, roots) === true
+
+const readDomMarks = (
+  element: AgentElement,
+  roots: ShadowRoots,
+): DomMarks => ({
+  isHidden: getHasMark(
+    element,
+    "[data-agent-hidden]",
+    roots,
+  ),
   isSecret:
-    getClosestAcrossRoots(element, "[data-agent-secret]") !=
-      null || getIsImplicitlySecret(element),
+    getHasMark(element, "[data-agent-secret]", roots) ||
+    getIsImplicitlySecret(element),
 })
 
-type Sample = { isConnected: unknown; marks: DomMarks }
+type Sample = {
+  isConnected: unknown
+  marks: DomMarks
+  roots: ShadowRoots
+}
 
 /** Anything else a read took from the DOM, with its own check. */
 type OtherSample = {
@@ -139,8 +187,11 @@ const getIsConnected = (element: AgentElement): unknown =>
  * each sample is logged, so the read can tell whether a mark changed
  * while it ran.
  */
-export const getDomMarks = (element: AgentElement) => {
-  const marks = readDomMarks(element)
+export const getDomMarks = (
+  element: AgentElement,
+  roots?: ShadowRoots,
+) => {
+  const marks = readDomMarks(element, roots)
 
   if (log) {
     const first = log.first.get(element)
@@ -149,6 +200,7 @@ export const getDomMarks = (element: AgentElement) => {
       log.first.set(element, {
         isConnected: getIsConnected(element),
         marks,
+        roots,
       })
     } else if (!getIsSame(first.marks, marks)) {
       log.isInconsistent = true
@@ -246,7 +298,10 @@ const getHasSampleChanged = (current: PageLog) =>
     getHasChangedSafely(
       () =>
         getIsConnected(element) !== sample.isConnected ||
-        !getIsSame(sample.marks, readDomMarks(element)),
+        !getIsSame(
+          sample.marks,
+          readDomMarks(element, sample.roots),
+        ),
     ),
   ) ||
   [...current.others.values()].some((byVariant) =>

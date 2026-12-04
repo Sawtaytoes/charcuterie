@@ -7,7 +7,10 @@ import { useAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useRef } from "react"
 
-import { readRenderedName } from "../agentNames.ts"
+import {
+  readRenderedName,
+  toRenderedChoice,
+} from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { AccordionSection } from "./AccordionSection.tsx"
 
@@ -212,41 +215,48 @@ export const Accordion = ({
 
   /** Each section's name and policy, read once for both uses. */
   const readSections = () =>
-    items.map((item) => {
-      const name = readRenderedName(
+    items.map((item) => ({
+      isDisabled: item.isDisabled === true,
+      key: item.key,
+      name: readRenderedName(
         headerElements.current,
         item.key,
-      )
-
-      return {
-        isDisabled: item.isDisabled === true,
-        key: item.key,
-        name,
-      }
-    })
+      ),
+    }))
 
   const agentNode = useAgentEntry({
     component: "Accordion",
+    // The value is the open sections' names, so a name is the value.
     getChoices: () =>
-      readSections().map(({ isDisabled, name }) => ({
-        label: name,
-        value: name,
-        ...(isDisabled ? { isDisabled: true } : {}),
-        // A section an agent cannot name cannot be its value.
-        ...(name === "" ? { isHidden: true } : {}),
-      })),
+      readSections().map(({ isDisabled, name }) =>
+        toRenderedChoice({
+          isDisabled,
+          name,
+          value: name.text,
+        }),
+      ),
     getElement: () => rootRef.current,
     kind: isMultiple ? "multiplePicker" : "visibilityGroup",
     ...(label === undefined ? {} : { label }),
     ownership: "component",
     read: () => {
-      const open = readExpanded()
+      const names = new Map(
+        readSections().map(({ key, name }) => [
+          key,
+          name.text,
+        ]),
+      )
 
-      const names = readSections()
-        .filter(({ key }) => open.has(key))
-        .map(({ name }) => name)
+      // In the cores' order, which is mount order, as the kinds
+      // table says: not the order `items` lists them now, which a
+      // keyed reorder changes without a remount.
+      const open = [...readExpanded()].flatMap((key) => {
+        const name = names.get(key)
 
-      return isMultiple ? names : (names[0] ?? null)
+        return name === undefined ? [] : [name]
+      })
+
+      return isMultiple ? open : (open[0] ?? null)
     },
   })
 

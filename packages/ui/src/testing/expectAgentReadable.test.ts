@@ -1,4 +1,7 @@
-import type { AgentEntryDescriptor } from "@charcuterie/logic/agent"
+import type {
+  AgentChoice,
+  AgentEntryDescriptor,
+} from "@charcuterie/logic/agent"
 import {
   createAgentBridge,
   createAgentRegistry,
@@ -47,6 +50,24 @@ const createPage = (
       parent: rowNode ?? placeNode,
     })
   }
+
+  return createAgentBridge(registry)
+}
+
+/** A real bridge over one picker named "View", with these choices. */
+const createPicker = (choices: readonly AgentChoice[]) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "SegmentedControl",
+    getChoices: () => choices,
+    kind: "singlePicker",
+    label: "View",
+    ownership: "component",
+    read: () => "list",
+  })
 
   return createAgentBridge(registry)
 }
@@ -144,9 +165,69 @@ describe("expectAgentNamesUnique", () => {
     ).resolves.toBeUndefined()
   })
 
+  test("a row does not tell apart two names that fit in it", async () => {
+    // Naming the row leaves both, and "Tip" fits "Custom tip" too.
+    await expect(
+      expectAgentNamesUnique(
+        createPage([
+          { label: "Tip", row: "Sam Rivera" },
+          { label: "Custom tip", row: "Sam Rivera" },
+        ]),
+      ),
+    ).rejects.toThrow(
+      /testc1 button "Tip" in row "Sam Rivera" is not the only fit for "Tip"/,
+    )
+  })
+
+  test("a row tells apart names that fit in other rows only", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPage([
+          { label: "Tip", row: "Sam Rivera" },
+          { label: "Custom tip", row: "Ada Park" },
+        ]),
+      ),
+    ).resolves.toBeUndefined()
+  })
+
   test("an entry with no name fails", async () => {
     await expect(
       expectAgentNamesUnique(createPage([""])),
     ).rejects.toThrow(/has no name/)
+  })
+
+  test("a choice with no name fails, and says it is unnamed", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          { label: "List", value: "list" },
+          { label: "", value: "grid" },
+        ]),
+      ),
+    ).rejects.toThrow(
+      /testc1 singlePicker "View" has a choice with no name/,
+    )
+  })
+
+  test("two choices with one name fail", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          { label: "Board", value: "board" },
+          { label: "board ", value: "kanban" },
+        ]),
+      ),
+    ).rejects.toThrow(/has 2 choices named "board"/)
+  })
+
+  test("a hidden choice is not the author's to name", async () => {
+    await expect(
+      expectAgentNamesUnique(
+        createPicker([
+          { label: "List", value: "list" },
+          { isHidden: true, label: "", value: "private" },
+        ]),
+      ),
+    ).resolves.toBeUndefined()
   })
 })

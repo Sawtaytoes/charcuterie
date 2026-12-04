@@ -8,7 +8,10 @@ import type { ControlSize } from "@charcuterie/tokens"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 
-import { readRenderedName } from "../agentNames.ts"
+import {
+  readRenderedName,
+  toRenderedChoice,
+} from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { SegmentedOption } from "./SegmentedOption.tsx"
 
@@ -141,14 +144,16 @@ export const SegmentedControl = ({
   useAgentEntry({
     component: "SegmentedControl",
     getChoices: () =>
-      items.map((item) => ({
-        label: readRenderedName(
-          optionElements.current,
-          item.value,
-        ),
-        value: item.value,
-        ...(item.isDisabled ? { isDisabled: true } : {}),
-      })),
+      items.map((item) =>
+        toRenderedChoice({
+          isDisabled: item.isDisabled,
+          name: readRenderedName(
+            optionElements.current,
+            item.value,
+          ),
+          value: item.value,
+        }),
+      ),
     getElement: () => groupRef.current,
     kind: "singlePicker",
     label,

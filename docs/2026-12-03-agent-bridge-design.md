@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,247 bytes gzip** | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,314 bytes gzip after the first review's fixes (1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -1388,7 +1388,25 @@ Building the component-owned kinds changed these details. None changes a decisio
    the read away. `hidden` and `aria-hidden` on the named control, or above it, hide the
    control and not its name, so a field in a closed tab panel keeps its name.
    `data-agent-hidden` hides text wherever it sits. A node that a shadow root assigns to no
-   slot does not render, so it gives nothing.
+   slot does not render, so it gives nothing, and neither does a slot's fallback while nodes
+   are assigned to the slot.
+   - **CSS hides as accessible-name rules say.** `display: none` and `visibility: hidden`
+     between a source and the control hide the source. `visibility` is inherited, so text that
+     is invisible only because the control is keeps naming it, and a descendant that sets
+     `visibility: visible` again shows its text. A style that cannot be read hides.
+   - **A source in a closed panel.** Hiding that covers the control too, such as the closed
+     tab panel it sits in, does not remove its name: the panel's place says it is not shown.
+     A source in a different closed panel, such as an `aria-labelledby` target there, gives
+     nothing.
+   - The control's own `aria-label` is a source like any other, so a control in a hidden
+     region, or one no slot renders, has no name.
+   - The end of a read checks whether each source was shown, as well as its text, so two
+     sources of the same text that swap which one is hidden throw the read away.
+
+   It returns the name's text and `hasHiddenText`,
+   which says hidden text was left out. The end of a read checks both again. It is only for
+   descriptor callbacks, never for display or identity. Until an app creates a bridge, the
+   text is `""` and counts as hidden.
 2. **The name computation ships with the engine.** The seam exports `readAgentName` as a
    delegate, and `createAgentBridge` installs the computation. Every read needs a bridge, so
    names are read wherever a read runs. Before this split, the seam added 2,302 bytes gzip to
@@ -1403,35 +1421,73 @@ Building the component-owned kinds changed these details. None changes a decisio
      No entry under them says whether its place is shown. This covers an owner that is
      secret, whose value is a hidden choice, whose choice list cannot be read, or whose read
      failed.
-   - An owner is read whole, its fields right after its element, even when an entry under it
-     reads it first.
+   - An owner is read whole, its fields right after its element, before any entry under it
+     calls a callback: owners are classified first, by depth, and output keeps mount order.
+   - **Under the default policy, a masked place's label is never read.** Whether it can be
+     read would otherwise decide whether an entry is shown, and a label that fails for one
+     panel and not another would tell which is open. An app's own `canRead` is given the
+     masked names, so it can deny by place. A masked label that fails then drops the entry,
+     failing closed. That policy must not use a label getter whose failure depends on the
+     owner's value.
+   - The places above a masking owner stay in the path, so `Outer area > Same child` still
+     resolves; `isPlaceWithheld` says the rest is withheld.
 4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
 5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
-   and `Accordion` is named by its element's name, as a person's tools compute it. A
+   and `Accordion` is named by its element's whole name, as a person's tools compute it. A
    `RadioGroup` choice therefore includes its hint. A member with no element fails the
    choice list, and the value is withheld.
+   - **A choice whose name is all hidden text is a hidden choice.** Its value is often a key
+     built from the same text, such as a tab keyed `private-record` whose label is hidden. It
+     is left out of the choices, and when it is the value, the value is withheld.
+   - **A choice with no text at all stays, unnamed.** An agent cannot ask for it by name, and
+     `expectAgentNamesUnique` reports it to the author, apart from every other failure.
+   - Two choices with one name are ambiguous, and `expectAgentNamesUnique` rejects them.
 6. **`Accordion` gains an optional `label`.** Given one, the sections sit in a named
-   `role="group"`, so the bridge label is the accessible name. Without it, the accordion is
-   unnamed, and `expectAgentNamesUnique` reports it. Its value is the open sections' names,
-   as the kinds table says. A section whose header shows no text is a hidden choice, because
-   an agent cannot name it.
+   `role="group"`, so the bridge label is the accessible name. Without it, the accessibility
+   tree is as it was, the accordion is unnamed, and `expectAgentNamesUnique` reports it.
+   - Its value is the open sections' names, as the kinds table says, in mount order. The
+     cores keep mount order, so a keyed reorder of `items` does not change it. The component
+     keeps using stable keys inside.
+   - **`act` must:** a write that names a section by an ambiguous name fails, and a section
+     whose name is withheld cannot be named.
 7. **A routed `Tabs` registers nothing yet.** Its tabs are links, which phase 5 registers.
-8. **`expectAgentNamesUnique` asks the bridge.** Each entry's name, with its place first, must
-   resolve to that entry through `query`. Two entries in different rows may share a name.
+8. **`expectAgentNamesUnique` asks the bridge.** Each entry's name, with its place first, goes
+   through `query`, and the bridge's answer lists every entry the name fits. Of those, only
+   the entries in the entry's own row count, because a step can name the row. So two
+   `Remove` buttons in different rows pass, and `Tip` and `Custom tip` in one row fail.
 9. **Measured cost.** The agent benchmark's settings screen, which uses `Tabs` and
    `Accordion`, was built with Vite in production mode before and after this phase. Its
    JavaScript went from 313,930 to 317,206 bytes, and from 98,609 to 99,856 bytes gzip
-   (level 9). That is +1,247 bytes gzip for an app that renders no provider.
+   (level 9): +1,247 bytes gzip for an app that renders no provider. The first review's fixes
+   brought it to 317,409 bytes and 99,923 bytes gzip, +1,314 bytes gzip. The review measured
+   596 bytes in the seam's registration and place code, and none in the name delegate. The
+   composed-tree walk for marks is installed by the engine, so it is not in that build.
+   Accepted for now. **Phase 5 must** include a size pass on the seam.
+10. **The `ui` browser suites prebundle the seam.** `ui` now imports
+    `@charcuterie/logic/agent/react`, and the agent tests import `@charcuterie/logic/agent`.
+    Each docs suite keeps its `optimizeDeps.include` in its own module. `ui-dom` and the two
+    requirement suites keep their own Vite caches, and CI checks the `ui-dom` and
+    `requirements` lists against a cold run's optimizer. A cold run does not optimize the
+    seam for the requirement suites, so their list leaves it out. Two gaps remain:
+    `storybookTest()` owns the Storybook suite's cache, in a layout the check cannot find,
+    with generated entry names; and `requirements-responsive` has no scenario yet, so it
+    writes no metadata.
+11. **Marks follow the composed tree too.** A mark on a wrapper around the slot an element is
+    assigned to covers the element, and everything its entry owns. A component with a closed
+    shadow root names it through `AgentRegion`'s `getShadowRoots`, so its slots can be found.
+    The walk ships with the engine and is installed by `createAgentBridge`, as the name
+    computation is.
 
 **Phase 6 must:** when an item's `agent` field hides a tab or a section, its panel or section
-is a hidden place too. In phase 4, no item can hide itself, and a hidden choice's place is
-withheld only when the hidden choice is the current value. A non-current hidden tab's panel
-would still say whether it is shown.
+is a hidden place too. In phase 4, an item is hidden only when all its text is hidden. Its
+place is then unnamed, and withheld when the hidden item is the current value. When it is
+not, an entry in its panel still says the panel is not shown.
 
-**Phase 5 should** add the source rule from "The components and the stories": every `ui`
-component that calls a state-kind hook or renders a control registers, contributes, or is
-on an exemption list with a reason. With four components registered, the list would hold
-nearly every other component, so it lands with the phase that registers most of them.
+**Phase 5 must** add the source rule from "The components and the stories", as an
+acceptance check: every `ui` component that calls a state-kind hook or renders a control
+registers, contributes, or is on an exemption list with a reason. With four components
+registered, the list would hold nearly every other component, so it lands with the phase
+that registers most of them.
 
 ## Sources
 

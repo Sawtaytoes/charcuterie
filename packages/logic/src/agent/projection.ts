@@ -322,6 +322,11 @@ const createPassReader = (): PassReader => {
     Attempt<ReturnType<typeof getDomMarks> | null>
   >()
 
+  const regionRoots = new Map<
+    AgentNodeRecord,
+    Attempt<readonly ShadowRoot[]>
+  >()
+
   const readOnce = <Value>(
     cache: Map<AgentNodeRecord, Attempt<Value>>,
     record: AgentNodeRecord,
@@ -384,9 +389,23 @@ const createPassReader = (): PassReader => {
 
         const element = getElement(record)
 
-        return element === null
-          ? null
-          : getDomMarks(element)
+        if (element === null) {
+          return null
+        }
+
+        // The closed roots every region above names, each read once a
+        // pass, so a mark inside one covers what its slots render.
+        const roots = getAncestry(record).flatMap((one) =>
+          readOnce(regionRoots, one, () =>
+            one.type === "region"
+              ? Array.from(
+                  one.descriptor.getShadowRoots?.() ?? [],
+                )
+              : [],
+          ),
+        )
+
+        return getDomMarks(element, roots)
       }),
     getPlaceLabel: (record) =>
       readOnce(placeLabels, record, () =>
@@ -843,7 +862,10 @@ const readEntry = (
     pass,
     scrub,
   }: {
-    canRead: (entry: AgentReadContext) => boolean
+    /** The app's policy; `undefined` for the default, which reads all. */
+    canRead:
+      | ((entry: AgentReadContext) => boolean)
+      | undefined
     guard: TextGuard
     history: PassHistory
     /** Every entry already read in this pass and kept, by record. */
@@ -898,24 +920,36 @@ const readEntry = (
     ),
   )
 
-  // The page's own names, unscrubbed: what `canRead` decides from. A
-  // place with no name, such as a tab whose text is all hidden, adds
-  // nothing to the path.
-  const places = attempt(() =>
-    ancestry
-      .flatMap((one) =>
-        one.type === "place"
-          ? [pass.getPlaceLabel(one)].filter(
-              (label) => label !== "",
-            )
-          : [],
-      )
-      .reverse(),
-  )
-
   const isPlaceMasked = ancestry
     .slice(0, Math.max(0, maskedBelow))
     .some((one) => one.type === "place")
+
+  // The page's own names, unscrubbed, from the top down. A place with
+  // no name, such as a tab whose text is all hidden, adds nothing to
+  // the path. A masked place's name is read only for an app's own
+  // policy: under the default one, whether its label can be read must
+  // not decide whether the entry is shown, since a label that fails
+  // for one panel and not another would tell which is open.
+  const readPlaces = (isMasked: boolean) =>
+    attempt(() =>
+      ancestry
+        .flatMap((one, index) =>
+          one.type === "place" &&
+          index < maskedBelow === isMasked
+            ? [pass.getPlaceLabel(one)].filter(
+                (label) => label !== "",
+              )
+            : [],
+        )
+        .reverse(),
+    )
+
+  const shownPlaces = readPlaces(false)
+
+  const maskedPlaces =
+    canRead && isPlaceMasked
+      ? readPlaces(true)
+      : ({ isOk: true, value: [] } as const)
 
   const row = attempt(() => {
     const found = ancestry.find((one) => one.type === "row")
@@ -926,7 +960,8 @@ const readEntry = (
   if (
     !fixed.isOk ||
     !name.isOk ||
-    !places.isOk ||
+    !shownPlaces.isOk ||
+    !maskedPlaces.isOk ||
     !row.isOk
   ) {
     return null
@@ -951,7 +986,11 @@ const readEntry = (
     component: fixed.value.component,
     kind: fixed.value.kind,
     label: name.value.text,
-    place: places.value.join(" > "),
+    // Masked places sit below the shown ones.
+    place: [
+      ...shownPlaces.value,
+      ...maskedPlaces.value,
+    ].join(" > "),
     ref: record.ref,
     ...(row.value?.rowLabel
       ? { row: row.value.rowLabel }
@@ -960,25 +999,28 @@ const readEntry = (
   }
 
   // A policy that throws has not said yes.
-  const isReadable = attempt(() => canRead(policyContext))
+  const isReadable = attempt(
+    () => !canRead || canRead(policyContext),
+  )
 
   if (!isReadable.isOk || isReadable.value !== true) {
     return null
   }
 
-  // Each name was safe alone; the path is checked whole.
-  const place = isPlaceMasked
-    ? ""
-    : places.value.map(scrub).join(" > ")
+  // Each name was safe alone; the path is checked whole. The places
+  // above a masking owner stay, so a step can still name them.
+  const place = shownPlaces.value.map(scrub).join(" > ")
 
-  const isPlaceWithheld =
-    isPlaceMasked || (place !== "" && guard.isUnsafe(place))
+  const isPlaceUnsafe =
+    place !== "" && guard.isUnsafe(place)
+
+  const isPlaceWithheld = isPlaceMasked || isPlaceUnsafe
 
   const context: AgentReadContext = {
     component: scrub(fixed.value.component),
     kind: fixed.value.kind,
     label: isNameWithheld ? "" : scrub(name.value.text),
-    place: isPlaceWithheld ? "" : place,
+    place: isPlaceUnsafe ? "" : place,
     ref: record.ref,
     ...(row.value?.rowLabel
       ? { row: scrub(row.value.rowLabel) }
@@ -1125,7 +1167,9 @@ const readEntry = (
 /** One pass, the body of `selectReadableEntries`. */
 const readPass = (
   nodes: readonly AgentNodeRecord[],
-  canRead: (entry: AgentReadContext) => boolean,
+  canRead:
+    | ((entry: AgentReadContext) => boolean)
+    | undefined,
   state: ProjectionState,
 ) => {
   const records = nodes.filter(
@@ -1137,8 +1181,24 @@ const readPass = (
 
   const history = stageHistory(state)
 
+  // Owners first, so an entry above another is read whole before any
+  // entry under it calls a callback, and an entry under another knows
+  // what became of it. An owner is always nearer the root, so ordering
+  // by depth is enough; the sort keeps mount order within a depth.
+  const byDepth = records
+    .map((record, index) => ({
+      depth: getAncestry(record).length,
+      index,
+      record,
+    }))
+    .sort(
+      (one, other) =>
+        one.depth - other.depth || one.index - other.index,
+    )
+    .map(({ record }) => record)
+
   const { classified, hiddenPhrases } = classify(
-    records,
+    byDepth,
     history,
     pass,
   )
@@ -1150,22 +1210,9 @@ const readPass = (
     hiddenPhrases,
   )
 
-  // Owners first, so an entry under another knows what became of it.
-  // An owner is always nearer the root, so ordering by depth is enough.
-  const byDepth = classified
-    .map((entry, index) => ({
-      depth: getAncestry(entry.record).length,
-      entry,
-      index,
-    }))
-    .sort(
-      (one, other) =>
-        one.depth - other.depth || one.index - other.index,
-    )
-
   const owners = new Map<EntryRecord, ReadableEntry>()
 
-  for (const { entry } of byDepth) {
+  for (const entry of classified) {
     if (entry.isHidden) {
       continue
     }
@@ -1185,8 +1232,8 @@ const readPass = (
   }
 
   // Back in mount order.
-  const entries = classified.flatMap((entry) => {
-    const readable = owners.get(entry.record)
+  const entries = records.flatMap((record) => {
+    const readable = owners.get(record)
 
     return readable ? [readable] : []
   })
@@ -1216,7 +1263,9 @@ let isPassRunning = false
  */
 export const selectReadableEntries = (
   nodes: readonly AgentNodeRecord[],
-  canRead: (entry: AgentReadContext) => boolean,
+  canRead:
+    | ((entry: AgentReadContext) => boolean)
+    | undefined,
   state: ProjectionState,
 ): {
   commit: () => void

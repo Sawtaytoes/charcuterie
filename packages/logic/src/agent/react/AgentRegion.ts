@@ -18,6 +18,12 @@ import { useSeamLayoutEffect } from "./useSeamEffects.ts"
 
 export type AgentRegionProps =
   ComponentPropsWithoutRef<"div"> & {
+    /**
+     * The closed shadow roots a component inside made, so a mark in
+     * one covers what its slots render. See `AgentRegionDescriptor`.
+     * A new function re-registers the region, so keep it stable.
+     */
+    getShadowRoots?: () => readonly ShadowRoot[]
     /** Everything inside is left out of every output, as if it were not there. */
     isHidden?: boolean
     /** Every value inside is redacted. An agent can still fill it. */
@@ -37,6 +43,7 @@ export type AgentRegionProps =
  */
 export const AgentRegion = ({
   children,
+  getShadowRoots,
   isHidden = false,
   isSecret = false,
   ...divProps
@@ -53,14 +60,17 @@ export const AgentRegion = ({
     }
 
     return scope.registry.registerRegion(
-      { getElement: () => elementRef.current },
+      {
+        getElement: () => elementRef.current,
+        ...(getShadowRoots ? { getShadowRoots } : {}),
+      },
       {
         marks: { isHidden, isSecret },
         node,
         parent: scope.parent,
       },
     ).release
-  }, [scope, node, isHidden, isSecret])
+  }, [scope, node, isHidden, isSecret, getShadowRoots])
 
   const childScope = useChildScope(scope, node)
 

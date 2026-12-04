@@ -63,7 +63,10 @@ const Bar = () => {
           throw new Error("no tab")
         }
 
-        return { label: readAgentName(tab), value: key }
+        return {
+          label: readAgentName(tab).text,
+          value: key,
+        }
       }),
     getElement: () => tabs.current.get("billing") ?? null,
     kind: "singlePicker",
@@ -103,7 +106,7 @@ const Bar = () => {
               throw new Error("no tab")
             }
 
-            return readAgentName(tab)
+            return readAgentName(tab).text
           },
           key: `panel-${key}`,
           owner: node,

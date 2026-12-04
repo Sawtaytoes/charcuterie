@@ -8,7 +8,10 @@ import type { ControlSize } from "@charcuterie/tokens"
 import type { CSSProperties, ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 
-import { readRenderedName } from "../agentNames.ts"
+import {
+  readRenderedName,
+  toRenderedChoice,
+} from "../agentNames.ts"
 import {
   TILE_COLUMNS_CLASS,
   TILE_GAP_CLASS,
@@ -191,14 +194,16 @@ export const RadioGroup = ({
   useAgentEntry({
     component: "RadioGroup",
     getChoices: () =>
-      items.map((item) => ({
-        label: readRenderedName(
-          optionElements.current,
-          item.value,
-        ),
-        value: item.value,
-        ...(item.isDisabled ? { isDisabled: true } : {}),
-      })),
+      items.map((item) =>
+        toRenderedChoice({
+          isDisabled: item.isDisabled,
+          name: readRenderedName(
+            optionElements.current,
+            item.value,
+          ),
+          value: item.value,
+        }),
+      ),
     getElement: () => groupRef.current,
     getIsReadOnly: () => isReadOnly,
     kind: "singlePicker",

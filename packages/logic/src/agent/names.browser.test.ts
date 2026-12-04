@@ -9,7 +9,14 @@ import { afterEach, expect, test } from "vitest"
 
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
-import { readNameFromDom as readAgentName } from "./names.ts"
+import type { AgentNameContext } from "./nameReader.ts"
+import { readNameFromDom } from "./names.ts"
+
+/** The name's text, which most tests check. */
+const readAgentName = (
+  element: Element,
+  context?: AgentNameContext,
+) => readNameFromDom(element, context).text
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -428,4 +435,306 @@ test("a name source that reads differently twice in one read throws the read awa
   expect(createAgentBridge(registry).snapshot()).toEqual([])
 
   expect(labelReads).toBe(2)
+})
+
+test("a name says when hidden text was left out of it", () => {
+  const container = mount(`
+    <button id="all-hidden"><span data-agent-hidden>private-record</span></button>
+    <button id="part-hidden">Log <span data-agent-hidden>Jo Smith</span></button>
+    <button id="hidden-label"><span aria-label="Jo Smith" data-agent-hidden></span></button>
+    <span id="hidden-target" aria-label="Jo Smith" data-agent-hidden></span>
+    <button id="by-hidden-target" aria-labelledby="hidden-target"></button>
+    <button id="blank"> <svg aria-hidden="true"></svg> </button>
+    <button id="plain">Save</button>
+  `)
+
+  expect(
+    readNameFromDom(find(container, "#all-hidden")),
+  ).toEqual({ hasHiddenText: true, text: "" })
+
+  expect(
+    readNameFromDom(find(container, "#part-hidden")),
+  ).toEqual({ hasHiddenText: true, text: "Log" })
+
+  expect(
+    readNameFromDom(find(container, "#hidden-label")),
+  ).toEqual({ hasHiddenText: true, text: "" })
+
+  expect(
+    readNameFromDom(find(container, "#by-hidden-target")),
+  ).toEqual({ hasHiddenText: true, text: "" })
+
+  // Nothing names it, and nothing was hidden: merely unnamed.
+  expect(
+    readNameFromDom(find(container, "#blank")),
+  ).toEqual({ hasHiddenText: false, text: "" })
+
+  expect(
+    readNameFromDom(find(container, "#plain")),
+  ).toEqual({ hasHiddenText: false, text: "Save" })
+})
+
+test("a name whose hidden text shows during the read, with the same text, throws the read away", () => {
+  // Inside a shadow root, which the document's observer cannot see.
+  const host = mount("").appendChild(
+    document.createElement("div"),
+  )
+
+  const root = host.attachShadow({ mode: "open" })
+
+  root.innerHTML = `
+    <span id="target" data-agent-hidden>Billing</span>
+    <button aria-labelledby="target" aria-label="Billing"></button>
+  `
+
+  const button = find(root, "button")
+
+  const target = find(root, "#target")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const names: unknown[] = []
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => {
+      const name = readNameFromDom(button)
+
+      names.push(name)
+
+      // The text stays "Billing", from the target now rather than
+      // from the aria-label, so only `hasHiddenText` changes.
+      target.removeAttribute("data-agent-hidden")
+
+      return [{ label: name.text, value: "billing" }]
+    },
+    getElement: () => button,
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "billing",
+  })
+
+  createAgentBridge(registry).snapshot()
+
+  expect(names).toEqual([
+    { hasHiddenText: true, text: "Billing" },
+    { hasHiddenText: false, text: "Billing" },
+  ])
+})
+
+/** Reads `names` through a picker's choices, and returns every output. */
+const readThroughBridge = async (
+  getChoices: () => { label: string; value: string }[],
+  place?: () => string,
+) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const placeNode = place
+    ? registry.registerPlace(
+        Object.defineProperty({}, "label", {
+          enumerable: true,
+          get: place,
+        }) as { label: string },
+      ).node
+    : null
+
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices,
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "one",
+    },
+    { parent: placeNode },
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  return JSON.stringify([
+    bridge.snapshot(),
+    await bridge.query({ within: "Sections" }),
+    await bridge.query({ text: "token" }),
+  ])
+}
+
+test("text hidden by CSS gives nothing, as a person's tools see it", async () => {
+  const container = mount(`
+    <button id="css">Report<span style="display: none"> display-token</span><span style="visibility: hidden"> visibility-token</span></button>
+    <button id="again" style="visibility: hidden">Shown <span style="visibility: visible">again</span></button>
+    <button id="rehidden">Kept <span style="visibility: hidden">gone <span style="visibility: visible">back</span></span></button>
+  `)
+
+  expect(readNameFromDom(find(container, "#css"))).toEqual({
+    hasHiddenText: true,
+    text: "Report",
+  })
+
+  // Hidden only because the control is: its name stays its name.
+  expect(readAgentName(find(container, "#again"))).toBe(
+    "Shown again",
+  )
+
+  // A descendant can show text a hidden one around it hid.
+  expect(readAgentName(find(container, "#rehidden"))).toBe(
+    "Kept back",
+  )
+
+  const output = await readThroughBridge(() => [
+    {
+      label: readAgentName(find(container, "#css")),
+      value: "one",
+    },
+  ])
+
+  expect(output).toContain("Report")
+
+  expect(output).not.toMatch(/token/)
+})
+
+test("a control in a closed panel keeps its name; a source in another closed panel gives nothing", () => {
+  const container = mount(`
+    <div style="display: none">
+      <button id="in-panel">Billing</button>
+    </div>
+    <div style="visibility: hidden">
+      <button id="in-invisible-panel">Payroll</button>
+    </div>
+    <div style="display: none"><span id="other-panel">Other</span></div>
+    <button id="by-other" aria-labelledby="other-panel">Own text</button>
+  `)
+
+  expect(readAgentName(find(container, "#in-panel"))).toBe(
+    "Billing",
+  )
+
+  expect(
+    readAgentName(find(container, "#in-invisible-panel")),
+  ).toBe("Payroll")
+
+  expect(readAgentName(find(container, "#by-other"))).toBe(
+    "Own text",
+  )
+})
+
+test("a control's own aria-label is checked like any other source", async () => {
+  const container = mount(`
+    <div data-agent-hidden><button id="marked" aria-label="direct-token">x</button></div>
+  `)
+
+  const marked = find(container, "#marked")
+
+  expect(readNameFromDom(marked)).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+
+  // As a place's label, it leaks nowhere.
+  const output = await readThroughBridge(
+    () => [{ label: "One", value: "one" }],
+    () => readAgentName(marked),
+  )
+
+  expect(output).toContain("One")
+
+  expect(output).not.toMatch(/direct-token/)
+
+  // A light-DOM button no slot takes does not render, open or closed.
+  for (const mode of ["open", "closed"] as const) {
+    const host = mount("").appendChild(
+      document.createElement("div"),
+    )
+
+    const root = host.attachShadow({ mode })
+
+    root.innerHTML = `<slot name="other"></slot>`
+
+    const button = host.appendChild(
+      document.createElement("button"),
+    )
+
+    button.setAttribute("aria-label", "direct-token")
+
+    expect(readAgentName(button, { roots: [root] })).toBe(
+      "",
+    )
+  }
+})
+
+test("a slot's fallback gives nothing while nodes are assigned to it", () => {
+  const host = mount("").appendChild(
+    document.createElement("div"),
+  )
+
+  const root = host.attachShadow({ mode: "open" })
+
+  root.innerHTML = `
+    <slot><span id="fallback">fallback-token</span></slot>
+    <button aria-labelledby="fallback">Own text</button>
+  `
+
+  const button = find(root, "button")
+
+  expect(readAgentName(button)).toBe("fallback-token")
+
+  host.append(document.createElement("span"))
+
+  host.lastElementChild?.append("Assigned")
+
+  expect(readAgentName(button)).toBe("Own text")
+})
+
+test("two sources of the same text that swap which is hidden during the read throw the read away", () => {
+  const host = mount("").appendChild(
+    document.createElement("div"),
+  )
+
+  const root = host.attachShadow({ mode: "open" })
+
+  root.innerHTML = `<button><span id="first">Billing</span><span id="second" data-agent-hidden>Billing</span></button>`
+
+  const button = find(root, "button")
+
+  const first = find(root, "#first")
+
+  const second = find(root, "#second")
+
+  let reads = 0
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => {
+      reads += 1
+
+      const name = readNameFromDom(button)
+
+      if (reads === 1) {
+        // The same name, from the other span now.
+        first.setAttribute("data-agent-hidden", "")
+
+        second.removeAttribute("data-agent-hidden")
+      }
+
+      return [{ label: name.text, value: "billing" }]
+    },
+    getElement: () => button,
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "billing",
+  })
+
+  createAgentBridge(registry).snapshot()
+
+  expect(reads).toBe(2)
 })

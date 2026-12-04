@@ -10,7 +10,10 @@ import {
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
-import { readRenderedName } from "../agentNames.ts"
+import {
+  readRenderedName,
+  toRenderedChoice,
+} from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
 import { TabTrigger } from "./TabTrigger.tsx"
@@ -199,14 +202,16 @@ export const PanelTabs = ({
   const agentNode = useAgentEntry({
     component: "Tabs",
     getChoices: () =>
-      tabs.map((tab) => ({
-        label: readRenderedName(
-          tabElements.current,
-          tab.key,
-        ),
-        value: tab.key,
-        ...(tab.isDisabled ? { isDisabled: true } : {}),
-      })),
+      tabs.map((tab) =>
+        toRenderedChoice({
+          isDisabled: tab.isDisabled,
+          name: readRenderedName(
+            tabElements.current,
+            tab.key,
+          ),
+          value: tab.key,
+        }),
+      ),
     getElement: () => tablistRef.current,
     kind: "singlePicker",
     label,
@@ -316,6 +321,7 @@ export const PanelTabs = ({
             getIsShown={() => readShownKey() === tab.key}
             getLabel={() =>
               readRenderedName(tabElements.current, tab.key)
+                .text
             }
             owner={agentNode}
           >

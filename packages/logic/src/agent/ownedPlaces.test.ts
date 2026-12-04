@@ -428,3 +428,261 @@ test("an owner is read whole, its fields right after its element, before anythin
     barElement,
   )
 })
+
+/**
+ * A secret `Tabs` whose panel labels read from the DOM, as the
+ * components do. A label that cannot be read throws: here, the labels
+ * of the panels that are not shown, as a header that unmounts would.
+ */
+const createLabelPage = (shown: () => string) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const node = registry.createNode()
+
+  for (const tab of TABS) {
+    const place = registry.registerPlace(
+      Object.defineProperty(
+        { getIsShown: () => shown() === tab },
+        "label",
+        {
+          enumerable: true,
+          get: () => {
+            if (shown() !== tab) {
+              throw new Error("no header")
+            }
+
+            return tab
+          },
+        },
+      ) as { getIsShown: () => boolean; label: string },
+      { parent: node },
+    )
+
+    registry.register(
+      {
+        component: "Field",
+        kind: "text",
+        label: FIELDS[tab],
+        ownership: "dom",
+        read: () => "",
+      },
+      { parent: place.node },
+    )
+  }
+
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices: () =>
+        TABS.map((tab) => ({ label: tab, value: tab })),
+      isSecret: true,
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: shown,
+    },
+    { node },
+  )
+
+  return registry
+}
+
+test("under the default policy, whether a masked place's label can be read decides nothing", async () => {
+  let shown = "Payroll"
+
+  const registry = createLabelPage(() => shown)
+
+  const bridge = createAgentBridge(registry)
+
+  const read = () =>
+    JSON.stringify(
+      bridge
+        .snapshot()
+        .map((entry) =>
+          "label" in entry ? entry.label : "",
+        ),
+    )
+
+  const before = read()
+
+  expect(before).toContain("Card number")
+
+  expect(before).toContain("Pay day")
+
+  shown = "Billing"
+
+  // A new pass, as a registry change would start.
+  registry.markChanged()
+
+  expect(read()).toBe(before)
+})
+
+test("an app's own policy is given the masked places' names, and a label that fails drops the entry", () => {
+  const registry = createLabelPage(() => "Payroll")
+
+  const places: string[] = []
+
+  const bridge = createAgentBridge(registry, {
+    canRead: ({ place }) => {
+      places.push(place)
+
+      return true
+    },
+  })
+
+  const labels = bridge
+    .snapshot()
+    .map((entry) => ("label" in entry ? entry.label : ""))
+
+  expect(places).toContain("Payroll")
+
+  // Fails closed: the panel whose label threw is left out.
+  expect(labels).toEqual(["Pay day", "Sections"])
+})
+
+test("an owner is read whole before any entry under it calls a callback", () => {
+  const calls: string[] = []
+
+  const fieldsRead = (label: string) => () => {
+    calls.push(`${label} read`)
+
+    return ""
+  }
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const node = registry.createNode()
+
+  const place = registry.registerPlace(
+    { label: "Billing" },
+    { parent: node },
+  )
+
+  registry.register(
+    {
+      component: "Field",
+      getElement: () => {
+        calls.push("field getElement")
+
+        return createElement()
+      },
+      kind: "text",
+      label: "Card number",
+      ownership: "dom",
+      read: fieldsRead("field"),
+    },
+    { parent: place.node },
+  )
+
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices: () => {
+        calls.push("owner getChoices")
+
+        return [{ label: "Billing", value: "Billing" }]
+      },
+      getElement: () => {
+        calls.push("owner getElement")
+
+        return createElement()
+      },
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => {
+        calls.push("owner read")
+
+        return "Billing"
+      },
+    },
+    { node },
+  )
+
+  calls.length = 0
+
+  createAgentBridge(registry).snapshot()
+
+  const firstField = calls.findIndex((call) =>
+    call.startsWith("field"),
+  )
+
+  expect(firstField).toBeGreaterThan(
+    calls.lastIndexOf("owner getChoices"),
+  )
+
+  expect(firstField).toBeGreaterThan(
+    calls.lastIndexOf("owner read"),
+  )
+
+  // Output keeps mount order: the field first.
+  expect(
+    createAgentBridge(registry)
+      .snapshot()
+      .map((entry) =>
+        "label" in entry ? entry.label : "",
+      ),
+  ).toEqual(["Card number", "Sections"])
+})
+
+test("a masking owner keeps the places above it, so a step can still name them", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const outer = registry.registerPlace({
+    label: "Outer area",
+  })
+
+  const node = registry.createNode()
+
+  const inner = registry.registerPlace(
+    { label: "Private North" },
+    { parent: node },
+  )
+
+  registry.register(
+    {
+      component: "Field",
+      kind: "text",
+      label: "Same child",
+      ownership: "dom",
+      read: () => "",
+    },
+    { parent: inner.node },
+  )
+
+  registry.register(
+    {
+      component: "Tabs",
+      isSecret: true,
+      kind: "singlePicker",
+      label: "Areas",
+      ownership: "component",
+      read: () => "north",
+    },
+    { node, parent: outer.node },
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  expect(
+    await bridge.query({
+      within: "Outer area > Same child",
+    }),
+  ).toMatchObject([
+    {
+      isPlaceWithheld: true,
+      label: "Same child",
+      place: "Outer area",
+    },
+  ])
+
+  expect(JSON.stringify(bridge.snapshot())).not.toMatch(
+    /Private North/,
+  )
+})

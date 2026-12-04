@@ -2,6 +2,9 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  expectExposed,
+  expectExposedUnmarked,
+  expectHiddenChoiceWithheld,
   findEntry,
   readEntries,
   readEveryOutput,
@@ -129,6 +132,44 @@ test("each panel is a place named by its tab, and says whether it is shown", asy
   await page.unmount()
 })
 
+test.each([
+  { activeKey: "open", isSelected: false },
+  { activeKey: "private-record", isSelected: true },
+])(
+  "a tab whose label is all hidden text is a hidden choice, and its key never shows (selected: $isSelected)",
+  async ({ activeKey, isSelected }) => {
+    const page = await renderForAgent(
+      <Tabs
+        activeKey={activeKey}
+        label="Folders"
+        tabs={[
+          {
+            content: <p>Open items</p>,
+            key: "open",
+            label: "Open",
+          },
+          {
+            content: <p>Record body</p>,
+            key: "private-record",
+            label: (
+              <span data-agent-hidden>private-record</span>
+            ),
+          },
+        ]}
+      />,
+    )
+
+    await expectHiddenChoiceWithheld(page.bridge(), {
+      isSelected,
+      label: "Folders",
+      names: ["Folders", "Open"],
+      shown: { label: "Open", value: "open" },
+    })
+
+    await page.unmount()
+  },
+)
+
 const NAMES = [
   "Bay 3",
   "Settings",
@@ -151,7 +192,16 @@ test("hidden text in a tab's label never reaches an output", async () => {
   await page.unmount()
 })
 
+const EXPOSED = /Bay 3|Settings|"Log|History|Rip speed/
+
 test("hidden: the bar and everything in its panels are left out", async () => {
+  await expectExposedUnmarked(
+    <BayTabs />,
+    "Bay 3",
+    NAMES,
+    EXPOSED,
+  )
+
   const page = await renderForAgent(<BayTabs />, "hidden")
 
   const bridge = page.bridge()
@@ -166,6 +216,14 @@ test("hidden: the bar and everything in its panels are left out", async () => {
 })
 
 test("secret: the value and the choices are redacted, and no panel tells which tab is shown", async () => {
+  // Unmarked, the panels have places, and one is not shown.
+  await expectExposedUnmarked(
+    <BayTabs />,
+    "Bay 3",
+    NAMES,
+    /"place":"Settings"/,
+  )
+
   const page = await renderForAgent(<BayTabs />, "secret")
 
   const bridge = page.bridge()
@@ -205,6 +263,13 @@ test("secret: the value and the choices are redacted, and no panel tells which t
 
 test("read-denied: the bar and what its panels hold are left out", async () => {
   const page = await renderForAgent(<BayTabs />)
+
+  await expectExposed(
+    page.bridge(),
+    "Bay 3",
+    NAMES,
+    EXPOSED,
+  )
 
   const bridge = page.bridge({
     canRead: ({ component }) => component !== "Tabs",

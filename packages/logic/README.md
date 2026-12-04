@@ -389,7 +389,10 @@ const bridge = createAgentBridge(registry)
   region within the composite registers on its own.
 - **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
   passes the marks through context too, so a portal it opens inherits them, even into
-  a nested `AgentRegistryProvider` with a registry of its own.
+  a nested `AgentRegistryProvider` with a registry of its own. Marks follow the
+  composed tree, so a mark on a wrapper around a slot covers what the slot renders. A
+  component with a **closed** shadow root passes `getShadowRoots`, a stable function, so
+  its slots can be found.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
 - **`readAgentName(element, context?)`** reads a control's name from the DOM:
@@ -399,12 +402,16 @@ const bridge = createAgentBridge(registry)
   a node is assigned to, then the shadow host, and from an iframe's document to its
   `<iframe>`. `hidden` and `aria-hidden` on the control or above it hide the control,
   not its name. A component with a **closed** shadow root passes it in
-  `context.roots`, because code outside cannot find its slots. Call it from a
-  descriptor callback: inside a read, every name and every source it used is checked
-  again at the end of the read, and a source that left the document, or that reads
-  differently now or read differently twice, throws the read away. The computation
-  ships with the engine and is installed by `createAgentBridge`, so it returns `""`
-  until a bridge exists, and a page with no bridge does not pay for it.
+  `context.roots`, because code outside cannot find its slots. It returns
+  `{ text, hasHiddenText }`: `hasHiddenText` says hidden text was left out, so a
+  choice whose name is all hidden text can be treated as a hidden choice, while a
+  choice with no text at all is merely unnamed. Call it only from a descriptor
+  callback, never for display or identity: inside a read, every name and every source
+  it used is checked again at the end of the read, and a source that left the
+  document, or that reads differently now or read differently twice, throws the read
+  away. The computation ships with the engine and is installed by
+  `createAgentBridge`, so until a bridge exists the text is `""` and counts as hidden,
+  and a page with no bridge does not pay for it.
 
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
 nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s

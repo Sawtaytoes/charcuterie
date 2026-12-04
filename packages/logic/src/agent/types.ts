@@ -134,6 +134,13 @@ export type AgentPlaceDescriptor = {
  */
 export type AgentRegionDescriptor = {
   getElement?: () => AgentElement | null
+  /**
+   * The **closed** shadow roots the component made, so a mark inside
+   * one, such as a hidden wrapper around a slot, covers the nodes that
+   * slot renders. Code outside a closed root cannot find its slots. An
+   * open root needs no entry.
+   */
+  getShadowRoots?: () => readonly ShadowRoot[]
 }
 
 export type AgentRowDescriptor = {

@@ -2,6 +2,9 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  expectExposed,
+  expectExposedUnmarked,
+  expectHiddenChoiceWithheld,
   findEntry,
   readEntries,
   readEveryOutput,
@@ -37,6 +40,39 @@ const View = () => (
 )
 
 const NAMES = ["View", "List", "Board", "Calendar"]
+
+test.each([
+  { isSelected: false, selectedValue: "list" },
+  { isSelected: true, selectedValue: "private-record" },
+])(
+  "an option whose label is all hidden text is a hidden choice, and its value never shows (selected: $isSelected)",
+  async ({ isSelected, selectedValue }) => {
+    const page = await renderForAgent(
+      <SegmentedControl
+        items={[
+          { label: "List", value: "list" },
+          {
+            label: (
+              <span data-agent-hidden>private-record</span>
+            ),
+            value: "private-record",
+          },
+        ]}
+        label="View"
+        selectedValue={selectedValue}
+      />,
+    )
+
+    await expectHiddenChoiceWithheld(page.bridge(), {
+      isSelected,
+      label: "View",
+      names: ["View", "List"],
+      shown: { label: "List", value: "list" },
+    })
+
+    await page.unmount()
+  },
+)
 
 test("the group is one singlePicker, named by its label, with each option's shown text as a choice", async () => {
   const page = await renderForAgent(<View />)
@@ -82,7 +118,16 @@ test("the group is one singlePicker, named by its label, with each option's show
   await page.unmount()
 })
 
+const EXPOSED = /View|List|Board|Calendar/
+
 test("hidden: the group is left out", async () => {
+  await expectExposedUnmarked(
+    <View />,
+    "View",
+    NAMES,
+    EXPOSED,
+  )
+
   const page = await renderForAgent(<View />, "hidden")
 
   const bridge = page.bridge()
@@ -97,6 +142,13 @@ test("hidden: the group is left out", async () => {
 })
 
 test("secret: the value and the choices are redacted", async () => {
+  await expectExposedUnmarked(
+    <View />,
+    "View",
+    NAMES,
+    /"choices".*List/,
+  )
+
   const page = await renderForAgent(<View />, "secret")
 
   const bridge = page.bridge()
@@ -114,6 +166,8 @@ test("secret: the value and the choices are redacted", async () => {
 
 test("read-denied: the group is left out", async () => {
   const page = await renderForAgent(<View />)
+
+  await expectExposed(page.bridge(), "View", NAMES, EXPOSED)
 
   const bridge = page.bridge({
     canRead: ({ component }) =>

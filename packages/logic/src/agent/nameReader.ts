@@ -19,10 +19,33 @@ export type AgentNameContext = {
   roots?: readonly ShadowRoot[]
 }
 
+/**
+ * A name an agent may see, and whether hidden text was left out of
+ * it. `text` is `""` when nothing shown names the element. Then
+ * `hasHiddenText` tells the two cases apart:
+ *
+ * - **`true`**: text names it, but that text is hidden. Treat what it
+ *   names as hidden too: a choice whose name is hidden is a hidden
+ *   choice, and its value, which an app often builds from the same
+ *   text, must not reach an agent.
+ * - **`false`**: nothing names it. An agent cannot ask for it by name,
+ *   and `expectAgentNamesUnique` reports it to the author.
+ */
+export type AgentName = {
+  hasHiddenText: boolean
+  text: string
+}
+
 type NameReader = (
   element: Element,
   context?: AgentNameContext,
-) => string
+) => AgentName
+
+/** Before a bridge exists, nothing can be known, so it counts as hidden. */
+const NO_BRIDGE_NAME: AgentName = Object.freeze({
+  hasHiddenText: true,
+  text: "",
+})
 
 let installed: NameReader | null = null
 
@@ -33,17 +56,20 @@ export const installNameReader = (reader: NameReader) => {
 
 /**
  * The element's name, as an agent may see it: its accessible name,
- * built from shown text only, with whitespace collapsed. `""` when
- * nothing shown names it. See `names.ts` for the rules.
+ * built from shown text only, with whitespace collapsed, and whether
+ * hidden text was left out. See `AgentName`, and `names.ts` for the
+ * rules.
  *
- * **Call it from a descriptor callback**, such as `getChoices` or a
- * place's `getLabel`. There it runs inside a read, and the read logs
- * every source of the name and checks each one again at its end. The
- * computation ships with the engine, `@charcuterie/logic/agent`, so
- * until an app creates a bridge, which every read needs, this returns
- * `""`.
+ * **Call it only from a descriptor callback**, such as `getChoices`
+ * or a place's `getLabel`, and never for display or for identity.
+ * There it runs inside a read, and the read logs every source of the
+ * name and checks each one again at its end. The computation ships
+ * with the engine, `@charcuterie/logic/agent`, so until an app creates
+ * a bridge, which every read needs, the text is `""` and counts as
+ * hidden.
  */
 export const readAgentName = (
   element: Element,
   context?: AgentNameContext,
-): string => installed?.(element, context) ?? ""
+): AgentName =>
+  installed?.(element, context) ?? NO_BRIDGE_NAME

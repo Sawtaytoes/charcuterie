@@ -2,6 +2,8 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  expectExposed,
+  expectExposedUnmarked,
   findEntry,
   readEntries,
   readEveryOutput,
@@ -203,7 +205,91 @@ test("a section whose header shows no text is a choice an agent cannot see", asy
   await page.unmount()
 })
 
+const EXPOSED = /Notifications|Email|Push|SMS|Digest/
+
+test("open sections keep mount order when the items are reordered without a remount", async () => {
+  const items = [
+    { content: null, key: "alpha", label: "Alpha" },
+    { content: null, key: "beta", label: "Beta" },
+  ]
+
+  const page = await renderForAgent(
+    <Accordion
+      expandedKeys={["alpha", "beta"]}
+      isMultiple
+      items={items}
+      label="Stages"
+    />,
+  )
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Stages")).toMatchObject({
+    value: ["Alpha", "Beta"],
+  })
+
+  // Same keys, so React moves the sections rather than remounting them.
+  await page.rerender(
+    <Accordion
+      expandedKeys={["alpha", "beta"]}
+      isMultiple
+      items={[...items].reverse()}
+      label="Stages"
+    />,
+  )
+
+  expect(
+    page.canvas
+      .getAllByRole("button")
+      .map((button: HTMLElement) => button.textContent),
+  ).toEqual(["Beta", "Alpha"])
+
+  expect(findEntry(bridge, "Stages")).toMatchObject({
+    value: ["Alpha", "Beta"],
+  })
+
+  await page.unmount()
+})
+
+test("a section whose header has no text at all stays, unnamed, and the names check says so", async () => {
+  const page = await renderForAgent(
+    <Accordion
+      items={[
+        { content: null, key: "public", label: "Public" },
+        {
+          content: null,
+          key: "blank",
+          label: <svg aria-hidden="true" />,
+        },
+      ]}
+      label="Folders"
+    />,
+  )
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Folders")).toMatchObject({
+    choices: [
+      { label: "Public", value: "Public" },
+      { label: "", value: "" },
+    ],
+  })
+
+  await expect(
+    expectAgentNamesUnique(bridge),
+  ).rejects.toThrow(/"Folders" has a choice with no name/)
+
+  await page.unmount()
+})
+
 test("hidden: the accordion and its sections' contents are left out", async () => {
+  await expectExposedUnmarked(
+    <Sections />,
+    "Notifications",
+    NAMES,
+    EXPOSED,
+  )
+
   const page = await renderForAgent(<Sections />, "hidden")
 
   const bridge = page.bridge()
@@ -218,6 +304,14 @@ test("hidden: the accordion and its sections' contents are left out", async () =
 })
 
 test("secret: the value and the sections are redacted, and no section tells whether it is open", async () => {
+  // Unmarked, the sections have places, and one is not shown.
+  await expectExposedUnmarked(
+    <Sections />,
+    "Notifications",
+    NAMES,
+    /"place":"Email"/,
+  )
+
   const page = await renderForAgent(<Sections />, "secret")
 
   const bridge = page.bridge()
@@ -248,6 +342,13 @@ test("secret: the value and the sections are redacted, and no section tells whet
 
 test("read-denied: the accordion and what its sections hold are left out", async () => {
   const page = await renderForAgent(<Sections />)
+
+  await expectExposed(
+    page.bridge(),
+    "Notifications",
+    NAMES,
+    EXPOSED,
+  )
 
   const bridge = page.bridge({
     canRead: ({ component }) => component !== "Accordion",

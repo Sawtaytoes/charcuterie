@@ -15,6 +15,7 @@ import type { ReactNode } from "react"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { within } from "storybook/test"
+import { expect } from "vitest"
 
 ;(
   globalThis as unknown as Record<string, boolean>
@@ -28,6 +29,8 @@ export type AgentPage = {
   canvas: ReturnType<typeof within>
   container: HTMLElement
   registry: AgentRegistry
+  /** Renders `element` in place of the first, without a remount. */
+  rerender: (element: ReactNode) => Promise<void>
   unmount: () => Promise<void>
 }
 
@@ -51,22 +54,26 @@ export const renderForAgent = async (
 
   const root = createRoot(container)
 
-  await act(async () => {
-    root.render(
-      <AgentRegistryProvider registry={registry}>
-        {privacy === "plain" ? (
-          element
-        ) : (
-          <AgentRegion
-            isHidden={privacy === "hidden"}
-            isSecret={privacy === "secret"}
-          >
-            {element}
-          </AgentRegion>
-        )}
-      </AgentRegistryProvider>,
-    )
-  })
+  const render = async (shown: ReactNode) => {
+    await act(async () => {
+      root.render(
+        <AgentRegistryProvider registry={registry}>
+          {privacy === "plain" ? (
+            shown
+          ) : (
+            <AgentRegion
+              isHidden={privacy === "hidden"}
+              isSecret={privacy === "secret"}
+            >
+              {shown}
+            </AgentRegion>
+          )}
+        </AgentRegistryProvider>,
+      )
+    })
+  }
+
+  await render(element)
 
   return {
     bridge: (options) =>
@@ -74,6 +81,7 @@ export const renderForAgent = async (
     canvas: within(container),
     container,
     registry,
+    rerender: render,
     unmount: async () => {
       await act(async () => {
         root.unmount()
@@ -128,3 +136,90 @@ export const readEveryOutput = async (
       ]),
     )),
   ])
+
+/**
+ * A privacy test's baseline, checked before the mark or the policy
+ * that removes it: the entry is there, and `pattern` reaches an
+ * output. Without it, a test that expects nothing would pass on a
+ * component that registers nothing.
+ */
+export const expectExposed = async (
+  bridge: AgentBridge,
+  label: string,
+  names: readonly string[],
+  pattern: RegExp,
+) => {
+  findEntry(bridge, label)
+
+  expect(await readEveryOutput(bridge, names)).toMatch(
+    pattern,
+  )
+}
+
+/** `expectExposed` on a fresh, unmarked render of `element`. */
+export const expectExposedUnmarked = async (
+  element: ReactNode,
+  label: string,
+  names: readonly string[],
+  pattern: RegExp,
+) => {
+  const page = await renderForAgent(element)
+
+  try {
+    await expectExposed(
+      page.bridge(),
+      label,
+      names,
+      pattern,
+    )
+  } finally {
+    await page.unmount()
+  }
+}
+
+/** Everything an agent could get about these names, for a leak check. */
+export const HIDDEN_KEY_NAMES = [
+  "private",
+  "record",
+  "private-record",
+] as const
+
+/**
+ * A choice named only by hidden text, as `toRenderedChoice` treats it:
+ * left out of the choices, and, when it is the value, the value is
+ * withheld. Checked through `snapshot` and `query`, by name and by
+ * text, because its value is a key built from the hidden text.
+ */
+export const expectHiddenChoiceWithheld = async (
+  bridge: AgentBridge,
+  {
+    isSelected,
+    label,
+    names,
+    shown,
+  }: {
+    isSelected: boolean
+    label: string
+    names: readonly string[]
+    shown: { label: string; value: string }
+  },
+) => {
+  const entry = findEntry(bridge, label)
+
+  expect(entry.choices).toEqual([shown])
+
+  expect(entry).toMatchObject(
+    isSelected
+      ? { isValueWithheld: true }
+      : { value: shown.value },
+  )
+
+  expect("value" in entry).toBe(!isSelected)
+
+  expect(
+    await readEveryOutput(bridge, [
+      ...names,
+      ...HIDDEN_KEY_NAMES,
+    ]),
+  ).not.toMatch(/private|record/i)
+}

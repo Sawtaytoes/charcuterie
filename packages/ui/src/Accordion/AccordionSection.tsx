@@ -241,7 +241,7 @@ export const AccordionSection = ({
             getElement={() => presenceRef.current}
             getIsShown={getIsAgentShown}
             getLabel={() =>
-              readElementName(headerRef.current)
+              readElementName(headerRef.current).text
             }
             owner={agentOwner}
           >

@@ -19,7 +19,10 @@
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
-export type { AgentNameContext } from "../nameReader.ts"
+export type {
+  AgentName,
+  AgentNameContext,
+} from "../nameReader.ts"
 export { readAgentName } from "../nameReader.ts"
 export type {
   AgentChoice,
