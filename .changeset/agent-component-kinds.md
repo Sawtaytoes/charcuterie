@@ -22,4 +22,4 @@
 
 Render `AgentRegistryProvider` from the first render: adding or removing it above a `Tabs` or `Accordion` that is already mounted remounts its panels' or sections' content.
 
-Outside a provider, none of this runs. Measured on the agent benchmark's settings screen, which uses `Tabs` and `Accordion`, the seam adds 1,704 bytes gzip to an app that never opts in.
+Outside a provider, none of this runs. Measured on the agent benchmark's settings screen, which uses `Tabs` and `Accordion`, the seam adds 1,724 bytes gzip to an app that never opts in.

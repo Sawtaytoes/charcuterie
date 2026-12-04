@@ -1562,7 +1562,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    which drop the element maps and the place wrappers outside a provider, brought it to
    317,818 bytes and 100,118 bytes gzip, +1,509 bytes gzip. The seventh review's fixes, which hold
    panels and headers by ref again inside a provider and keep one node per registry, brought
-   it to 318,274 bytes and 100,313 bytes gzip, +1,704 bytes gzip. The
+   it to 318,274 bytes and 100,313 bytes gzip, +1,704 bytes gzip. The eighth review's fix,
+   which removes an instance's empty element map, brought it to 318,306 bytes and 100,333
+   bytes gzip, +1,724 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

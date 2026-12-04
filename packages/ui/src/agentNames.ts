@@ -32,40 +32,18 @@ const agentElements = new WeakMap<
 >()
 
 /**
- * The elements one component instance tracks for the bridge, by key.
- * They are kept by the entry's node, which exists only inside a
- * provider, so a page with no provider keeps no map; then by the
- * instance's own id, since a composite's parts share one node. An
- * element is held by its ref, never found by its id: an id another
- * element repeats, or a panel taken out of the page, must not stand in
- * for it.
- */
-export const readAgentElements = (
-  node: AgentNode,
-  instanceId: string,
-): Map<string, Element> => {
-  const byInstance =
-    agentElements.get(node) ??
-    new Map<string, Map<string, Element>>()
-
-  if (!agentElements.has(node)) {
-    agentElements.set(node, byInstance)
-  }
-
-  const elements =
-    byInstance.get(instanceId) ?? new Map<string, Element>()
-
-  if (!byInstance.has(instanceId)) {
-    byInstance.set(instanceId, elements)
-  }
-
-  return elements
-}
-
-/**
  * A ref callback that tracks an element under `key` while it is
  * mounted. Passed only inside a provider: outside one, a component
  * passes no ref callback.
+ *
+ * The elements are kept by the entry's node, which exists only inside
+ * a provider, so a page with no provider keeps no map; then by the
+ * instance's own id, since a composite's parts share one node. An
+ * element is held by its ref, never found by its id: an id another
+ * element repeats, or a panel taken out of the page, must not stand in
+ * for it. Removing an instance's last element removes its map, and
+ * removing a node's last map removes the node's, so a long-lived node,
+ * such as a composite's, keeps nothing for instances that are gone.
  */
 export const trackAgentElement =
   (node: AgentNode, instanceId: string, key: string) =>
@@ -74,31 +52,59 @@ export const trackAgentElement =
       return undefined
     }
 
-    const elements = readAgentElements(node, instanceId)
+    const byInstance =
+      agentElements.get(node) ??
+      new Map<string, Map<string, Element>>()
+
+    agentElements.set(node, byInstance)
+
+    const elements =
+      byInstance.get(instanceId) ??
+      new Map<string, Element>()
+
+    byInstance.set(instanceId, elements)
 
     elements.set(key, element)
 
     return () => {
       // Only this element: another may have taken the key since.
-      if (elements.get(key) === element) {
-        elements.delete(key)
+      if (elements.get(key) !== element) {
+        return
+      }
+
+      elements.delete(key)
+
+      if (
+        elements.size === 0 &&
+        byInstance.get(instanceId) === elements
+      ) {
+        byInstance.delete(instanceId)
+      }
+
+      if (
+        byInstance.size === 0 &&
+        agentElements.get(node) === byInstance
+      ) {
+        agentElements.delete(node)
       }
     }
   }
 
 /**
- * The tracked element under `key`. One that is missing throws, so the
- * read withholds what depends on it, such as a panel's contents or a
- * section's choice, rather than reading it without its marks.
+ * The tracked element under `key`, looked up only: a read never makes
+ * a map. One that is missing throws, so the read withholds what
+ * depends on it, such as a panel's contents or a section's choice,
+ * rather than reading it without its marks.
  */
 export const requireAgentElement = (
   node: AgentNode,
   instanceId: string,
   key: string,
 ): Element => {
-  const element = readAgentElements(node, instanceId).get(
-    key,
-  )
+  const element = agentElements
+    .get(node)
+    ?.get(instanceId)
+    ?.get(key)
 
   if (!element) {
     throw new Error("A tracked element is missing.")

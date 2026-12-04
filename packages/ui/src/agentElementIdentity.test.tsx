@@ -8,13 +8,14 @@
 
 import { createAgentBridge } from "@charcuterie/logic/agent"
 import {
+  AgentCompositeScope,
   AgentRegistryProvider,
   createAgentRegistry,
 } from "@charcuterie/logic/agent/react"
 import { act } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
-import { afterEach, expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
 import { readEntries } from "./agentBridge.testHelpers.tsx"
@@ -28,6 +29,8 @@ import { Tabs } from "./Tabs/Tabs.tsx"
 const cleanups: (() => Promise<void>)[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
+
   for (const cleanup of cleanups.splice(0)) {
     await cleanup()
   }
@@ -255,4 +258,138 @@ test("a button that repeats a section header's id never names the section", asyn
     ],
     value: "Disc",
   })
+})
+
+/**
+ * Every map that holds an element of `within`, with the map and key
+ * that hold it, from here on: `count` says how many are still held.
+ */
+const watchElementMaps = (within: Element) => {
+  const { get, set } = Map.prototype
+
+  const elementMaps = new Set<Map<unknown, unknown>>()
+
+  const holders: {
+    holder: Map<unknown, unknown>
+    key: unknown
+    value: Map<unknown, unknown>
+  }[] = []
+
+  vi.spyOn(Map.prototype, "set").mockImplementation(
+    function (
+      this: Map<unknown, unknown>,
+      key: unknown,
+      value: unknown,
+    ) {
+      if (
+        value instanceof Element &&
+        within.contains(value)
+      ) {
+        elementMaps.add(this)
+      }
+
+      if (value instanceof Map) {
+        holders.push({ holder: this, key, value })
+      }
+
+      return set.call(this, key, value)
+    },
+  )
+
+  return {
+    count: () =>
+      new Set(
+        holders
+          .filter(
+            ({ holder, key, value }) =>
+              elementMaps.has(value) &&
+              get.call(holder, key) === value,
+          )
+          .map(({ value }) => value),
+      ).size,
+  }
+}
+
+test("instances that are gone leave no element map under a long-lived composite's node", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const { target } = mountInDocument()
+
+  const anchor = document.createElement("div")
+
+  document.body.append(anchor)
+
+  const reactRoot = createRoot(target)
+
+  cleanups.push(async () => {
+    await act(async () => {
+      reactRoot.unmount()
+    })
+  })
+
+  const maps = watchElementMaps(target)
+
+  const bridge = createAgentBridge(registry)
+
+  // One composite stays mounted; a keyed bar and accordion inside it
+  // mount and unmount, one pair at a time.
+  const render = async (index: number | null) => {
+    await act(async () => {
+      reactRoot.render(
+        <AgentRegistryProvider registry={registry}>
+          <AgentCompositeScope
+            descriptor={{
+              component: "Picker",
+              getElement: () => anchor,
+              kind: "singlePicker",
+              label: "Picker",
+              ownership: "caller",
+            }}
+          >
+            {index === null ? null : (
+              <>
+                <Tabs
+                  key={`tabs-${index}`}
+                  label="Bay 3"
+                  tabs={[
+                    {
+                      content: null,
+                      key: "settings",
+                      label: "Settings",
+                    },
+                  ]}
+                />
+                <Accordion
+                  items={[
+                    {
+                      content: null,
+                      key: "disc",
+                      label: "Disc",
+                    },
+                  ]}
+                  key={`accordion-${index}`}
+                />
+              </>
+            )}
+          </AgentCompositeScope>
+        </AgentRegistryProvider>,
+      )
+    })
+
+    // A read finds only what is mounted, and makes no map.
+    bridge.snapshot()
+  }
+
+  for (let index = 0; index < 16; index += 1) {
+    await render(index)
+
+    // The mounted pair's maps, and no others.
+    expect(maps.count()).toBe(2)
+  }
+
+  await render(null)
+
+  expect(maps.count()).toBe(0)
 })
