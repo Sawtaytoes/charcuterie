@@ -12,7 +12,7 @@ bindings. No components — those are `@charcuterie/ui` (M3).
 @charcuterie/logic/query      request/response data layer (TanStack Query)
 @charcuterie/logic/openapi    the typed HTTP seam, for a backend with an OpenAPI spec
 @charcuterie/logic/agent      the agent bridge's engine (read only so far), zero dependencies
-@charcuterie/logic/agent/react  the agent bridge's React seam: the provider and the scopes
+@charcuterie/logic/agent/react  the agent bridge's React seam: the provider, the scopes, and readAgentName
 ```
 
 ## `@charcuterie/logic/query` — the data layer
@@ -291,6 +291,21 @@ bridge.snapshot()
 await bridge.query({ within: "Region", text: "europe" })
 ```
 
+When `within` fits more than one entry, `query` returns an error with `refs`: the ref
+of every entry it fits, in mount order. Read each one by its ref, or ask again with a
+place that tells them apart. The message describes the matches for a person; use
+`refs`, never refs parsed out of the message, which page text can spell.
+
+```ts
+const answer = await bridge.query({ within: "Remove" })
+
+if ("refs" in answer && answer.refs) {
+  for (const ref of answer.refs) {
+    await bridge.query({ within: ref })
+  }
+}
+```
+
 Every output goes through one projection. It drops entries in a region marked
 `data-agent-hidden` and entries `canRead` refuses, redacts a filled secret's value,
 never emits a secret field's error or description text, and withholds a value that is
@@ -311,7 +326,7 @@ as an `invalid` handler that adds `data-agent-secret`, is thrown away and runs o
 If the page changed again, it fails closed: `snapshot` returns no entries, and `query`
 returns "The page changed during the read. Read it again." Changes inside a shadow root
 or an iframe are caught only by checking again, at the end of the read, the privacy
-marks it read. Call `registry.markChanged()` when a
+marks and the name sources it read. Call `registry.markChanged()` when a
 registered descriptor's fields change without `update`; the React seam does this for you.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
@@ -370,23 +385,73 @@ const bridge = createAgentBridge(registry)
 
 - **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
-  refreshed in the layout phase, so a prop change never re-registers.
-- **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
+  refreshed in the layout phase, so a prop change never re-registers. It returns
+  nothing. **`useAgentEntryNode(descriptor)`** registers the same way and returns the
+  entry's node, for a component that renders places it owns.
+- **`AgentPlaceScope`** names a region an entry sits in, with `label`.
+  **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab
+  panel: pass `owner`, the node `useAgentEntryNode` returns, and `getLabel`, which reads the
+  name from the DOM when the engine reads. Whether an owned place is shown, and its name,
+  tell the owner's value, so the engine keeps them under the owner's privacy. An owner that is
+  hidden, read-denied, or unreadable takes everything under its places with it. An
+  owner whose value no output shows, because it is secret, a hidden choice, or
+  unreadable, withholds its places' names, and no entry under them
+  says whether its place is shown. An entry keeps the places above the owner in `place`
+  and says `isPlacePartlyWithheld: true`; with none above it, `place` is left out and it
+  says `isPlaceWithheld: true`, as in 2.14.0. **`AgentRowScope`** binds
   entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
   by its own anchor element (`getElement`, required, such as the trigger's): inner
   `useAgentEntry` calls in its own scope contribute to it instead of registering, in
   the order they first mounted. A part must pass `getElement`: a part under
   `data-agent-hidden`, or with no element, adds nothing, and a part under
   `data-agent-secret` makes the entry secret. An entry inside a place, a row, or a
-  region within the composite registers on its own.
+  region within the composite registers on its own. A part's places belong to the
+  composite's entry. A composite nested in another adds no entry, but its places also sit
+  under its own anchor, so an inner anchor that is hidden or secret covers them.
 - **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
   passes the marks through context too, so a portal it opens inherits them, even into
-  a nested `AgentRegistryProvider` with a registry of its own.
+  a nested `AgentRegistryProvider` with a registry of its own. Marks follow the
+  composed tree, so a mark on a wrapper around a slot covers what the slot renders,
+  and an element no slot renders is hidden. A component with a **closed** shadow root
+  passes `getShadowRoots`, a stable function, so its slots can be found. Each read
+  calls it once, before any other callback, and every mark and name in the read uses
+  what it returns. It must return the roots as they are when it is called, and throw
+  when it cannot tell: a throw withholds everything in the region, and a stale list
+  exposes it.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
+- **`readAgentName(element)`** reads a control's name from the DOM:
+  `aria-labelledby`, then `aria-label`, then its `<label>`, then its own text. Hidden
+  text gives nothing: text that does not render, or that renders under an element
+  with `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`,
+  `visibility: hidden`, or `content-visibility: hidden`, along the **composed tree**.
+  The walk goes through the slot a node is assigned to, then the shadow host, and from
+  an iframe's document to its `<iframe>`, with the read's closed roots. A panel closed
+  with `hidden` or `display: none`, as `Tabs` and `Accordion` close theirs, hides the
+  control, not its name. `aria-hidden="true"` closes no panel: it hides content from
+  assistive tech while it stays on screen, so it always hides a source, and a control
+  under it has a hidden name. A computed `visibility` other than `visible` always hides a
+  source, an SVG `visibility` attribute and an `<iframe>`'s own `visibility` included, so **a custom panel that closes with
+  `visibility: hidden` has its DOM-derived names withheld until it opens. Close a
+  custom panel with `hidden` instead.** A control that is not in the document, sits in
+  a removed frame, does not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
+  from outside, and its entry is left out. This is stricter than accessible-name
+  rules, which let an `aria-labelledby` target name a control while hidden. It
+  returns `{ text, hasHiddenText }`: `hasHiddenText` says hidden text was left out,
+  so a choice whose name is all hidden text can be treated as a hidden choice, while
+  a choice with no text at all is merely unnamed. The hidden text stays in the read: a
+  value, or a choice's value, that spells it is withheld (`isValueWithheld`), and the
+  public label stays. Call it only from a descriptor callback, never for display or
+  identity: inside a read, every name and every source it used is checked again at
+  the end of the read, and a source that left the document, or that reads differently
+  now or read differently twice, throws the read away. The computation ships with the
+  engine and is installed by `createAgentBridge`, so until a bridge exists the text is
+  `""` and counts as hidden, and a page with no bridge does not pay for it.
 
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
-nothing. The React kind hooks also return their core's `getState`. No
-`@charcuterie/ui` component registers yet.
+nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s
+`Tabs`, `SegmentedControl`, `RadioGroup`, and `Accordion` register through this seam.
+Render the provider from the first render: adding or removing it above a component that
+is already mounted remounts the content its agent places own, such as a `Tabs` panel.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

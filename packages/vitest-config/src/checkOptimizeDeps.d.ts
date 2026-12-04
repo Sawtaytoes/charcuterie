@@ -16,10 +16,20 @@ export interface CheckOptimizeDepsParityOptions {
   /** The declared `optimizeDeps.include` list. */
   include: readonly string[]
   /**
+   * Entries a plugin adds to the same `include`, such as Storybook's
+   * `storybookTest()`. They count as declared.
+   */
+  pluginInclude?: readonly string[]
+  /**
    * The package's `node_modules/.vite` directory. Note this lives beside
    * the package, not at the repo root.
    */
-  cacheDir: string
+  cacheDir?: string
+  /**
+   * The `_metadata.json` itself, for a cache in another layout, such as
+   * the one `storybookTest()` owns. Wins over `cacheDir`.
+   */
+  metadataFile?: string
 }
 
 /**

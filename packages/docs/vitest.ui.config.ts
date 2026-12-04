@@ -9,6 +9,8 @@ import react from "@vitejs/plugin-react"
 import { playwright } from "@vitest/browser-playwright"
 import { defineConfig } from "vitest/config"
 
+import { optimizeDepsInclude } from "./optimizeDeps.ui.js"
+
 /**
  * The DOM behaviour suite: `@charcuterie/ui`'s `*.test.tsx` files,
  * run in the same chromium the stories render in.
@@ -40,26 +42,12 @@ export default defineConfig({
     "import.meta.env.VITEST_STORYBOOK": '"false"',
   },
   plugins: [react(), tailwindcss()],
-  // Pre-bundled, because discovering it mid-run makes Vite reload
-  // the page and every test in flight fails with "Failed to fetch
-  // dynamically imported module" — a real failure that looks
-  // nothing like its cause.
+  // Its own cache, so the parity check reads this suite's optimizer
+  // and no other docs suite's.
+  cacheDir: "node_modules/.vite/ui-dom",
+  // Pre-bundled, and checked after the suite in CI; see the module.
   optimizeDeps: {
-    include: [
-      "@floating-ui/react",
-      "@storybook/addon-a11y/preview",
-      "@storybook/addon-docs/blocks",
-      "@tanstack/react-virtual",
-      // `ReactRouterAdapter.stories.tsx` is the only story that
-      // reaches a router, and discovering it mid-run reloads the
-      // page: the test fails with "Failed to fetch dynamically
-      // imported module", which names Vite's cache rather than the
-      // dependency that was missing from this list.
-      "react-router",
-      // The image-failure hydration tests render on the "server" in
-      // the browser; discovered mid-run, it would reload the page.
-      "react-dom/server",
-    ],
+    include: [...optimizeDepsInclude],
   },
   test: {
     // Four windows on a shared runner is four times the load; the

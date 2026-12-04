@@ -189,6 +189,35 @@ jobs:
         run: >-
           pnpm exec charcuterie-check-optimize-deps ./optimizeDeps.js
           --cache-dir node_modules/.vite
+      # The docs suites each keep their own cache, so each check reads
+      # one suite's optimizer.
+      - name: Check the ui DOM suite's optimizeDeps.include parity
+        working-directory: packages/docs
+        run: >-
+          pnpm exec charcuterie-check-optimize-deps ./optimizeDeps.ui.js
+          --cache-dir node_modules/.vite/ui-dom
+      # `requirements-responsive` shares this list. It has no scenario
+      # yet, so Vitest skips it and it writes no metadata; check its
+      # cache, `node_modules/.vite/requirements-responsive`, too once
+      # the first `@responsive` scenario lands.
+      - name: Check the requirements suite's optimizeDeps.include parity
+        working-directory: packages/docs
+        run: >-
+          pnpm exec charcuterie-check-optimize-deps ./optimizeDeps.requirements.js
+          --cache-dir node_modules/.vite/requirements
+      # `storybookTest()` owns this suite's cache, at the repo root under
+      # the Storybook version and a hash, so the step finds the one
+      # `_metadata.json` and fails unless there is exactly one.
+      - name: Check the Storybook suite's optimizeDeps.include parity
+        working-directory: packages/docs
+        run: |
+          shopt -s nullglob
+          files=(../../node_modules/.cache/storybook/*/*/sb-vitest/deps/_metadata.json)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "Expected one Storybook optimizer metadata file, found ${#files[@]}." >&2
+            exit 1
+          fi
+          pnpm exec charcuterie-check-optimize-deps ./optimizeDeps.storybook.js --metadata-file "${files[0]}"
       - run: pnpm --filter @charcuterie/agent-benchmark test:checker
       # Prove the same security patch works in the standalone pnpm-installed tools.
       - run: pnpm --dir packages/ci/src/vrt install --frozen-lockfile --store-dir "$HOME/.cache/pnpm/store"

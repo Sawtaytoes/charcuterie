@@ -1,6 +1,9 @@
+import type { AgentNode } from "@charcuterie/logic/agent/react"
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
 
+import { readElementName } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import { usePresence } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
@@ -26,7 +29,27 @@ const HEADING_TAG: Record<
   6: "h6",
 }
 
+/** What a section needs for the agent bridge, inside a provider. */
+export type AccordionSectionAgent = {
+  /** Whether the section is open, read from the core when an agent reads. */
+  getIsShown: () => boolean
+  /** The accordion's entry: the section is a place it owns. */
+  owner: AgentNode
+  /** The header's tracked element; throws when none is tracked. */
+  readHeader: () => Element
+  /** A ref callback that tracks the header's element. */
+  trackHeader: (
+    element: Element | null,
+  ) => (() => void) | undefined
+}
+
 export type AccordionSectionProps = {
+  /**
+   * The accordion's bridge, passed only inside a provider: the
+   * section is a place the accordion owns. Left out, the section is
+   * no place and tracks nothing, as before the agent bridge.
+   */
+  agent?: AccordionSectionAgent
   headingLevel: AccordionHeadingLevel
   id: string
   isExpanded: boolean
@@ -52,6 +75,7 @@ export type AccordionSectionProps = {
  * and it is the behaviour a `<summary>` cannot have at all.
  */
 export const AccordionSection = ({
+  agent,
   headingLevel,
   id,
   isExpanded,
@@ -122,6 +146,7 @@ export const AccordionSection = ({
           onClick={() => {
             onToggle(key)
           }}
+          ref={agent?.trackHeader}
           type="button"
         >
           {label}
@@ -215,7 +240,32 @@ export const AccordionSection = ({
         // is reaching for and does not have a role for.
         role="group"
       >
-        <div className="px-4 pt-1 pb-4">{item.content}</div>
+        <div className="px-4 pt-1 pb-4">
+          {agent === undefined ? (
+            item.content
+          ) : (
+            <AgentOwnedPlaceScope
+              // A panel that is gone throws, so its contents are
+              // withheld rather than read without its marks.
+              getElement={() => {
+                if (!presenceRef.current) {
+                  throw new Error(
+                    "The section has no panel.",
+                  )
+                }
+
+                return presenceRef.current
+              }}
+              getIsShown={agent.getIsShown}
+              getLabel={() =>
+                readElementName(agent.readHeader()).text
+              }
+              owner={agent.owner}
+            >
+              {item.content}
+            </AgentOwnedPlaceScope>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -87,6 +87,19 @@ one is how a "cold" run passes while proving nothing.
 It exits `1` listing the specifiers to add. Pass `--allow-extra` to tolerate declared
 entries that were never optimized (stale, but harmless at runtime).
 
+A plugin that owns its suite's cache, such as Storybook's `storybookTest()`, writes it
+in another layout. Pass that `_metadata.json` with `--metadata-file <path>` in place of
+`--cache-dir`. A plugin can also add entries to the same `include`, such as
+`storybookTest()`'s setup files. Export those from the list module as
+`pluginOptimizeDepsInclude`: they count as declared, so the comparison stays exact,
+and the config spreads only `optimizeDepsInclude`.
+
+Every entry must resolve from the package that owns the config. One that does not is
+skipped at startup with a "Failed to resolve dependency" warning, and is found mid-run
+instead, which is the reload this check exists to prevent. A dependency of a linked
+workspace package, such as one of `ui`'s, is not resolvable from a package that only
+depends on `ui`, so that package declares it too, at the same version.
+
 The same check is available programmatically:
 
 ```js

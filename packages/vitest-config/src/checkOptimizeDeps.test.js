@@ -151,3 +151,48 @@ describe("formatOptimizeDepsParityReport", () => {
     expect(report).toContain("matches the optimizer")
   })
 })
+
+describe("a cache in another layout, and a plugin's own entries", () => {
+  test("reads the metadata file it is given, and counts the plugin's entries as declared", () => {
+    const cacheDir = makeCacheDir([
+      "react",
+      "@storybook/addon-vitest/internal/setup-file.browser.3",
+    ])
+
+    const metadataFile = join(
+      cacheDir,
+      "vitest",
+      "abc123hash",
+      "deps",
+      "_metadata.json",
+    )
+
+    const result = checkOptimizeDepsParity({
+      include: ["react"],
+      metadataFile,
+      pluginInclude: [
+        "@storybook/addon-vitest/internal/setup-file.browser.3",
+        "storybook/test",
+      ],
+    })
+
+    expect(result.missing).toEqual([])
+
+    // A plugin entry that was never optimized is stale like any other.
+    expect(result.extra).toEqual(["storybook/test"])
+
+    expect(result.metadataFile).toBe(metadataFile)
+  })
+
+  test("explains itself when the metadata file is missing", () => {
+    expect(() =>
+      checkOptimizeDepsParity({
+        include: [],
+        metadataFile: join(
+          tmpdir(),
+          "no-such-metadata.json",
+        ),
+      }),
+    ).toThrow(/No Vite optimizer metadata at/)
+  })
+})

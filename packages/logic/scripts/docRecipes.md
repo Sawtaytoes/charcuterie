@@ -212,7 +212,7 @@ Use this React surface to compare values on a shared scale. Use `ChartPlot` for 
 
 ## AgentRegistryProvider
 
-Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry.
+Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry. Render the provider from the first render: adding or removing it above a component that is already mounted remounts the content that component's agent places own, such as a `Tabs` panel or an `Accordion` section.
 
 ```tsx
 import { createAgentRegistry } from "@charcuterie/logic/agent/react"
@@ -269,6 +269,28 @@ const SaveButton = ({ onSave }: { onSave: () => void }) => {
 }
 ```
 
+## useAgentEntryNode
+
+Register one control as `useAgentEntry` does, and get its node back, for a control that renders places it owns, such as a tab bar and its panels. Pass the node to `AgentOwnedPlaceScope`'s `owner`. Inside an `AgentCompositeScope`, the node is the one the composite gives its parts' places. Outside a provider, it is `null`.
+
+```tsx
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
+
+const SectionTabs = () => {
+  const owner = useAgentEntryNode({
+    component: "Tabs",
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+  })
+  return (
+    <AgentOwnedPlaceScope getLabel={() => "Billing"} owner={owner}>
+      <p>Card number</p>
+    </AgentOwnedPlaceScope>
+  )
+}
+```
+
 ## AgentCompositeScope
 
 Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The descriptor's `getElement` is required: it is the composite's anchor, such as its trigger's element, and the whole entry takes the marks around it. A composite whose anchor is missing or `null` is withheld. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.
@@ -302,6 +324,28 @@ Name a place, such as a dialog, a tab, or a section, for the entries inside it. 
 <AgentPlaceScope label="Notifications" getIsShown={() => true}>
   <p>Email</p>
 </AgentPlaceScope>
+```
+
+## AgentOwnedPlaceScope
+
+Name a place a control renders and owns, such as a tab panel or an accordion section. `owner` is the node `useAgentEntryNode` returns, so the place follows the control's privacy: a hidden, read-denied, or secret control withholds the place. `getLabel` reads the name when the engine reads. An `owner` of `null` inside a provider hides the place.
+
+```tsx
+import { useAgentEntryNode } from "@charcuterie/logic/agent/react"
+
+const BillingTab = () => {
+  const owner = useAgentEntryNode({
+    component: "Tabs",
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+  })
+  return (
+    <AgentOwnedPlaceScope getLabel={() => "Billing"} owner={owner}>
+      <p>Card number</p>
+    </AgentOwnedPlaceScope>
+  )
+}
 ```
 
 ## AgentRowScope

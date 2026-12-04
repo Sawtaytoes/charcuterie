@@ -200,7 +200,8 @@ export pointing inside this package resolved to nothing on the first real consum
 a hoisting linker puts `@charcuterie/tokens` at the project root rather than in here, and a
 CSS `@import` that misses fails **silently**: no error, no utilities, an unstyled app.
 
-The testing gates are at `@charcuterie/ui/testing`.
+The testing gates are at `@charcuterie/ui/testing`. The agent bridge's gates,
+`expectAgentReadable` and `expectAgentNamesUnique`, are at `@charcuterie/ui/testing/agent`.
 
 ## Detect a new deployment
 

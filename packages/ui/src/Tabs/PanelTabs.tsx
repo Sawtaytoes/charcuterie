@@ -4,8 +4,19 @@ import {
   useSinglePicker,
   useUniqueId,
 } from "@charcuterie/logic"
+import {
+  AgentOwnedPlaceScope,
+  useAgentEntryNode,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
+import {
+  readRenderedName,
+  requireAgentElement,
+  toRenderedChoice,
+  toRenderedValue,
+  trackAgentElement,
+} from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
 import { TabTrigger } from "./TabTrigger.tsx"
@@ -75,6 +86,15 @@ const ORIENTATION_KEYS: Record<
  * element — otherwise mounting a tab bar, or any parent re-render
  * that moved `activeValue`, yanks the caret out of whatever the
  * user was actually doing.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the bar is one `singlePicker` entry,
+ * owned by the component: its value is the shown tab's `key`, read
+ * from the core, and each choice is a tab, named by the text its
+ * button shows. Each panel is a **place** named by its tab, owned by
+ * the bar, so a field inside says where it sits and whether its panel
+ * is shown. Outside a provider, none of this runs.
  */
 export const PanelTabs = ({
   activation = "automatic",
@@ -171,6 +191,35 @@ export const PanelTabs = ({
     tabElements.current.get(activeValue)?.focus()
   }, [activeValue])
 
+  /** The key on screen, read from the core: what a person sees. */
+  const readShownKey = () => {
+    const state = selection.getState()
+
+    return state.selectedValue ?? state.pendingValue
+  }
+
+  const agentNode = useAgentEntryNode({
+    component: "Tabs",
+    // Each tab's fields once a read: a getter read twice could answer
+    // twice differently.
+    getChoices: () =>
+      tabs.map(({ isDisabled, key }) =>
+        toRenderedChoice({
+          isDisabled,
+          name: readRenderedName(tabElements.current, key),
+          value: key,
+        }),
+      ),
+    getElement: () => tablistRef.current,
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+    // The pending fallback renders; only a key a rendered tab still
+    // shows is published.
+    read: () =>
+      toRenderedValue(tabElements.current, readShownKey()),
+  })
+
   const keys = ORIENTATION_KEYS[orientation]
 
   return (
@@ -251,15 +300,39 @@ export const PanelTabs = ({
         ))}
       </div>
 
-      {tabs.map((tab, index) => (
+      {/* The key is taken once, here: a panel's callbacks run inside
+          an agent read, which reads no tab field again. Outside a
+          provider, a panel is only its content. */}
+      {tabs.map(({ content, key }, index) => (
         <div
           aria-labelledby={`${baseId}-tab-${index}`}
-          hidden={shownKey !== tab.key}
+          hidden={shownKey !== key}
           id={`${baseId}-panel-${index}`}
-          key={tab.key}
+          key={key}
+          ref={
+            agentNode === null
+              ? undefined
+              : trackAgentElement(agentNode, baseId, key)
+          }
           role="tabpanel"
         >
-          {tab.content}
+          {agentNode === null ? (
+            content
+          ) : (
+            <AgentOwnedPlaceScope
+              getElement={() =>
+                requireAgentElement(agentNode, baseId, key)
+              }
+              getIsShown={() => readShownKey() === key}
+              getLabel={() =>
+                readRenderedName(tabElements.current, key)
+                  .text
+              }
+              owner={agentNode}
+            >
+              {content}
+            </AgentOwnedPlaceScope>
+          )}
         </div>
       ))}
     </div>

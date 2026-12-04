@@ -10,24 +10,32 @@
  * which an app can load later with `import("@charcuterie/logic/agent")`.
  * `isolation.test.ts` proves both.
  *
- * No `@charcuterie/ui` component registers yet; that is phases 4 and 5.
+ * `readAgentName` reads a control's name from the DOM, with hidden
+ * text removed, for the choices and places a component builds from
+ * what it renders. `@charcuterie/ui`'s `Tabs`, `SegmentedControl`,
+ * `RadioGroup`, and `Accordion` register through this seam (phase 4).
  */
 
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
+export type { AgentName } from "../nameReader.ts"
+export { readAgentName } from "../nameReader.ts"
 export type {
   AgentChoice,
   AgentElement,
   AgentEntryDescriptor,
   AgentKind,
   AgentMarks,
+  AgentNode,
   AgentOwnership,
   AgentRange,
   AgentRegistry,
 } from "../types.ts"
 export type { AgentCompositeScopeProps } from "./AgentCompositeScope.ts"
 export { AgentCompositeScope } from "./AgentCompositeScope.ts"
+export type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
+export { AgentOwnedPlaceScope } from "./AgentOwnedPlaceScope.ts"
 export type { AgentPlaceScopeProps } from "./AgentPlaceScope.ts"
 export { AgentPlaceScope } from "./AgentPlaceScope.ts"
 export type { AgentRegionProps } from "./AgentRegion.ts"
@@ -39,4 +47,7 @@ export {
 } from "./AgentRegistryProvider.ts"
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
-export { useAgentEntry } from "./useAgentEntry.ts"
+export {
+  useAgentEntry,
+  useAgentEntryNode,
+} from "./useAgentEntry.ts"
