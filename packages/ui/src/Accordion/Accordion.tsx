@@ -3,6 +3,7 @@ import {
   useUniqueId,
   useVisibilityGroup,
 } from "@charcuterie/logic"
+import type { AgentName } from "@charcuterie/logic/agent/react"
 import { useAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useRef } from "react"
@@ -21,6 +22,13 @@ export type AccordionItem = {
   isDisabled?: boolean
   key: string
   label: ReactNode
+}
+
+/** A section as one agent read sees it. */
+type Section = {
+  isDisabled: boolean
+  key: string
+  name: AgentName
 }
 
 export type AccordionProps = {
@@ -213,35 +221,56 @@ export const Accordion = ({
       picker.getState(),
     )
 
-  /** Each section's name and policy, read once for both uses. */
-  const readSections = () =>
-    items.map((item) => ({
-      isDisabled: item.isDisabled === true,
-      key: item.key,
-      name: readRenderedName(
-        headerElements.current,
-        item.key,
-      ),
+  /** Each section's name and policy, each item field read once. */
+  const readSections = (): Section[] =>
+    items.map(({ isDisabled, key }) => ({
+      isDisabled: isDisabled === true,
+      key,
+      name: readRenderedName(headerElements.current, key),
     }))
+
+  /**
+   * The sections, captured once a read. A read calls `getElement`
+   * first, once, and then the fields, so `getChoices` and `read` share
+   * one capture: two would read each item twice, and a getter could
+   * answer twice differently. A capture that failed fails both.
+   */
+  const sections = useRef<Section[] | null>(null)
+
+  const readCapturedSections = () => {
+    if (!sections.current) {
+      throw new Error("The sections could not be read.")
+    }
+
+    return sections.current
+  }
 
   const agentNode = useAgentEntry({
     component: "Accordion",
     // The value is the open sections' names, so a name is the value.
     getChoices: () =>
-      readSections().map(({ isDisabled, name }) =>
+      readCapturedSections().map(({ isDisabled, name }) =>
         toRenderedChoice({
           isDisabled,
           name,
           value: name.text,
         }),
       ),
-    getElement: () => rootRef.current,
+    getElement: () => {
+      try {
+        sections.current = readSections()
+      } catch {
+        sections.current = null
+      }
+
+      return rootRef.current
+    },
     kind: isMultiple ? "multiplePicker" : "visibilityGroup",
     ...(label === undefined ? {} : { label }),
     ownership: "component",
     read: () => {
       const names = new Map(
-        readSections().map(({ key, name }) => [
+        readCapturedSections().map(({ key, name }) => [
           key,
           name.text,
         ]),
@@ -259,6 +288,10 @@ export const Accordion = ({
       return isMultiple ? open : (open[0] ?? null)
     },
   })
+
+  /** A section's place callback, with its key taken at render. */
+  const toShownReader = (key: string) => () =>
+    readExpanded().has(key)
 
   // A name needs a role to hang on: a named group of disclosure
   // sections. Not a `<fieldset>`, which is a form-control grouping
@@ -286,9 +319,7 @@ export const Accordion = ({
           item={item}
           key={item.key}
           agentOwner={agentNode}
-          getIsAgentShown={() =>
-            readExpanded().has(item.key)
-          }
+          getIsAgentShown={toShownReader(item.key)}
           onToggle={
             isMultiple ? picker.toggle : group.toggle
           }

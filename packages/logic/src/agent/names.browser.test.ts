@@ -9,14 +9,55 @@ import { afterEach, expect, test } from "vitest"
 
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
-import type { AgentNameContext } from "./nameReader.ts"
+import type { AgentName } from "./nameReader.ts"
 import { readNameFromDom } from "./names.ts"
 
 /** The name's text, which most tests check. */
-const readAgentName = (
+const readAgentName = (element: Element) =>
+  readNameFromDom(element).text
+
+/**
+ * `element`'s name, read inside a bridge's read under a region that
+ * names `roots`, as a component's `getChoices` would read it.
+ */
+const readNameInRead = (
   element: Element,
-  context?: AgentNameContext,
-) => readNameFromDom(element, context).text
+  roots: readonly ShadowRoot[],
+) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const region = registry.registerRegion({
+    getShadowRoots: () => roots,
+  })
+
+  let name: AgentName | undefined
+
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices: () => {
+        name = readNameFromDom(element)
+
+        return []
+      },
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "",
+    },
+    { parent: region.node },
+  )
+
+  createAgentBridge(registry).snapshot()
+
+  if (!name) {
+    throw new Error("The read named nothing.")
+  }
+
+  return name
+}
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -204,7 +245,7 @@ test("a node no slot takes does not render, so it gives nothing", () => {
   expect(readAgentName(button)).toBe("Shown")
 })
 
-test("a closed root needs the component's context: its slot is found through the root", () => {
+test("a closed root needs its region's roots: its slot is found through the root", () => {
   const { button, root } = createHost(
     "closed",
     `<span>Plan </span><span hidden><slot></slot></span>`,
@@ -212,13 +253,14 @@ test("a closed root needs the component's context: its slot is found through the
   )
 
   // Without the root, code outside cannot see the slot, so it reads
-  // the light DOM as it stands. The component that made the root
-  // passes it, and the text takes its slot's hidden wrapper.
+  // the light DOM as it stands. A region names the root, the read
+  // resolves it, and the text takes its slot's hidden wrapper.
   expect(readAgentName(button)).toBe("Secret tier")
 
-  expect(readAgentName(button, { roots: [root] })).toBe(
-    "Plan",
-  )
+  expect(readNameInRead(button, [root])).toEqual({
+    hasHiddenText: true,
+    text: "Plan",
+  })
 })
 
 test("an element inside a hidden iframe's <iframe> gives nothing", () => {
@@ -661,9 +703,7 @@ test("a control's own aria-label is checked like any other source", async () => 
 
     button.setAttribute("aria-label", "direct-token")
 
-    expect(readAgentName(button, { roots: [root] })).toBe(
-      "",
-    )
+    expect(readNameInRead(button, [root]).text).toBe("")
   }
 })
 
@@ -737,4 +777,185 @@ test("two sources of the same text that swap which is hidden during the read thr
   createAgentBridge(registry).snapshot()
 
   expect(reads).toBe(2)
+})
+
+test("a name read inside a read uses the closed roots its regions name, so a tab's hidden slot stays hidden", async () => {
+  const { button, root } = createHost(
+    "closed",
+    `<slot></slot><span hidden><slot name="secret"></slot></span>`,
+    `Public <span slot="secret">closed-token</span>`,
+  )
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const region = registry.registerRegion({
+    getShadowRoots: () => [root],
+  })
+
+  // A component names its tab as the ui package does: with no roots
+  // of its own.
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices: () => [
+        { label: readAgentName(button), value: "one" },
+      ],
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "one",
+    },
+    { parent: region.node },
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  const output = JSON.stringify([
+    bridge.snapshot(),
+    await bridge.query({ within: "Sections" }),
+  ])
+
+  expect(output).toContain('"label":"Public"')
+
+  expect(output).not.toMatch(/closed-token/)
+})
+
+test("CSS hiding is excused only when the control itself is hidden the same way", () => {
+  const container = mount(`
+    <div style="visibility: hidden">
+      <span id="sibling">sibling-token</span>
+      <button id="shown" style="visibility: visible" aria-labelledby="sibling">Own text</button>
+      <button id="hidden-too" aria-labelledby="sibling">Own text</button>
+    </div>
+  `)
+
+  // The wrapper hides the source but not the control: no excuse.
+  expect(
+    readNameFromDom(find(container, "#shown")),
+  ).toEqual({
+    hasHiddenText: true,
+    text: "Own text",
+  })
+
+  // The control takes the same hiding: a closed panel.
+  expect(
+    readAgentName(find(container, "#hidden-too")),
+  ).toBe("sibling-token")
+})
+
+test("content-visibility: hidden hides the content below it, and a control under it keeps its name", () => {
+  const container = mount(`
+    <button id="direct">Report<span style="content-visibility: hidden"> cv-token</span></button>
+    <button id="nested">Report<span style="content-visibility: hidden"><span> cv-token</span></span></button>
+    <button id="own" style="content-visibility: hidden">cv-token</button>
+    <div style="content-visibility: hidden"><button id="in-panel">Billing</button></div>
+    <div style="content-visibility: hidden"><span id="other">cv-token</span></div>
+    <button id="by-other" aria-labelledby="other">Own text</button>
+  `)
+
+  for (const id of ["#direct", "#nested"]) {
+    expect(readNameFromDom(find(container, id))).toEqual({
+      hasHiddenText: true,
+      text: "Report",
+    })
+  }
+
+  // The control's own content is skipped.
+  expect(readAgentName(find(container, "#own"))).toBe("")
+
+  expect(readAgentName(find(container, "#in-panel"))).toBe(
+    "Billing",
+  )
+
+  expect(readAgentName(find(container, "#by-other"))).toBe(
+    "Own text",
+  )
+})
+
+test("a hidden control has a hidden name, whatever names it from outside", () => {
+  const container = mount(`
+    <span id="public">Public</span>
+    <div data-agent-hidden><button id="marked" aria-labelledby="public">x</button></div>
+  `)
+
+  expect(
+    readNameFromDom(find(container, "#marked")),
+  ).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+
+  // A light-DOM control no slot takes does not render.
+  const host = container.appendChild(
+    document.createElement("div"),
+  )
+
+  host.attachShadow({
+    mode: "open",
+  }).innerHTML = `<slot name="other"></slot>`
+
+  const unslotted = host.appendChild(
+    document.createElement("button"),
+  )
+
+  unslotted.setAttribute("aria-labelledby", "public")
+
+  expect(readNameFromDom(unslotted)).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+})
+
+test("a value or a choice value that spells a name's hidden text is withheld, and the public label stays", async () => {
+  const container = mount(`
+    <button id="tab">General <span data-agent-hidden>partial-key</span></button>
+    <button id="other">Other</button>
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readAgentName(find(container, "#tab")),
+        value: "partial-key",
+      },
+      {
+        label: readAgentName(find(container, "#other")),
+        value: "other",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "partial-key",
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  const snapshot = bridge.snapshot()
+
+  expect(snapshot).toMatchObject([
+    {
+      choices: [
+        { isValueWithheld: true, label: "General" },
+        { label: "Other", value: "other" },
+      ],
+      isValueWithheld: true,
+      label: "Sections",
+    },
+  ])
+
+  const output = JSON.stringify([
+    snapshot,
+    await bridge.query({ within: "Sections" }),
+    await bridge.query({ text: "General" }),
+  ])
+
+  expect(output).not.toMatch(/partial/)
 })

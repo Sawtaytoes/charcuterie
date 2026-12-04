@@ -344,7 +344,7 @@ export const createAgentBridge = (
       (choice) =>
         text === undefined ||
         getHasText(choice.label, text) ||
-        getHasText(choice.value, text),
+        getHasText(choice.value ?? "", text),
     )
 
     if (entry.isSecret || choices.length === 0) {

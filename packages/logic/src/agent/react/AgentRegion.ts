@@ -20,8 +20,11 @@ export type AgentRegionProps =
   ComponentPropsWithoutRef<"div"> & {
     /**
      * The closed shadow roots a component inside made, so a mark in
-     * one covers what its slots render. See `AgentRegionDescriptor`.
-     * A new function re-registers the region, so keep it stable.
+     * one covers what its slots render. Return the roots as they are
+     * when it is called, and throw when it cannot tell: a throw
+     * withholds everything inside, and a stale list exposes it. See
+     * `AgentRegionDescriptor`. A new function re-registers the region,
+     * so keep it stable.
      */
     getShadowRoots?: () => readonly ShadowRoot[]
     /** Everything inside is left out of every output, as if it were not there. */

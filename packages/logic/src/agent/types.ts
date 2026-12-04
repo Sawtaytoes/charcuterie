@@ -137,8 +137,17 @@ export type AgentRegionDescriptor = {
   /**
    * The **closed** shadow roots the component made, so a mark inside
    * one, such as a hidden wrapper around a slot, covers the nodes that
-   * slot renders. Code outside a closed root cannot find its slots. An
-   * open root needs no entry.
+   * slot renders, and a name built from one leaves out what it hides.
+   * Code outside a closed root cannot find its slots. An open root
+   * needs no entry.
+   *
+   * Each read calls it once, before any other callback, and every
+   * mark, part mark, and name in that read uses what it returns. It
+   * must return the roots **as they are when it is called**, and
+   * **throw when it cannot tell**: a throw withholds every entry under
+   * the region. A stale list is worse than a throw. A root it leaves
+   * out is read as if it were not there, so the nodes its slots hide
+   * read as shown, and the entries under them can be read.
    */
   getShadowRoots?: () => readonly ShadowRoot[]
 }
@@ -232,8 +241,14 @@ export type AgentBridgeOptions = {
 
 export type AgentOutputChoice = {
   isDisabled?: true
+  /**
+   * The value spells text the page hid, so it is left out. Choose the
+   * choice by its label.
+   */
+  isValueWithheld?: true
   label: string
-  value: string
+  /** Left out when `isValueWithheld`. */
+  value?: string
 }
 
 export type AgentSnapshotEntry = {

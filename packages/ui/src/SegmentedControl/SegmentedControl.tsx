@@ -143,15 +143,17 @@ export const SegmentedControl = ({
 
   useAgentEntry({
     component: "SegmentedControl",
+    // Each item's fields once a read: a getter read twice could
+    // answer twice differently.
     getChoices: () =>
-      items.map((item) =>
+      items.map(({ isDisabled, value }) =>
         toRenderedChoice({
-          isDisabled: item.isDisabled,
+          isDisabled,
           name: readRenderedName(
             optionElements.current,
-            item.value,
+            value,
           ),
-          value: item.value,
+          value,
         }),
       ),
     getElement: () => groupRef.current,

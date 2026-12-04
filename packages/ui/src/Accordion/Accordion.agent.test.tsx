@@ -2,8 +2,10 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  countFieldReads,
   expectExposed,
   expectExposedUnmarked,
+  expectFieldsReadOnce,
   findEntry,
   readEntries,
   readEveryOutput,
@@ -362,3 +364,26 @@ test("read-denied: the accordion and what its sections hold are left out", async
 
   await page.unmount()
 })
+
+test.each([false, true])(
+  "one read reads each item's fields once, shared by every callback (multiple: %s)",
+  async (isMultiple) => {
+    const counted = countFieldReads(ITEMS)
+
+    const page = await renderForAgent(
+      <Accordion
+        expandedKeys={["push"]}
+        isMultiple={isMultiple}
+        items={counted.items}
+        label="Notifications"
+      />,
+    )
+
+    expectFieldsReadOnce(page, counted, ITEMS, [
+      "isDisabled",
+      "key",
+    ])
+
+    await page.unmount()
+  },
+)

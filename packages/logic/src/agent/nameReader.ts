@@ -9,16 +9,6 @@
  * delegate alone. Framework-free.
  */
 
-export type AgentNameContext = {
-  /**
-   * The **closed** shadow roots a component made. Code outside a
-   * closed root cannot learn which slot a node is assigned to, or walk
-   * the tree inside it, so the component says where its text sits. An
-   * open root needs no entry.
-   */
-  roots?: readonly ShadowRoot[]
-}
-
 /**
  * A name an agent may see, and whether hidden text was left out of
  * it. `text` is `""` when nothing shown names the element. Then
@@ -36,10 +26,7 @@ export type AgentName = {
   text: string
 }
 
-type NameReader = (
-  element: Element,
-  context?: AgentNameContext,
-) => AgentName
+type NameReader = (element: Element) => AgentName
 
 /** Before a bridge exists, nothing can be known, so it counts as hidden. */
 const NO_BRIDGE_NAME: AgentName = Object.freeze({
@@ -67,9 +54,10 @@ export const installNameReader = (reader: NameReader) => {
  * with the engine, `@charcuterie/logic/agent`, so until an app creates
  * a bridge, which every read needs, the text is `""` and counts as
  * hidden.
+ *
+ * A closed shadow root's slots are found through the roots its
+ * region names: see `getShadowRoots` on `AgentRegion`.
  */
 export const readAgentName = (
   element: Element,
-  context?: AgentNameContext,
-): AgentName =>
-  installed?.(element, context) ?? NO_BRIDGE_NAME
+): AgentName => installed?.(element) ?? NO_BRIDGE_NAME

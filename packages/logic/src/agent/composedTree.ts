@@ -1,15 +1,17 @@
 /**
- * The tree a person sees, which both a name's sources and an element's
- * marks are judged by. A slotted node renders under the slot it is
- * assigned to, then that slot's shadow tree, then the shadow host; a
- * same-origin iframe's document renders under its `<iframe>`. A node a
- * shadow root assigns to no slot does not render, and neither does a
- * slot's fallback content while nodes are assigned to the slot.
+ * The tree a person sees, and the one check of whether a node in it is
+ * exposed, which names, entry marks, and a composite's part marks all
+ * use. A slotted node renders under the slot it is assigned to, then
+ * that slot's shadow tree, then the shadow host; a same-origin
+ * iframe's document renders under its `<iframe>`. A node a shadow root
+ * assigns to no slot does not render, and neither does a slot's
+ * fallback content while nodes are assigned to the slot.
  *
  * Code outside a **closed** shadow root cannot learn which slot a node
- * is assigned to, so the component that made the root names it in
- * `roots`. Framework-free; it reads the DOM and runs no page callback.
- * Part of the engine: `createAgentBridge` installs it for mark checks.
+ * is assigned to, so the regions that hold one name it, and each read
+ * resolves those roots once (see `getShadowRoots`). Framework-free; it
+ * reads the DOM and runs no page callback. Part of the engine:
+ * `createAgentBridge` installs it for mark checks.
  */
 
 const ELEMENT_NODE = 1
@@ -183,6 +185,147 @@ export const getComposedChain = (
   return { elements, isRendered: current === null }
 }
 
+/** What one exposure check knows: the read's roots, and the control. */
+export type Exposure = {
+  /** The element named, or the element whose marks are read. */
+  control: Element
+  /** The control and every element it renders under. */
+  controlChain: ReadonlySet<Element>
+  roots: ShadowRoots
+}
+
+export const createExposure = (
+  control: Element,
+  roots: ShadowRoots,
+): Exposure => ({
+  control,
+  controlChain: new Set(
+    getComposedChain(control, roots).elements,
+  ),
+  roots,
+})
+
+const getIsHiddenFromPeople = (element: Element) =>
+  element.hasAttribute("hidden") ||
+  element.getAttribute("aria-hidden") === "true"
+
+const readStyle = (element: Element) => {
+  const style =
+    element.ownerDocument.defaultView?.getComputedStyle(
+      element,
+    )
+
+  if (!style) {
+    throw new Error("no computed style")
+  }
+
+  return style
+}
+
+/**
+ * Whether `node` is exposed: whether its text may name the control, or,
+ * for the control itself, whether it and its marks are shown at all.
+ * The one check every name source, entry mark, and part mark uses.
+ *
+ * - A node that does not render, or that renders under
+ *   `data-agent-hidden`, is never exposed, the control included.
+ * - `hidden`, `aria-hidden="true"`, `display: none`,
+ *   `visibility: hidden`, and `content-visibility: hidden` hide a
+ *   node, **unless the control itself is hidden the same way**, as a
+ *   control in a closed tab panel is: then that hiding hides the
+ *   whole control, not its name. Hiding the control shares is hiding
+ *   on an element it renders under. For `visibility`, which a
+ *   descendant can undo, the control's own computed `visibility` must
+ *   be hidden too, and the node must take its `visibility` from the
+ *   control's chain unchanged. `content-visibility` hides an element's
+ *   content, not the element, so it is shared only above the control.
+ *   So for the control itself, no CSS hides it.
+ *
+ * Accessible-name rules let an `aria-labelledby` target give its text
+ * even when it is hidden. This is stricter on purpose: hidden text is
+ * private, so it names nothing. A style or a slot that cannot be read
+ * hides.
+ */
+export const getIsSourceExposed = (
+  node: Node,
+  { control, controlChain, roots }: Exposure,
+): boolean => {
+  try {
+    const { elements, isRendered } = getComposedChain(
+      node,
+      roots,
+    )
+
+    if (
+      !isRendered ||
+      elements.some((element) =>
+        element.hasAttribute("data-agent-hidden"),
+      )
+    ) {
+      return false
+    }
+
+    if (node === control) {
+      return true
+    }
+
+    // Between the node and the control's chain.
+    const own = elements.filter(
+      (element) => !controlChain.has(element),
+    )
+
+    if (
+      own.some(
+        (element) =>
+          getIsHiddenFromPeople(element) ||
+          readStyle(element).display === "none",
+      )
+    ) {
+      return false
+    }
+
+    // Content is skipped below the element that says so: shared only
+    // when that element is above the control too.
+    if (
+      [...own, control].some(
+        (element) =>
+          element !== node &&
+          elements.includes(element) &&
+          readStyle(element).contentVisibility === "hidden",
+      )
+    ) {
+      return false
+    }
+
+    const [start] = elements
+
+    if (
+      !start ||
+      readStyle(start).visibility === "visible"
+    ) {
+      return true
+    }
+
+    // Hidden at the node. Shown only when the control is hidden too,
+    // and the node takes its chain's `visibility` unchanged.
+    const boundary = elements.find((element) =>
+      controlChain.has(element),
+    )
+
+    return (
+      boundary !== undefined &&
+      readStyle(control).visibility !== "visible" &&
+      readStyle(boundary).visibility !== "visible" &&
+      own.every(
+        (element) =>
+          readStyle(element).visibility !== "visible",
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
 /** A mark on an element `element` renders under, in the composed tree. */
 const getHasComposedMark = (
   element: unknown,
@@ -194,7 +337,28 @@ const getHasComposedMark = (
     one.matches(selectors),
   )
 
+/**
+ * An element that is not exposed by its own marks and slot: under
+ * `data-agent-hidden`, or not rendered. CSS never hides the element
+ * itself; see `getIsSourceExposed`.
+ */
+const getIsComposedHidden = (
+  element: unknown,
+  roots: ShadowRoots,
+) =>
+  getIsNode(element) &&
+  getIsElement(element) &&
+  // The control's chain is used only for other nodes.
+  !getIsSourceExposed(element, {
+    control: element,
+    controlChain: new Set(),
+    roots,
+  })
+
 /** Makes mark checks follow the composed tree. Idempotent. */
 export const installComposedTree = () => {
-  installComposedMarks(getHasComposedMark)
+  installComposedMarks({
+    getHasMark: getHasComposedMark,
+    getIsHidden: getIsComposedHidden,
+  })
 }

@@ -223,3 +223,67 @@ export const expectHiddenChoiceWithheld = async (
     ]),
   ).not.toMatch(/private|record/i)
 }
+
+/**
+ * `items` with every field behind a getter that counts its reads, so a
+ * test can check what one agent read reads. A getter read twice in one
+ * read could answer twice differently.
+ */
+export const countFieldReads = <Item extends object>(
+  items: readonly Item[],
+) => {
+  const counts = new Map<string, number>()
+
+  const toCounted = (item: Item, index: number) => {
+    const counted = {}
+
+    for (const [field, value] of Object.entries(item)) {
+      Object.defineProperty(counted, field, {
+        enumerable: true,
+        get: () => {
+          const name = `${index}.${field}`
+
+          counts.set(name, (counts.get(name) ?? 0) + 1)
+
+          return value
+        },
+      })
+    }
+
+    return counted as Item
+  }
+
+  return {
+    getCounts: () => Object.fromEntries(counts),
+    items: items.map(toCounted),
+    reset: () => {
+      counts.clear()
+    },
+  }
+}
+
+/**
+ * One snapshot reads each of `fields`, on every item that has it,
+ * exactly once, and no other field: a component shares what it read
+ * across its callbacks within a read.
+ */
+export const expectFieldsReadOnce = <Item extends object>(
+  page: AgentPage,
+  counted: ReturnType<typeof countFieldReads<Item>>,
+  items: readonly Item[],
+  fields: readonly string[],
+) => {
+  counted.reset()
+
+  page.bridge().snapshot()
+
+  const expected = Object.fromEntries(
+    items.flatMap((item, index) =>
+      fields
+        .filter((field) => Object.hasOwn(item, field))
+        .map((field) => [`${index}.${field}`, 1]),
+    ),
+  )
+
+  expect(counted.getCounts()).toEqual(expected)
+}

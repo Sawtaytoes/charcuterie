@@ -12,11 +12,19 @@ import type { AgentElement } from "./types.ts"
 /** Closed shadow roots a component named, so their slots can be found. */
 export type ShadowRoots = readonly ShadowRoot[] | undefined
 
-type ComposedMatcher = (
-  element: AgentElement,
-  selectors: string,
-  roots: ShadowRoots,
-) => boolean
+type ComposedMarks = {
+  /** A mark on an element `element` renders under. */
+  getHasMark: (
+    element: AgentElement,
+    selectors: string,
+    roots: ShadowRoots,
+  ) => boolean
+  /** `element` does not render, or renders under `data-agent-hidden`. */
+  getIsHidden: (
+    element: AgentElement,
+    roots: ShadowRoots,
+  ) => boolean
+}
 
 /**
  * The composed-tree half of a mark check, which `createAgentBridge`
@@ -24,12 +32,12 @@ type ComposedMatcher = (
  * inside a read, which needs a bridge, so a page without one does not
  * pay for the walk.
  */
-let composedMatcher: ComposedMatcher | null = null
+let composedMarks: ComposedMarks | null = null
 
 export const installComposedMarks = (
-  matcher: ComposedMatcher,
+  marks: ComposedMarks,
 ) => {
-  composedMatcher = matcher
+  composedMarks = marks
 }
 
 /** Every `cc-` token is secret too; see `getIsImplicitlySecret`. */
@@ -122,32 +130,29 @@ const getClosestAcrossRoots = (
 }
 
 /**
- * Whether a mark covers `element`: on it or a DOM ancestor, across
- * shadow hosts and iframes, **or** on an element it renders under in
- * the composed tree, such as a hidden wrapper around the slot it is
- * assigned to. A closed root's slots are found through `roots`.
- * Either path is enough, so a node no slot renders keeps the marks
- * above it.
+ * Marks cover `element` from it or a DOM ancestor, across shadow hosts
+ * and iframes, **or** from an element it renders under in the composed
+ * tree, such as a hidden wrapper around the slot it is assigned to.
+ * Either path is enough. An element that does not render is hidden: see
+ * `getIsSourceExposed`, the check names use too. A closed root's slots
+ * are found through the read's roots.
  */
-const getHasMark = (
-  element: AgentElement,
-  selectors: string,
-  roots: ShadowRoots,
-) =>
-  getClosestAcrossRoots(element, selectors) != null ||
-  composedMatcher?.(element, selectors, roots) === true
-
 const readDomMarks = (
   element: AgentElement,
   roots: ShadowRoots,
 ): DomMarks => ({
-  isHidden: getHasMark(
-    element,
-    "[data-agent-hidden]",
-    roots,
-  ),
+  isHidden:
+    getClosestAcrossRoots(element, "[data-agent-hidden]") !=
+      null ||
+    composedMarks?.getIsHidden(element, roots) === true,
   isSecret:
-    getHasMark(element, "[data-agent-secret]", roots) ||
+    getClosestAcrossRoots(element, "[data-agent-secret]") !=
+      null ||
+    composedMarks?.getHasMark(
+      element,
+      "[data-agent-secret]",
+      roots,
+    ) === true ||
     getIsImplicitlySecret(element),
 })
 
@@ -165,9 +170,13 @@ type OtherSample = {
 
 type PageLog = {
   first: Map<AgentElement, Sample>
+  /** Text a name left out because it was hidden, for this read only. */
+  hiddenTexts: Set<string>
   isInconsistent: boolean
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
+  /** The closed roots the read's regions name, resolved once. */
+  roots: readonly ShadowRoot[]
 }
 
 /** What the running read sampled; `null` outside a read. */
@@ -182,15 +191,44 @@ const getIsConnected = (element: AgentElement): unknown =>
   (element as { isConnected?: unknown }).isConnected
 
 /**
+ * Sets the closed roots for the running read, which every mark and
+ * name in it uses, and each check at its end. The read resolves them
+ * once, before any other callback. Outside a read, it does nothing.
+ */
+export const setReadRoots = (
+  roots: readonly ShadowRoot[],
+) => {
+  if (log) {
+    log.roots = roots
+  }
+}
+
+/** The running read's closed roots; none outside a read. */
+export const getReadRoots = (): readonly ShadowRoot[] =>
+  log?.roots ?? []
+
+/**
+ * Keeps text a name left out because it was hidden, for the rest of
+ * the read. It never leaves the engine: a value that spells it is
+ * withheld. Outside a read, it does nothing.
+ */
+export const noteHiddenText = (text: string) => {
+  log?.hiddenTexts.add(text)
+}
+
+/** The hidden text the running read's names left out so far. */
+export const getHiddenTexts = (): ReadonlySet<string> =>
+  log?.hiddenTexts ?? new Set()
+
+/**
  * Marks an element takes from its DOM ancestors, itself included, and
  * from every shadow host and iframe that holds it. Inside `watchPage`,
  * each sample is logged, so the read can tell whether a mark changed
  * while it ran.
  */
-export const getDomMarks = (
-  element: AgentElement,
-  roots?: ShadowRoots,
-) => {
+export const getDomMarks = (element: AgentElement) => {
+  const roots = getReadRoots()
+
   const marks = readDomMarks(element, roots)
 
   if (log) {
@@ -334,8 +372,10 @@ export const watchPage = <Value>(
 
   const current: PageLog = {
     first: new Map(),
+    hiddenTexts: new Set(),
     isInconsistent: false,
     others: new Map(),
+    roots: [],
   }
 
   const takeChanges = observeDocument()

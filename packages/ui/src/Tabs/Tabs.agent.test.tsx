@@ -2,8 +2,10 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  countFieldReads,
   expectExposed,
   expectExposedUnmarked,
+  expectFieldsReadOnce,
   expectHiddenChoiceWithheld,
   findEntry,
   readEntries,
@@ -21,41 +23,38 @@ import { Tabs } from "./Tabs.tsx"
  * A bar whose second tab's label holds hidden text, and whose first
  * panel holds a control of its own.
  */
-const BayTabs = () => (
-  <Tabs
-    label="Bay 3"
-    tabs={[
-      {
-        content: (
-          <RadioGroup
-            items={[
-              { label: "Fast", value: "fast" },
-              { label: "Careful", value: "careful" },
-            ]}
-            label="Rip speed"
-          />
-        ),
-        key: "settings",
-        label: "Settings",
-      },
-      {
-        content: <p>Log lines</p>,
-        key: "log",
-        label: (
-          <>
-            Log <span data-agent-hidden>Jo Smith</span>
-          </>
-        ),
-      },
-      {
-        content: null,
-        isDisabled: true,
-        key: "history",
-        label: "History",
-      },
-    ]}
-  />
-)
+const BAY_TABS = [
+  {
+    content: (
+      <RadioGroup
+        items={[
+          { label: "Fast", value: "fast" },
+          { label: "Careful", value: "careful" },
+        ]}
+        label="Rip speed"
+      />
+    ),
+    key: "settings",
+    label: "Settings",
+  },
+  {
+    content: <p>Log lines</p>,
+    key: "log",
+    label: (
+      <>
+        Log <span data-agent-hidden>Jo Smith</span>
+      </>
+    ),
+  },
+  {
+    content: null,
+    isDisabled: true,
+    key: "history",
+    label: "History",
+  },
+]
+
+const BayTabs = () => <Tabs label="Bay 3" tabs={BAY_TABS} />
 
 test("the bar is one singlePicker, named by its label, with each tab's shown text as a choice", async () => {
   const page = await renderForAgent(<BayTabs />)
@@ -280,6 +279,21 @@ test("read-denied: the bar and what its panels hold are left out", async () => {
   expect(await readEveryOutput(bridge, NAMES)).not.toMatch(
     /Bay 3|Settings|"Log|History|Rip speed/,
   )
+
+  await page.unmount()
+})
+
+test("one read reads each tab's fields once, shared by the bar and its panels", async () => {
+  const counted = countFieldReads(BAY_TABS)
+
+  const page = await renderForAgent(
+    <Tabs label="Bay 3" tabs={counted.items} />,
+  )
+
+  expectFieldsReadOnce(page, counted, BAY_TABS, [
+    "isDisabled",
+    "key",
+  ])
 
   await page.unmount()
 })

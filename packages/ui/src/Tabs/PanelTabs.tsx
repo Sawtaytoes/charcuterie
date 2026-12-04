@@ -201,15 +201,14 @@ export const PanelTabs = ({
 
   const agentNode = useAgentEntry({
     component: "Tabs",
+    // Each tab's fields once a read: a getter read twice could answer
+    // twice differently.
     getChoices: () =>
-      tabs.map((tab) =>
+      tabs.map(({ isDisabled, key }) =>
         toRenderedChoice({
-          isDisabled: tab.isDisabled,
-          name: readRenderedName(
-            tabElements.current,
-            tab.key,
-          ),
-          value: tab.key,
+          isDisabled,
+          name: readRenderedName(tabElements.current, key),
+          value: key,
         }),
       ),
     getElement: () => tablistRef.current,
@@ -299,33 +298,35 @@ export const PanelTabs = ({
         ))}
       </div>
 
-      {tabs.map((tab, index) => (
+      {/* The key is taken once, here: a panel's callbacks run inside
+          an agent read, which reads no tab field again. */}
+      {tabs.map(({ content, key }, index) => (
         <div
           aria-labelledby={`${baseId}-tab-${index}`}
-          hidden={shownKey !== tab.key}
+          hidden={shownKey !== key}
           id={`${baseId}-panel-${index}`}
-          key={tab.key}
+          key={key}
           ref={(element) => {
             if (element) {
-              panelElements.current.set(tab.key, element)
+              panelElements.current.set(key, element)
             } else {
-              panelElements.current.delete(tab.key)
+              panelElements.current.delete(key)
             }
           }}
           role="tabpanel"
         >
           <AgentPlaceScope
             getElement={() =>
-              panelElements.current.get(tab.key) ?? null
+              panelElements.current.get(key) ?? null
             }
-            getIsShown={() => readShownKey() === tab.key}
+            getIsShown={() => readShownKey() === key}
             getLabel={() =>
-              readRenderedName(tabElements.current, tab.key)
+              readRenderedName(tabElements.current, key)
                 .text
             }
             owner={agentNode}
           >
-            {tab.content}
+            {content}
           </AgentPlaceScope>
         </div>
       ))}

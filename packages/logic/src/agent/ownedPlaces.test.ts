@@ -586,10 +586,25 @@ test("an owner is read whole before any entry under it calls a callback", () => 
 
         return [{ label: "Billing", value: "Billing" }]
       },
+      getDescription: () => {
+        calls.push("owner getDescription")
+
+        return ""
+      },
       getElement: () => {
         calls.push("owner getElement")
 
         return createElement()
+      },
+      getError: () => {
+        calls.push("owner getError")
+
+        return ""
+      },
+      getIsDisabled: () => {
+        calls.push("owner getIsDisabled")
+
+        return false
       },
       kind: "singlePicker",
       label: "Sections",
@@ -611,13 +626,20 @@ test("an owner is read whole before any entry under it calls a callback", () => 
     call.startsWith("field"),
   )
 
-  expect(firstField).toBeGreaterThan(
-    calls.lastIndexOf("owner getChoices"),
-  )
+  // Pass one's callbacks, and the ones only output needs.
+  for (const call of [
+    "owner getChoices",
+    "owner read",
+    "owner getDescription",
+    "owner getError",
+    "owner getIsDisabled",
+  ]) {
+    expect(calls).toContain(call)
 
-  expect(firstField).toBeGreaterThan(
-    calls.lastIndexOf("owner read"),
-  )
+    expect(firstField).toBeGreaterThan(
+      calls.lastIndexOf(call),
+    )
+  }
 
   // Output keeps mount order: the field first.
   expect(

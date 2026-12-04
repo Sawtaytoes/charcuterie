@@ -12,7 +12,7 @@
 /** The fields of a bridge's snapshot entry these checks read. */
 export type AgentReadableEntry = {
   actions?: readonly string[]
-  choices?: readonly { label: string; value: string }[]
+  choices?: readonly { label: string; value?: string }[]
   kind?: string
   label?: string
   place?: string

@@ -2,8 +2,10 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  countFieldReads,
   expectExposed,
   expectExposedUnmarked,
+  expectFieldsReadOnce,
   expectHiddenChoiceWithheld,
   findEntry,
   readEntries,
@@ -16,24 +18,26 @@ import {
 } from "../testing/index.ts"
 import { SegmentedControl } from "./SegmentedControl.tsx"
 
+const ITEMS = [
+  { label: "List", value: "list" },
+  {
+    label: (
+      <>
+        Board <span aria-hidden="true">▦</span>
+      </>
+    ),
+    value: "board",
+  },
+  {
+    isDisabled: true,
+    label: "Calendar",
+    value: "calendar",
+  },
+]
+
 const View = () => (
   <SegmentedControl
-    items={[
-      { label: "List", value: "list" },
-      {
-        label: (
-          <>
-            Board <span aria-hidden="true">▦</span>
-          </>
-        ),
-        value: "board",
-      },
-      {
-        isDisabled: true,
-        label: "Calendar",
-        value: "calendar",
-      },
-    ]}
+    items={ITEMS}
     label="View"
     selectedValue="board"
   />
@@ -179,6 +183,25 @@ test("read-denied: the group is left out", async () => {
   expect(await readEveryOutput(bridge, NAMES)).not.toMatch(
     /View|List|Board|Calendar/,
   )
+
+  await page.unmount()
+})
+
+test("one read reads each item's fields once", async () => {
+  const counted = countFieldReads(ITEMS)
+
+  const page = await renderForAgent(
+    <SegmentedControl
+      items={counted.items}
+      label="View"
+      selectedValue="board"
+    />,
+  )
+
+  expectFieldsReadOnce(page, counted, ITEMS, [
+    "isDisabled",
+    "value",
+  ])
 
   await page.unmount()
 })

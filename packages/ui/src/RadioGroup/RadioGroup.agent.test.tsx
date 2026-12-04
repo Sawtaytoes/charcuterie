@@ -2,8 +2,10 @@ import { act } from "react"
 import { expect, test } from "vitest"
 
 import {
+  countFieldReads,
   expectExposed,
   expectExposedUnmarked,
+  expectFieldsReadOnce,
   expectHiddenChoiceWithheld,
   findEntry,
   readEntries,
@@ -16,6 +18,19 @@ import {
 } from "../testing/index.ts"
 import { RadioGroup } from "./RadioGroup.tsx"
 
+const ITEMS = [
+  { hint: "One seat", label: "Solo", value: "solo" },
+  {
+    hint: (
+      <>
+        Billed to <span data-agent-hidden>card 4242</span>
+      </>
+    ),
+    label: "Team",
+    value: "team",
+  },
+]
+
 const Plan = ({
   isReadOnly = false,
 }: {
@@ -24,19 +39,7 @@ const Plan = ({
   <RadioGroup
     isReadOnly={isReadOnly}
     itemShape="tile"
-    items={[
-      { hint: "One seat", label: "Solo", value: "solo" },
-      {
-        hint: (
-          <>
-            Billed to{" "}
-            <span data-agent-hidden>card 4242</span>
-          </>
-        ),
-        label: "Team",
-        value: "team",
-      },
-    ]}
+    items={ITEMS}
     label="Plan"
     selectedValue="team"
   />
@@ -195,6 +198,25 @@ test("read-denied: the group is left out", async () => {
   expect(await readEveryOutput(bridge, NAMES)).not.toMatch(
     /Plan|Solo|Team/,
   )
+
+  await page.unmount()
+})
+
+test("one read reads each item's fields once", async () => {
+  const counted = countFieldReads(ITEMS)
+
+  const page = await renderForAgent(
+    <RadioGroup
+      items={counted.items}
+      label="Plan"
+      selectedValue="team"
+    />,
+  )
+
+  expectFieldsReadOnce(page, counted, ITEMS, [
+    "isDisabled",
+    "value",
+  ])
 
   await page.unmount()
 })
