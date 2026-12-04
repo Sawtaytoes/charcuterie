@@ -1394,23 +1394,31 @@ Building the component-owned kinds changed these details. None changes a decisio
    nothing, and neither does a slot's fallback while nodes are assigned to the slot.
    - **One check decides what is exposed.** Every name source, every entry's marks, and every
      composite part's marks go through one function, `getIsSourceExposed`. A node is hidden
-     when it does not render, or when an element it renders under has `data-agent-hidden`,
-     `hidden`, `aria-hidden="true"`, `display: none`, `visibility: hidden`, or
-     `content-visibility: hidden`. A style that cannot be read hides.
-   - **The closed-panel exception applies only when the control itself is hidden the same
-     way.** Hiding on an element the control renders under hides the whole control, not its
-     name, so a field in a closed tab panel keeps its name, and the panel's place says it is
-     not shown. For `visibility`, which a descendant can undo, the control's own computed
-     `visibility` must be hidden too. A visible button inside an invisible wrapper is not
-     excused, so a hidden sibling it references gives nothing. The source must also take its
-     hiding from the ancestor it shares with the control: a source that, or an element between
-     it and that ancestor, also hides it stays hidden, so a closed panel never shows more than
-     an open one. A computed style cannot tell a `visibility` an element sets from one it
-     inherits, so the check reads what the page wrote: the `style` attribute, every rule along
-     the composed tree that matches, and animations. A sheet it cannot read, and a `:host`,
-     `::slotted`, or nested rule that declares `visibility`, count as setting it. `content-visibility` hides an
+     when it is not in its document, when it does not render, when an element it renders
+     under has `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`, or
+     `content-visibility: hidden`, or when its computed `visibility` is not `visible`. A
+     style that cannot be read hides. The check reads attributes and computed styles only,
+     never a stylesheet. A control removed from the page is hidden, so a fresh read leaves
+     its entry out.
+   - **The closed-panel exception applies only at a panel closed with `hidden` or
+     `display: none`.** Hiding on an element the control renders under hides the whole
+     control, not its name, so a field in a closed tab panel keeps its name, and the panel's
+     place says it is not shown. A source under the closed panel gives its text only when
+     nothing between it and the element it shares with the control also hides it: `hidden`,
+     `display: none`, `aria-hidden="true"`, and `data-agent-hidden` there hide it, so a
+     closed panel never shows more than an open one. All of these are read from attributes
+     and computed `display`, with no stylesheet parsed. `content-visibility` hides an
      element's content, so it is shared only above the control. A source in a different
      closed panel gives nothing. So no CSS hides the control's own marks.
+   - **`visibility` always hides a source.** A computed `visibility` of `hidden` or
+     `collapse` withholds a source in any panel, open or closed: a `style`, a rule, and an
+     SVG `visibility` attribute all set it, and a computed value cannot tell which element
+     set it. The cost is a tradeoff the design takes on purpose: **a custom panel that closes
+     with `visibility: hidden` has its DOM-derived names withheld until it opens.** A custom
+     panel should close with `hidden`, as `Tabs` and `Accordion` do. An earlier fix read the
+     page's stylesheets to tell a set `visibility` from an inherited one. It missed SVG's
+     attribute, withheld labels that only inherit, and doubled the time of a 500-entry
+     snapshot, so it was removed.
    - **Stricter than accessible-name rules, on purpose.** Those rules let an explicitly
      referenced `aria-labelledby` target name a control while it is hidden. Here, hidden text
      is private, and the privacy policy wins: it names nothing.

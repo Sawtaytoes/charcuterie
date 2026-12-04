@@ -29,8 +29,13 @@ import {
   globalThis as unknown as Record<string, boolean>
 ).IS_REACT_ACT_ENVIRONMENT = true
 
-/** An element every part and anchor can name; nothing marks it. */
-const anchor = document.createElement("button")
+/**
+ * An element every part and anchor can name; nothing marks it. In the
+ * page: an element taken out of it is hidden.
+ */
+const anchor = document.body.appendChild(
+  document.createElement("button"),
+)
 
 const Entry = ({ label }: { label: string }) => {
   useAgentEntry({

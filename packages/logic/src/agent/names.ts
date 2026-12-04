@@ -16,15 +16,16 @@
  * **Hidden text gives nothing.** Every source, the control's own
  * `aria-label` included, goes through `getIsSourceExposed` in
  * `composedTree.ts`, the one check marks use too. A source is hidden
- * when it does not render, or when an element it renders under in the
- * **composed tree** has `data-agent-hidden`, `hidden`,
- * `aria-hidden="true"`, `display: none`, `visibility: hidden`, or
- * `content-visibility: hidden`. CSS hiding is excused only when the
- * control itself is hidden the same way: a control in a closed tab
- * panel keeps its name, and a source in another closed panel gives
- * nothing. Accessible-name rules let an `aria-labelledby` target name
- * a control while hidden; this does not, because hidden text is
- * private.
+ * when it is not in its document, when it does not render, when an
+ * element it renders under in the **composed tree** has
+ * `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`,
+ * or `content-visibility: hidden`, or when its computed `visibility` is
+ * not `visible`. A closed panel that hides with `hidden` or
+ * `display: none` hides the control, not its name; a source in another
+ * closed panel gives nothing. A panel that closes with `visibility`
+ * withholds its names until it opens. Accessible-name rules let an
+ * `aria-labelledby` target name a control while hidden; this does not,
+ * because hidden text is private.
  *
  * **The control is checked first.** A control that does not render,
  * or renders under `data-agent-hidden`, has a hidden name, before any

@@ -420,10 +420,14 @@ const bridge = createAgentBridge(registry)
   with `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`,
   `visibility: hidden`, or `content-visibility: hidden`, along the **composed tree**.
   The walk goes through the slot a node is assigned to, then the shadow host, and from
-  an iframe's document to its `<iframe>`, with the read's closed roots. CSS hiding
-  that the control itself shares, such as a closed tab panel, hides the control, not
-  its name. A control that does not render, or sits under `data-agent-hidden`, has a
-  hidden name, whatever names it from outside. This is stricter than accessible-name
+  an iframe's document to its `<iframe>`, with the read's closed roots. A panel closed
+  with `hidden` or `display: none`, as `Tabs` and `Accordion` close theirs, hides the
+  control, not its name. A computed `visibility` other than `visible` always hides a
+  source, an SVG `visibility` attribute included, so **a custom panel that closes with
+  `visibility: hidden` has its DOM-derived names withheld until it opens. Close a
+  custom panel with `hidden` instead.** A control that is not in the document, does
+  not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
+  from outside, and its entry is left out. This is stricter than accessible-name
   rules, which let an `aria-labelledby` target name a control while hidden. It
   returns `{ text, hasHiddenText }`: `hasHiddenText` says hidden text was left out,
   so a choice whose name is all hidden text can be treated as a hidden choice, while

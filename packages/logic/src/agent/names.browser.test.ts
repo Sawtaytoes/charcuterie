@@ -625,10 +625,14 @@ test("text hidden by CSS gives nothing, as a person's tools see it", async () =>
     text: "Report",
   })
 
-  // Hidden only because the control is: its name stays its name.
-  expect(readAgentName(find(container, "#again"))).toBe(
-    "Shown again",
-  )
+  // `visibility` hides a source in any panel, the control's own
+  // content included; a descendant that shows itself still names it.
+  expect(
+    readNameFromDom(find(container, "#again")),
+  ).toEqual({
+    hasHiddenText: true,
+    text: "again",
+  })
 
   // A descendant can show text a hidden one around it hid.
   expect(readAgentName(find(container, "#rehidden"))).toBe(
@@ -647,7 +651,7 @@ test("text hidden by CSS gives nothing, as a person's tools see it", async () =>
   expect(output).not.toMatch(/token/)
 })
 
-test("a control in a closed panel keeps its name; a source in another closed panel gives nothing", () => {
+test("a control in a panel closed by display keeps its name; one closed by visibility does not; a source in another closed panel gives nothing", () => {
   const container = mount(`
     <div style="display: none">
       <button id="in-panel">Billing</button>
@@ -663,9 +667,11 @@ test("a control in a closed panel keeps its name; a source in another closed pan
     "Billing",
   )
 
+  // The tradeoff the design takes: a panel that closes with
+  // `visibility` withholds its names until it opens.
   expect(
-    readAgentName(find(container, "#in-invisible-panel")),
-  ).toBe("Payroll")
+    readNameFromDom(find(container, "#in-invisible-panel")),
+  ).toEqual({ hasHiddenText: true, text: "" })
 
   expect(readAgentName(find(container, "#by-other"))).toBe(
     "Own text",
@@ -829,7 +835,7 @@ test("a name read inside a read uses the closed roots its regions name, so a tab
   expect(output).not.toMatch(/closed-token/)
 })
 
-test("CSS hiding is excused only when the control itself is hidden the same way", () => {
+test("a source hidden by visibility gives nothing, even when the control is hidden the same way", () => {
   const container = mount(`
     <div style="visibility: hidden">
       <span id="sibling">sibling-token</span>
@@ -838,7 +844,6 @@ test("CSS hiding is excused only when the control itself is hidden the same way"
     </div>
   `)
 
-  // The wrapper hides the source but not the control: no excuse.
   expect(
     readNameFromDom(find(container, "#shown")),
   ).toEqual({
@@ -846,10 +851,9 @@ test("CSS hiding is excused only when the control itself is hidden the same way"
     text: "Own text",
   })
 
-  // The control takes the same hiding: a closed panel.
   expect(
-    readAgentName(find(container, "#hidden-too")),
-  ).toBe("sibling-token")
+    readNameFromDom(find(container, "#hidden-too")),
+  ).toEqual({ hasHiddenText: true, text: "" })
 })
 
 test("content-visibility: hidden hides the content below it, and a control under it keeps its name", () => {
@@ -1043,61 +1047,109 @@ test("hidden text matches a value as the bridge folds names: case, accents, ß, 
   )
 })
 
-test("a source a closed panel hides gives its text only when the panel's hiding is all that hides it", () => {
+test("a closed panel keeps its names only when the panel's hiding is all that hides a source; visibility always hides", () => {
   const container = mount(`
-    <style>.rule-hidden { visibility: hidden }</style>
-    <div id="invisible" style="visibility: hidden">
-      <span id="own-style" style="visibility: hidden">Private phrase</span>
-      <span id="own-rule" class="rule-hidden">Rule phrase</span>
+    <div id="by-attribute" hidden>
       <span id="shared">Shared</span>
-      <button id="by-own-style" aria-labelledby="own-style">Own text</button>
-      <button id="by-own-rule" aria-labelledby="own-rule">Own text</button>
-      <button id="by-shared" aria-labelledby="shared">Own text</button>
-    </div>
-    <div id="none" style="display: none">
+      <span id="inherit" style="visibility: inherit">Inherited</span>
+      <span id="own-hidden" hidden>Private phrase</span>
       <span id="own-none" style="display: none">Private phrase</span>
-      <span id="shared-none">Shared</span>
+      <span id="own-aria" aria-hidden="true">Private phrase</span>
+      <span id="own-marked" data-agent-hidden>Private phrase</span>
+      <span id="own-visibility" style="visibility: hidden">Private phrase</span>
+      <svg><text id="own-svg" visibility="hidden">SVG private phrase</text></svg>
+      <button id="by-shared" aria-labelledby="shared">Own text</button>
+      <button id="by-inherit" aria-labelledby="inherit">Own text</button>
+      <button id="by-own-hidden" aria-labelledby="own-hidden">Own text</button>
       <button id="by-own-none" aria-labelledby="own-none">Own text</button>
+      <button id="by-own-aria" aria-labelledby="own-aria">Own text</button>
+      <button id="by-own-marked" aria-labelledby="own-marked">Own text</button>
+      <button id="by-own-visibility" aria-labelledby="own-visibility">Own text</button>
+      <button id="by-own-svg" aria-labelledby="own-svg">Own text</button>
+    </div>
+    <div id="by-display" style="display: none">
+      <span id="shared-none">Shared</span>
       <button id="by-shared-none" aria-labelledby="shared-none">Own text</button>
+    </div>
+    <div id="by-visibility" style="visibility: hidden">
+      <span id="shared-visibility">Shared</span>
+      <button id="by-shared-visibility" aria-labelledby="shared-visibility">Own text</button>
     </div>
   `)
 
   const hidden = { hasHiddenText: true, text: "Own text" }
 
+  const shared = { hasHiddenText: false, text: "Shared" }
+
+  const expected = {
+    "#by-inherit": {
+      hasHiddenText: false,
+      text: "Inherited",
+    },
+    "#by-own-aria": hidden,
+    "#by-own-hidden": hidden,
+    "#by-own-marked": hidden,
+    "#by-own-none": hidden,
+    "#by-own-svg": hidden,
+    "#by-own-visibility": hidden,
+    "#by-shared": shared,
+    "#by-shared-none": shared,
+  }
+
   const readAll = () =>
     Object.fromEntries(
-      [
-        "#by-own-style",
-        "#by-own-rule",
-        "#by-shared",
-        "#by-own-none",
-        "#by-shared-none",
-      ].map((id) => [
+      Object.keys(expected).map((id) => [
         id,
         readNameFromDom(find(container, id)),
       ]),
     )
 
-  const expected = {
-    "#by-own-none": hidden,
-    "#by-own-rule": hidden,
-    "#by-own-style": hidden,
-    "#by-shared": { hasHiddenText: false, text: "Shared" },
-    "#by-shared-none": {
-      hasHiddenText: false,
-      text: "Shared",
-    },
-  }
-
   // Closed: the panel hides the control and the shared source alike.
   expect(readAll()).toEqual(expected)
 
-  find(container, "#invisible").removeAttribute("style")
+  find(container, "#by-attribute").removeAttribute("hidden")
 
-  find(container, "#none").removeAttribute("style")
+  find(container, "#by-display").removeAttribute("style")
 
   // Open: the same answers, so closing a panel never shows more.
   expect(readAll()).toEqual(expected)
+
+  // A panel that closes with `visibility` withholds its names until
+  // it opens: the computed style cannot say which element hid them.
+  expect(
+    readNameFromDom(
+      find(container, "#by-shared-visibility"),
+    ),
+  ).toEqual({ hasHiddenText: true, text: "" })
+
+  find(container, "#by-visibility").removeAttribute("style")
+
+  expect(
+    readNameFromDom(
+      find(container, "#by-shared-visibility"),
+    ),
+  ).toEqual(shared)
+})
+
+test("SVG's visibility attribute hides a source, in a closed panel and an open one", () => {
+  const container = mount(`
+    <div id="panel" style="visibility: hidden">
+      <svg><text id="svg" visibility="hidden">SVG private phrase</text></svg>
+      <button id="by-svg" aria-labelledby="svg"><span style="visibility: visible">Own text</span></button>
+    </div>
+  `)
+
+  const expected = { hasHiddenText: true, text: "Own text" }
+
+  expect(
+    readNameFromDom(find(container, "#by-svg")),
+  ).toEqual(expected)
+
+  find(container, "#panel").removeAttribute("style")
+
+  expect(
+    readNameFromDom(find(container, "#by-svg")),
+  ).toEqual(expected)
 })
 
 test("hidden text split by inline markup is one word, and a symbol matches in plain text", () => {
@@ -1219,4 +1271,40 @@ test("hidden text a later callback adds in a shadow root is caught when the read
   expect(output).toContain('"label":"General"')
 
   expect(output).not.toMatch(/token/)
+})
+
+test("a control taken out of the page leaves a fresh read", async () => {
+  const container = mount(
+    `<button id="publish" title="Publish">Publish</button>`,
+  )
+
+  const button = find(container, "#publish")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Button",
+    getElement: () => button,
+    getLabel: () => readAgentName(button),
+    kind: "button",
+    ownership: "dom",
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  expect(bridge.snapshot()).toMatchObject([
+    { actions: ["press"], label: "Publish" },
+  ])
+
+  button.remove()
+
+  const output = JSON.stringify([
+    bridge.snapshot(),
+    await bridge.query({ within: "Publish" }),
+    await bridge.query({ text: "Publish" }),
+  ])
+
+  expect(output).not.toMatch(/Publish|press/)
 })

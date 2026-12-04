@@ -222,183 +222,28 @@ const readStyle = (element: Element) => {
   return style
 }
 
-type StyleRuleLike = {
-  cssRules?: CSSRuleList
-  keyText?: unknown
-  selectorText?: unknown
-  style?: CSSStyleDeclaration
-  styleSheet?: CSSStyleSheet | null
-}
-
-const getMatches = (element: Element, selector: string) => {
-  try {
-    return element.matches(selector)
-  } catch {
-    // A pseudo-element selector styles no element itself.
-    return false
-  }
-}
-
-/**
- * A rule in `rules` that may set `element`'s `visibility`. A `:host`
- * or `::slotted` rule, and a nested one, count whenever they declare
- * it: their match cannot be tested from here.
- */
-const getRulesSetVisibility = (
-  rules: CSSRuleList,
-  element: Element,
-  isNested: boolean,
-): boolean =>
-  Array.from(rules).some((one) => {
-    const rule = one as StyleRuleLike
-
-    // A keyframe applies only through an animation, checked apart.
-    if (rule.keyText !== undefined) {
-      return false
-    }
-
-    if (rule.styleSheet !== undefined) {
-      const imported = rule.styleSheet
-
-      return (
-        !imported ||
-        getRulesSetVisibility(
-          imported.cssRules,
-          element,
-          isNested,
-        )
-      )
-    }
-
-    const selector = rule.selectorText
-
-    const isDeclared =
-      rule.style !== undefined &&
-      rule.style.getPropertyValue("visibility") !== ""
-
-    if (
-      isDeclared &&
-      (typeof selector === "string"
-        ? isNested ||
-          /:host|::slotted/.test(selector) ||
-          getMatches(element, selector)
-        : isNested)
-    ) {
-      return true
-    }
-
-    return (
-      rule.cssRules !== undefined &&
-      getRulesSetVisibility(
-        rule.cssRules,
-        element,
-        isNested || typeof selector === "string",
-      )
-    )
-  })
-
-/** The sheets of a document or a shadow root, adopted ones included. */
-const readRootSheets = (root: Node): CSSStyleSheet[] => {
-  const holder = root as {
-    adoptedStyleSheets?: readonly CSSStyleSheet[]
-    styleSheets?: StyleSheetList
-  }
-
-  return [
-    ...(Array.from(
-      holder.styleSheets ?? [],
-    ) as CSSStyleSheet[]),
-    ...(holder.adoptedStyleSheets ?? []),
-  ]
-}
-
-/**
- * Whether the page sets `element`'s own `visibility`, rather than
- * letting it inherit: in its `style` attribute, in a rule of any sheet
- * along its composed tree that matches it, or in an animation. A
- * computed style cannot tell a `hidden` the element sets from one it
- * inherits, so this reads what the page wrote. A sheet that cannot be
- * read counts as setting it.
- */
-const getSetsVisibility = (
-  element: Element,
-  chain: readonly Element[],
-  roots: ShadowRoots,
-) => {
-  if (
-    /visibility/i.test(element.getAttribute("style") ?? "")
-  ) {
-    return true
-  }
-
-  const animations =
-    (
-      element as {
-        getAnimations?: () => readonly Animation[]
-      }
-    ).getAnimations?.() ?? []
-
-  if (
-    animations.some((animation) => {
-      const effect = animation.effect as {
-        getKeyframes?: () => readonly object[]
-      } | null
-
-      return (
-        typeof effect?.getKeyframes !== "function" ||
-        effect
-          .getKeyframes()
-          .some((frame) => "visibility" in frame)
-      )
-    })
-  ) {
-    return true
-  }
-
-  const ownRoot = getOwnRoot(element, roots)
-
-  const scopes = new Set<Node>([
-    ...chain.map((one) => one.getRootNode()),
-    ...(ownRoot ? [ownRoot] : []),
-  ])
-
-  return [...scopes].some((scope) =>
-    readRootSheets(scope).some((sheet) => {
-      try {
-        return getRulesSetVisibility(
-          sheet.cssRules,
-          element,
-          false,
-        )
-      } catch {
-        // Another origin's sheet: what it sets is unknown.
-        return true
-      }
-    }),
-  )
-}
-
 /**
  * Whether `node` is exposed: whether its text may name the control, or,
  * for the control itself, whether it and its marks are shown at all.
- * The one check every name source, entry mark, and part mark uses.
+ * The one check every name source, entry mark, and part mark uses. It
+ * reads attributes and computed styles only, never a stylesheet.
  *
- * - A node that does not render, or that renders under
- *   `data-agent-hidden`, is never exposed, the control included.
- * - `hidden`, `aria-hidden="true"`, `display: none`,
- *   `visibility: hidden`, and `content-visibility: hidden` hide a
- *   node, **unless the control itself is hidden the same way**, as a
- *   control in a closed tab panel is: then that hiding hides the
- *   whole control, not its name. Hiding the control shares is hiding
- *   on an element it renders under. For `visibility`, which a
- *   descendant can undo, the control's own computed `visibility` must
- *   be hidden too, and the node must take its `visibility` from the
- *   control's chain unchanged: no element between them may set its
- *   own, in a `style` attribute, a matching rule, or an animation,
- *   since a source hidden on its own stays hidden when the panel
- *   opens. `content-visibility` hides an element's
- *   content, not the element, so it is shared only above the control.
- *   So for the control itself, no CSS hides it.
+ * - A node that is not in its document, that does not render, or that
+ *   renders under `data-agent-hidden`, is never exposed, the control
+ *   included.
+ * - **A closed panel keeps its names.** `hidden`, `aria-hidden="true"`,
+ *   and `display: none` on an element the control renders under hide
+ *   the whole control, not its name, as a closed tab panel does. On
+ *   an element between the node and the control's chain, they hide the
+ *   node. `content-visibility: hidden` hides an element's content, so
+ *   it is shared only above the control.
+ * - **A computed `visibility` other than `visible` always hides a
+ *   source**, in any panel: a `style`, a rule, or SVG's `visibility`
+ *   attribute all set it, and the computed value cannot tell which
+ *   element set it. So a custom panel that closes with
+ *   `visibility: hidden` has its DOM-derived names withheld until it
+ *   opens; a panel should close with `hidden`.
+ * - For the control itself, no CSS hides it: its marks are its own.
  *
  * Accessible-name rules let an `aria-labelledby` target give its text
  * even when it is hidden. This is stricter on purpose: hidden text is
@@ -410,6 +255,11 @@ export const getIsSourceExposed = (
   { control, controlChain, roots }: Exposure,
 ): boolean => {
   try {
+    // A node taken out of the page is not on it, whatever it says.
+    if (!node.isConnected) {
+      return false
+    }
+
     const { elements, isRendered } = getComposedChain(
       node,
       roots,
@@ -456,31 +306,12 @@ export const getIsSourceExposed = (
       return false
     }
 
+    // `hidden` and `collapse` alike, wherever they come from.
     const [start] = elements
 
-    if (
-      !start ||
-      readStyle(start).visibility === "visible"
-    ) {
-      return true
-    }
-
-    // Hidden at the node. Shown only when the control is hidden too,
-    // and the hiding comes from the ancestor they share: nothing
-    // between the node and it sets `visibility` of its own.
-    const boundary = elements.find((element) =>
-      controlChain.has(element),
-    )
-
     return (
-      boundary !== undefined &&
-      readStyle(control).visibility !== "visible" &&
-      readStyle(boundary).visibility !== "visible" &&
-      own.every(
-        (element) =>
-          readStyle(element).visibility !== "visible" &&
-          !getSetsVisibility(element, elements, roots),
-      )
+      start !== undefined &&
+      readStyle(start).visibility === "visible"
     )
   } catch {
     return false
