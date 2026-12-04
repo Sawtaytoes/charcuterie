@@ -13,7 +13,6 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
-    "src/__fixtures__/**",
     "src/**/*.stories.tsx",
     "src/**/*.storyHelpers.ts",
     "src/**/*.storyHelpers.tsx"

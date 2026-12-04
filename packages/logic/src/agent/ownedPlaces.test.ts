@@ -348,9 +348,10 @@ test("a place above the owner still counts: a secret owner in a closed section i
 
   expect(bridge.snapshot()).toMatchObject([
     {
-      isPlaceWithheld: true,
+      isPlacePartlyWithheld: true,
       isShown: false,
       label: "Card number",
+      place: "Advanced",
     },
     {
       isShown: false,
@@ -698,13 +699,146 @@ test("a masking owner keeps the places above it, so a step can still name them",
     }),
   ).toMatchObject([
     {
-      isPlaceWithheld: true,
+      isPlacePartlyWithheld: true,
       label: "Same child",
       place: "Outer area",
     },
   ])
 
+  // `place` is present, so the whole path is not withheld: 2.14.0's
+  // `isPlaceWithheld` still means `place` is left out.
+  expect(
+    await bridge.query({
+      within: "Outer area > Same child",
+    }),
+  ).not.toMatchObject([{ isPlaceWithheld: true }])
+
   expect(JSON.stringify(bridge.snapshot())).not.toMatch(
     /Private North/,
   )
+})
+
+/** Every object in `output` that has a place flag, with its `place`. */
+const listPlaceFlags = (output: unknown): object[] =>
+  typeof output !== "object" || output === null
+    ? []
+    : [
+        ...("isPlaceWithheld" in output ||
+        "isPlacePartlyWithheld" in output
+          ? [output]
+          : []),
+        ...Object.values(output).flatMap(listPlaceFlags),
+      ]
+
+test("isPlaceWithheld is never set beside a place, and isPlacePartlyWithheld always is", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  // A secret that two safe place names spell when joined.
+  registry.register({
+    component: "Field",
+    isSecret: true,
+    kind: "text",
+    label: "Recovery phrase",
+    ownership: "dom",
+    read: () => "Billing > Settings",
+  })
+
+  const billing = registry.registerPlace({
+    label: "Billing",
+  })
+
+  const settings = registry.registerPlace(
+    { label: "Settings" },
+    { parent: billing.node },
+  )
+
+  registry.register(
+    {
+      component: "Button",
+      kind: "button",
+      label: "Save",
+      ownership: "dom",
+    },
+    { parent: settings.node },
+  )
+
+  // A secret bar with a place above it, and one with none.
+  for (const above of ["Outer area", null]) {
+    const outer =
+      above === null
+        ? null
+        : registry.registerPlace({ label: above })
+
+    const node = registry.createNode()
+
+    const panel = registry.registerPlace(
+      { label: "Private North" },
+      { parent: node },
+    )
+
+    registry.register(
+      {
+        component: "Field",
+        kind: "text",
+        label: `Child of ${above ?? "nothing"}`,
+        ownership: "dom",
+        read: () => "",
+      },
+      { parent: panel.node },
+    )
+
+    registry.register(
+      {
+        component: "Tabs",
+        isSecret: true,
+        kind: "singlePicker",
+        label: `Areas in ${above ?? "nothing"}`,
+        ownership: "component",
+        read: () => "north",
+      },
+      { node, ...(outer ? { parent: outer.node } : {}) },
+    )
+  }
+
+  const bridge = createAgentBridge(registry)
+
+  const flagged = listPlaceFlags([
+    bridge.snapshot(),
+    await bridge.query({ within: "Save" }),
+    await bridge.query({ within: "Child of nothing" }),
+    await bridge.query({ within: "Child of Outer area" }),
+  ])
+
+  // Each kind of withheld path shows up, so the check below has
+  // something to check.
+  expect(flagged).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        isPlaceWithheld: true,
+        label: "Save",
+      }),
+      expect.objectContaining({
+        isPlaceWithheld: true,
+        label: "Child of nothing",
+      }),
+      expect.objectContaining({
+        isPlacePartlyWithheld: true,
+        label: "Child of Outer area",
+        place: "Outer area",
+      }),
+    ]),
+  )
+
+  for (const entry of flagged) {
+    expect(
+      "isPlaceWithheld" in entry && "place" in entry,
+    ).toBe(false)
+
+    expect(
+      !("isPlacePartlyWithheld" in entry) ||
+        ("place" in entry && !("isPlaceWithheld" in entry)),
+    ).toBe(true)
+  }
 })

@@ -16,9 +16,5 @@
     "src/**/*.tsx",
     "scripts/*.ts",
     "*.ts"
-  ],
-  // A consumer's file, compiled by `src/publishedTypes.test.ts` with a
-  // consumer's options: it imports `@charcuterie/ui/src/*.tsx` by name,
-  // which this package's own options reject.
-  "exclude": ["src/__fixtures__"]
+  ]
 }

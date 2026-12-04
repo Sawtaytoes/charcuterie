@@ -23,7 +23,9 @@ export default defineConfig(
       "**/*.d.ts",
       "packages/biome-config/src/__fixtures__/**",
       "packages/eslint-config/src/__fixtures__/**",
-      "packages/ui/src/__fixtures__/**",
+      // A consumer's file, compiled by `publishedTypes.test.ts` with a
+      // consumer's options; no tsconfig here includes it.
+      "packages/ui/fixtures/**",
       "packages/tokens/preview/**",
     ],
   },

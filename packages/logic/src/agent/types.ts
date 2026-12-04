@@ -265,11 +265,16 @@ export type AgentSnapshotEntry = {
   /** The entry's name held a secret value or hidden text, so `label` is empty. Use the ref. */
   isNameWithheld?: true
   /**
-   * Some or all of the place path is withheld. When the path, whole,
-   * held a secret or hidden text, `place` is left out. When the entry
-   * sits under an owner whose value no output shows, such as a secret
-   * `Tabs`, the places below that owner are left out, and `place` keeps
-   * only the places above it, so a step can still name them.
+   * Places below an owner whose value no output shows, such as a secret
+   * `Tabs`, are left out; `place` keeps the ones above, so a step can
+   * still name them. Never set together with `isPlaceWithheld`.
+   */
+  isPlacePartlyWithheld?: true
+  /**
+   * The place path, whole, held a secret or hidden text, so `place` is
+   * left out. A path whose every place sits below an owner whose value
+   * no output shows is withheld the same way. Never set together with
+   * `place`.
    */
   isPlaceWithheld?: true
   isReadOnly?: true

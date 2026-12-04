@@ -28,10 +28,12 @@
  * `aria-labelledby` target name a control while hidden; this does not,
  * because hidden text is private.
  *
- * **The control is checked first.** A control that is not on the page,
- * does not render, or renders under `data-agent-hidden` or
- * `aria-hidden="true"`, has a hidden name, before any source is read:
- * an `aria-labelledby` target outside it cannot make it public.
+ * **A control that cannot be named has an empty name.** A control that
+ * is not on the page, does not render, or renders under
+ * `data-agent-hidden` or `aria-hidden="true"` has a hidden name: an
+ * `aria-labelledby` target outside it cannot make it public. Its
+ * sources are still walked, and all of their text joins the hidden
+ * set, so hiding a name only ever adds to what a value must not spell.
  *
  * **The read's closed roots are used throughout.** A closed root's
  * slots are found through the roots the read resolved from its
@@ -327,7 +329,33 @@ const findById = (element: Element, id: string) => {
   return root.getElementById?.(id) ?? null
 }
 
+/**
+ * The name, or `""` for a control that cannot be named, whatever names
+ * it from outside. Every source is walked either way: a hidden name
+ * adds all of its text to the hidden set, so a value that spells it is
+ * withheld, and the end of the read checks each source again.
+ */
 const computeName = (
+  element: Element,
+  roots: ShadowRoots,
+  sources: Sources,
+): string => {
+  const text = walkName(element, roots, sources)
+
+  if (getIsControlNameable(element, roots)) {
+    return text
+  }
+
+  // The text the name would have shown is hidden too.
+  noteHidden(sources, text)
+
+  sources.hasHiddenText = true
+
+  return ""
+}
+
+/** The name built from shown sources, recording every source it read. */
+const walkName = (
   element: Element,
   roots: ShadowRoots,
   sources: Sources,
@@ -336,14 +364,6 @@ const computeName = (
     excluded: null,
     exposure: createExposure(element, roots),
     sources,
-  }
-
-  // Before any source: a control that is hidden itself has a hidden
-  // name, whatever names it from outside.
-  if (!getIsControlNameable(element, roots)) {
-    sources.hasHiddenText = true
-
-    return ""
   }
 
   addAttribute(sources, element, "aria-labelledby")

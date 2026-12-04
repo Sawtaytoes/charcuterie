@@ -219,16 +219,19 @@ test("without a provider, an entry calls only the hooks it needs", async () => {
   ])
 })
 
-// An entry that owns places adds one state: its node identity, made in
-// render so the places it renders can belong to it, and holding no
-// node without a provider.
-test("without a provider, an entry with a node calls only the hooks it needs", async () => {
-  expect(
-    (await recordRerender((child) => child, NodeProbe))
-      .hooks,
-  ).toEqual([
+// An entry that owns places keeps its node on the latest-ref, so
+// without a provider it calls the same hooks as any entry, and runs no
+// effect on a re-render.
+test("without a provider, an entry with a node calls only the hooks an entry does", async () => {
+  const recordedNode = await recordRerender(
+    (child) => child,
+    NodeProbe,
+  )
+
+  expect(recordedNode.runs).toBe(0)
+
+  expect(recordedNode.hooks).toEqual([
     "useContext",
-    "useState",
     "useRef",
     "useLayoutEffect",
     "useLayoutEffect",

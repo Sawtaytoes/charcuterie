@@ -1,9 +1,12 @@
 import type { AgentNode } from "@charcuterie/logic/agent/react"
 import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
-import { readElementName } from "../agentNames.ts"
+import {
+  findAgentElement,
+  readElementName,
+} from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import { usePresence } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
@@ -53,11 +56,6 @@ export type AccordionSectionProps = {
    * configurable one.
    */
   register: (key: string) => () => void
-  /** Told of the header's element as it mounts and unmounts. */
-  trackElement?: (
-    key: string,
-    element: HTMLButtonElement | null,
-  ) => void
 }
 
 /**
@@ -79,13 +77,10 @@ export const AccordionSection = ({
   onToggle,
   panelId,
   register,
-  trackElement,
 }: AccordionSectionProps): ReactNode => {
   const { isDisabled = false, key, label } = item
 
   const Heading = HEADING_TAG[headingLevel]
-
-  const headerRef = useRef<HTMLButtonElement | null>(null)
 
   const {
     isExiting: isCollapsing,
@@ -144,11 +139,6 @@ export const AccordionSection = ({
           id={id}
           onClick={() => {
             onToggle(key)
-          }}
-          ref={(element) => {
-            headerRef.current = element
-
-            trackElement?.(key, element)
           }}
           type="button"
         >
@@ -253,7 +243,9 @@ export const AccordionSection = ({
                 getIsAgentShown ?? (() => isExpanded)
               }
               getLabel={() =>
-                readElementName(headerRef.current).text
+                readElementName(
+                  findAgentElement(presenceRef.current, id),
+                ).text
               }
               owner={agentOwner}
             >

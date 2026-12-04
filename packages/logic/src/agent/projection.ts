@@ -207,7 +207,16 @@ export type ReadableEntry = {
   isDisabled: boolean
   isMovable: boolean
   isNameWithheld: boolean
-  /** The place path, whole, held a secret or hidden text, so `context.place` is "". */
+  /**
+   * Some places sit below an owner whose value no output shows, so they
+   * are left out, and `context.place` keeps the ones above.
+   */
+  isPlacePartlyWithheld: boolean
+  /**
+   * The place path is withheld, so `context.place` is "": whole, it
+   * held a secret or hidden text, or every place in it sits below an
+   * owner whose value no output shows.
+   */
   isPlaceWithheld: boolean
   isReadOnly: boolean
   isSecret: boolean
@@ -1285,7 +1294,13 @@ const finishEntry = (
       !draft.isDisabled.isOk || draft.isDisabled.value,
     isMovable: fixed.isMovable,
     isNameWithheld,
-    isPlaceWithheld: draft.isPlaceMasked || isPlaceUnsafe,
+    // `place` is present exactly when neither flag is set alone: a
+    // partly withheld path still has places to show.
+    isPlacePartlyWithheld:
+      draft.isPlaceMasked && context.place !== "",
+    isPlaceWithheld:
+      isPlaceUnsafe ||
+      (draft.isPlaceMasked && context.place === ""),
     isReadOnly:
       draft.isReadOnly.isOk && draft.isReadOnly.value,
     isSecret,
@@ -1597,6 +1612,9 @@ export const projectEntry = (
       : {}),
     ...(isPlaceShown && entry.isPlaceWithheld
       ? { isPlaceWithheld: true }
+      : {}),
+    ...(isPlaceShown && entry.isPlacePartlyWithheld
+      ? { isPlacePartlyWithheld: true }
       : {}),
     ...(entry.context.row
       ? { row: entry.context.row }

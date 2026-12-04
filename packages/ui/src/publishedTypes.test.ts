@@ -1,5 +1,5 @@
 /**
- * The published API must not narrow. `src/__fixtures__/oldConsumer.tsx`
+ * The published API must not narrow. `fixtures/oldConsumer.tsx`
  * is a strict consumer written against `@charcuterie/logic` 2.14.0 and
  * `@charcuterie/ui` 4.31.1, and it compiles against them. Every export
  * this branch changed has a usage there, from `./agent`,
@@ -17,9 +17,11 @@ import { join } from "node:path"
 import ts from "typescript"
 import { expect, test } from "vitest"
 
+// Outside `src`, so the package does not ship it.
 const fixture = join(
   import.meta.dirname,
-  "__fixtures__",
+  "..",
+  "fixtures",
   "oldConsumer.tsx",
 )
 

@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 import {
+  findAgentElement,
   readRenderedName,
   toRenderedChoice,
   toRenderedValue,
@@ -109,10 +110,6 @@ export const PanelTabs = ({
 
   const tabElements = useRef(
     new Map<string, HTMLButtonElement>(),
-  )
-
-  const panelElements = useRef(
-    new Map<string, HTMLDivElement>(),
   )
 
   const initialKey =
@@ -303,35 +300,36 @@ export const PanelTabs = ({
       </div>
 
       {/* The key is taken once, here: a panel's callbacks run inside
-          an agent read, which reads no tab field again. */}
+          an agent read, which reads no tab field again. Outside a
+          provider, a panel is only its content. */}
       {tabs.map(({ content, key }, index) => (
         <div
           aria-labelledby={`${baseId}-tab-${index}`}
           hidden={shownKey !== key}
           id={`${baseId}-panel-${index}`}
           key={key}
-          ref={(element) => {
-            if (element) {
-              panelElements.current.set(key, element)
-            } else {
-              panelElements.current.delete(key)
-            }
-          }}
           role="tabpanel"
         >
-          <AgentOwnedPlaceScope
-            getElement={() =>
-              panelElements.current.get(key) ?? null
-            }
-            getIsShown={() => readShownKey() === key}
-            getLabel={() =>
-              readRenderedName(tabElements.current, key)
-                .text
-            }
-            owner={agentNode}
-          >
-            {content}
-          </AgentOwnedPlaceScope>
+          {agentNode === null ? (
+            content
+          ) : (
+            <AgentOwnedPlaceScope
+              getElement={() =>
+                findAgentElement(
+                  tablistRef.current,
+                  `${baseId}-panel-${index}`,
+                )
+              }
+              getIsShown={() => readShownKey() === key}
+              getLabel={() =>
+                readRenderedName(tabElements.current, key)
+                  .text
+              }
+              owner={agentNode}
+            >
+              {content}
+            </AgentOwnedPlaceScope>
+          )}
         </div>
       ))}
     </div>

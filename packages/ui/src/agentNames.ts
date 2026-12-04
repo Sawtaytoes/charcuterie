@@ -24,6 +24,22 @@ export const readElementName = (
   return readAgentName(element)
 }
 
+/**
+ * The element with `id` in the tree `near` sits in, its document or
+ * its shadow root, found when an agent reads: a component keeps no map
+ * of its elements for the bridge, so a page with no provider does no
+ * bookkeeping for it.
+ */
+export const findAgentElement = (
+  near: Element | null,
+  id: string,
+): Element | null =>
+  (
+    near?.getRootNode() as
+      | { getElementById?: (id: string) => Element | null }
+      | undefined
+  )?.getElementById?.(id) ?? null
+
 /** `readElementName` for a member a component tracks by key. */
 export const readRenderedName = (
   elements: ReadonlyMap<string, Element>,

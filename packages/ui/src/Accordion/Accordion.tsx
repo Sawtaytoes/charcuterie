@@ -9,7 +9,8 @@ import type { ReactNode } from "react"
 import { useRef } from "react"
 
 import {
-  readRenderedName,
+  findAgentElement,
+  readElementName,
   toRenderedChoice,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
@@ -169,10 +170,6 @@ export const Accordion = ({
 
   const rootRef = useRef<HTMLDivElement>(null)
 
-  const headerElements = useRef(
-    new Map<string, HTMLButtonElement>(),
-  )
-
   const [initialKey] = expandedKeys ?? []
 
   const group = useVisibilityGroup<string>({
@@ -223,10 +220,15 @@ export const Accordion = ({
 
   /** Each section's name and policy, each item field read once. */
   const readSections = (): Section[] =>
-    items.map(({ isDisabled, key }) => ({
+    items.map(({ isDisabled, key }, index) => ({
       isDisabled: isDisabled === true,
       key,
-      name: readRenderedName(headerElements.current, key),
+      name: readElementName(
+        findAgentElement(
+          rootRef.current,
+          `${baseId}-trigger-${index}`,
+        ),
+      ),
     }))
 
   /**
@@ -318,7 +320,8 @@ export const Accordion = ({
           isExpanded={expanded.has(item.key)}
           item={item}
           key={item.key}
-          agentOwner={agentNode}
+          // Outside a provider, a section is no place.
+          agentOwner={agentNode ?? undefined}
           getIsAgentShown={toShownReader(item.key)}
           onToggle={
             isMultiple ? picker.toggle : group.toggle
@@ -327,13 +330,6 @@ export const Accordion = ({
           register={
             isMultiple ? picker.register : group.register
           }
-          trackElement={(key, element) => {
-            if (element) {
-              headerElements.current.set(key, element)
-            } else {
-              headerElements.current.delete(key)
-            }
-          }}
         />
       ))}
     </div>

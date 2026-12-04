@@ -79,10 +79,7 @@ const sourceFiles = await getSourceFiles(sourceDirectory)
 const componentFiles = sourceFiles.filter(
   (one) =>
     !one.file.endsWith(".test.ts") &&
-    !one.file.endsWith(".test.tsx") &&
-    // A consumer's file that `publishedTypes.test.ts` compiles: it
-    // imports `@charcuterie/ui` as a consumer does.
-    !one.file.startsWith("__fixtures__/"),
+    !one.file.endsWith(".test.tsx"),
 )
 
 /**

@@ -277,9 +277,10 @@ type AgentSnapshotEntry = {
   error?: string               // the control's error text; never for a secret
   hasReadFailure?: true        // a descriptor callback threw; its message is never shown
   isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
-  isPlaceWithheld?: true       // some or all of the path is withheld: all when it held a secret or
-                               // hidden text; below an owner whose value is unshown, with the
-                               // places above that owner kept in place
+  isPlaceWithheld?: true       // the path, whole, held a secret or hidden text, or every place sits
+                               // below an owner whose value is unshown, so place is left out
+  isPlacePartlyWithheld?: true // places below an owner whose value no output shows are left out;
+                               // place keeps the ones above
   description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
   isValueWithheld?: true       // the current value is a hidden choice, or spells hidden text
@@ -1432,9 +1433,11 @@ Building the component-owned kinds changed these details. None changes a decisio
    - **An entry's marks use the same page check.** For a DOM element, whether it is on the
      page, rendered, and outside `data-agent-hidden` alone decides whether it is hidden. Only an `AgentElement` that is not a DOM element, such as a
      structural adapter, falls back to `closest`.
-   - **The control is checked first.** A control that is not on the page, does not render, or
-     renders under `data-agent-hidden` or `aria-hidden="true"` has a hidden name before any
-     source is read, so an `aria-labelledby` target outside it cannot make it public. Its
+   - **A control that cannot be named has an empty name.** A control that is not on the page,
+     does not render, or renders under `data-agent-hidden` or `aria-hidden="true"` has a
+     hidden name, so an `aria-labelledby` target outside it cannot make it public. Its sources
+     are still walked, and all of their text joins the hidden set: hiding a name only ever
+     adds to what a value must not spell, and the end of the read checks each source. Its
      own `aria-label` is a source like any other, so a computed `visibility` that hides the
      control hides its `aria-label` too. Marks keep their own, looser check: CSS never hides
      a control's entry, only its name.
@@ -1464,10 +1467,11 @@ Building the component-owned kinds changed these details. None changes a decisio
    owned place under its owner's privacy:
    - An owner that is not kept, because it is hidden, read-denied, or unreadable, takes
      everything under its places with it, as a hidden region would.
-   - An owner whose value no output shows withholds its places' names (`isPlaceWithheld`).
-     No entry under them says whether its place is shown. This covers an owner that is
-     secret, whose value is a hidden choice, whose choice list cannot be read, or whose read
-     failed.
+   - An owner whose value no output shows withholds its places' names. With places above
+     the owner, an entry keeps them in `place` and says `isPlacePartlyWithheld`; with none,
+     it has no `place` and says `isPlaceWithheld`, as in 2.14.0. No entry under them says
+     whether its place is shown. This covers an owner that is secret, whose value is a hidden
+     choice, whose choice list cannot be read, or whose read failed.
    - An owner is read whole, its fields right after its element, and **all of its callbacks
      finish before any entry under it calls one**, `getIsDisabled` and the other output
      callbacks included. Entries are read one at a time, by depth, and output keeps mount
@@ -1479,7 +1483,8 @@ Building the component-owned kinds changed these details. None changes a decisio
      failing closed. That policy must not use a label getter whose failure depends on the
      owner's value.
    - The places above a masking owner stay in the path, so `Outer area > Same child` still
-     resolves; `isPlaceWithheld` says the rest is withheld.
+     resolves; `isPlacePartlyWithheld` says the rest is withheld. `isPlaceWithheld` keeps its
+     2.14.0 meaning, that `place` is left out, so the two are never set together.
    - **Ownership carries through a composite.** A part registers no entry of its own, so
      inside an `AgentCompositeScope` `useAgentEntryNode` returns the composite's node, and a
      part's places, such as a `Tabs` part's panels, belong to the one entry the composite
@@ -1492,6 +1497,11 @@ Building the component-owned kinds changed these details. None changes a decisio
      outside a provider calls no more hooks than in phase 3. A place whose owner cannot be
      found (`owner={null}` inside a provider) is hidden, with everything in it, rather than
      left to the enclosing scope.
+   - **Outside a provider, a component does no work for the bridge.** `useAgentEntryNode`
+     keeps the node on the ref the seam already holds, so it adds no hook, and returns `null`.
+     `Tabs` and `Accordion` then render no `AgentOwnedPlaceScope`, and they keep no map of
+     panel or header elements: an agent read finds each one by its id, in the tree the
+     component renders into.
 4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
 5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
    and `Accordion` is named by its element's whole name, as a person's tools compute it. A
@@ -1537,7 +1547,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    nested composite a region and split out `AgentOwnedPlaceScope`, brought it to 317,783
    bytes and 100,091 bytes gzip, +1,482 bytes gzip. The fifth review's fixes, which split
    `useAgentEntryNode` from `useAgentEntry` and read a nested anchor once a pass, brought it
-   to 317,807 bytes and 100,136 bytes gzip, +1,527 bytes gzip. The
+   to 317,807 bytes and 100,136 bytes gzip, +1,527 bytes gzip. The sixth review's fixes,
+   which drop the element maps and the place wrappers outside a provider, brought it to
+   317,818 bytes and 100,118 bytes gzip, +1,509 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

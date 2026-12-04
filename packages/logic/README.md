@@ -395,8 +395,10 @@ const bridge = createAgentBridge(registry)
   tell the owner's value, so the engine keeps them under the owner's privacy. An owner that is
   hidden, read-denied, or unreadable takes everything under its places with it. An
   owner whose value no output shows, because it is secret, a hidden choice, or
-  unreadable, withholds its places' names (`isPlaceWithheld`), and no entry under them
-  says whether its place is shown. **`AgentRowScope`** binds
+  unreadable, withholds its places' names, and no entry under them
+  says whether its place is shown. An entry keeps the places above the owner in `place`
+  and says `isPlacePartlyWithheld: true`; with none above it, `place` is left out and it
+  says `isPlaceWithheld: true`, as in 2.14.0. **`AgentRowScope`** binds
   entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
   by its own anchor element (`getElement`, required, such as the trigger's): inner
   `useAgentEntry` calls in its own scope contribute to it instead of registering, in

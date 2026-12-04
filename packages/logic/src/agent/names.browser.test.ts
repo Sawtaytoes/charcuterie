@@ -17,7 +17,10 @@ import { createAgentRegistry } from "./createAgentRegistry.ts"
 import type { AgentName } from "./nameReader.ts"
 import { readNameFromDom } from "./names.ts"
 import { REDACTED } from "./projection.ts"
-import type { AgentOutputChoice } from "./types.ts"
+import type {
+  AgentOutputChoice,
+  AgentRegistry,
+} from "./types.ts"
 
 /** The name's text, which most tests check. */
 const readAgentName = (element: Element) =>
@@ -1430,4 +1433,141 @@ test("a control in a removed frame leaves the projection, though it says it is c
   ])
 
   expect(output).not.toMatch(/Publish|press/)
+})
+
+/**
+ * Every output of `registry`'s bridge: what a leak check
+ * reads.
+ */
+const readEveryOutput = async (registry: AgentRegistry) => {
+  const bridge = createAgentBridge(registry)
+
+  const snapshot = bridge.snapshot()
+
+  const refs = snapshot.map((entry) => entry.ref)
+
+  return {
+    output: JSON.stringify([
+      snapshot,
+      ...(await Promise.all(
+        refs.map((ref) => bridge.query({ within: ref })),
+      )),
+      await bridge.query({ text: "partial" }),
+      await bridge.query({ text: "key" }),
+    ]),
+    snapshot,
+  }
+}
+
+test("under aria-hidden, a text field's name is empty, and a value that spells its label's hidden text is still withheld", async () => {
+  const container = mount(`
+    <div aria-hidden="true">
+      <label for="key">API key <span data-agent-hidden>partial-key</span></label>
+      <input id="key">
+    </div>
+  `)
+
+  const input = find(container, "#key")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "TextField",
+    getElement: () => input,
+    getLabel: () => readAgentName(input),
+    kind: "text",
+    ownership: "dom",
+    read: () => "partial-key",
+  })
+
+  const { output, snapshot } =
+    await readEveryOutput(registry)
+
+  // Still registered and actionable, with no name.
+  expect(snapshot).toMatchObject([
+    { isValueWithheld: true, kind: "text", label: "" },
+  ])
+
+  expect(output).not.toMatch(/partial/)
+})
+
+test("under aria-hidden, a picker's current value that spells its own name's hidden text is still withheld", async () => {
+  const container = mount(`
+    <div aria-hidden="true">
+      <button id="picker">Region <span data-agent-hidden>partial-key</span></button>
+    </div>
+  `)
+
+  const picker = find(container, "#picker")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Picker",
+    getChoices: () => [{ label: "North", value: "north" }],
+    getElement: () => picker,
+    getLabel: () => readAgentName(picker),
+    kind: "singlePicker",
+    ownership: "component",
+    read: () => "partial-key",
+  })
+
+  const { output, snapshot } =
+    await readEveryOutput(registry)
+
+  expect(snapshot).toMatchObject([
+    { isValueWithheld: true, kind: "singlePicker" },
+  ])
+
+  expect(output).not.toMatch(/partial/)
+})
+
+test("under aria-hidden, a choice value that spells its tab's hidden text is still withheld", async () => {
+  const container = mount(`
+    <div aria-hidden="true">
+      <button id="tab">General <span data-agent-hidden>partial-key</span></button>
+    </div>
+    <button id="other">Other</button>
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readAgentName(find(container, "#tab")),
+        value: "partial-key",
+      },
+      {
+        label: readAgentName(find(container, "#other")),
+        value: "other",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "other",
+  })
+
+  const { output, snapshot } =
+    await readEveryOutput(registry)
+
+  expect(snapshot).toMatchObject([
+    {
+      choices: [
+        { isValueWithheld: true, value: REDACTED },
+        { label: "Other", value: "other" },
+      ],
+      label: "Sections",
+    },
+  ])
+
+  expect(output).not.toMatch(/partial/)
 })

@@ -3,30 +3,59 @@ import { useContext } from "react"
 import type {
   AgentEntryDescriptor,
   AgentNode,
+  AgentRegistry,
 } from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
-import { useScopeNode } from "./useScopeNode.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
 } from "./useSeamEffects.ts"
 
+/** The latest-ref, which also keeps an entry's node identity. */
+type EntryRef = ReturnType<
+  typeof useScopedLatestRef<AgentEntryDescriptor>
+> & {
+  identity?: { node: AgentNode; registry: AgentRegistry }
+}
+
 /**
  * The one registration both entry hooks share: the descriptor read
  * through a latest-ref, registered in a layout effect, or contributed
- * to an enclosing composite. `node` is the entry's identity, when the
- * caller made one.
+ * to an enclosing composite. With `isNodeKept`, the entry has a node
+ * identity, made in render so the places it renders can name it, and
+ * kept on the latest-ref: no hook of its own, and outside a provider,
+ * no work at all. A new registry makes a new node. Returns the node.
  */
 const useEntryRegistration = (
   scope: AgentScope | null,
   descriptor: AgentEntryDescriptor,
-  node: AgentNode | null,
-) => {
+  isNodeKept: boolean,
+): AgentNode | null => {
   // Also this component's identity as a composite's part, for its
   // whole life: the ref object never changes, so it costs nothing more.
-  const latest = useScopedLatestRef(scope, descriptor)
+  const latest: EntryRef = useScopedLatestRef(
+    scope,
+    descriptor,
+  )
+
+  // A part registers nothing, so it makes no node.
+  const registry =
+    isNodeKept && scope && !scope.composite
+      ? scope.registry
+      : null
+
+  if (registry && latest.identity?.registry !== registry) {
+    latest.identity = {
+      node: registry.createNode(),
+      registry,
+    }
+  }
+
+  const node = registry
+    ? (latest.identity?.node ?? null)
+    : null
 
   useSeamLayoutEffect(() => {
     if (!scope) {
@@ -44,6 +73,8 @@ const useEntryRegistration = (
       parent: scope.parent,
     }).release
   }, [scope, latest, node])
+
+  return node
 }
 
 /**
@@ -70,7 +101,7 @@ export const useAgentEntry = (
 ): void => {
   const scope = useContext(AgentScopeContext)
 
-  useEntryRegistration(scope, descriptor, null)
+  useEntryRegistration(scope, descriptor, false)
 }
 
 /**
@@ -80,17 +111,15 @@ export const useAgentEntry = (
  * Inside a composite, where no entry of its own registers, it returns
  * the node the composite gives its parts' places, so the places
  * belong to the one entry the composite registers. `null` outside a
- * provider.
+ * provider, where it calls the same hooks as `useAgentEntry` and does
+ * no more work.
  */
 export const useAgentEntryNode = (
   descriptor: AgentEntryDescriptor,
 ): AgentNode | null => {
   const scope = useContext(AgentScopeContext)
 
-  // A part registers nothing, so it makes no node.
-  const node = useScopeNode(scope?.composite ? null : scope)
-
-  useEntryRegistration(scope, descriptor, node)
+  const node = useEntryRegistration(scope, descriptor, true)
 
   return scope?.composite ? scope.composite.owner : node
 }
