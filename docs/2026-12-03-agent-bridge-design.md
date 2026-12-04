@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,482 bytes gzip after the fourth review's fixes (1,442 after the third, 1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,527 bytes gzip after the fifth review's fixes (1,482 after the fourth, 1,442 after the third, 1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -1394,22 +1394,29 @@ Building the component-owned kinds changed these details. None changes a decisio
    nothing, and neither does a slot's fallback while nodes are assigned to the slot.
    - **One check decides what is exposed.** Every name source, every entry's marks, and every
      composite part's marks go through one function, `getIsSourceExposed`. A node is hidden
-     when it is not in its document, when it does not render, when an element it renders
-     under has `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`, or
-     `content-visibility: hidden`, or when its computed `visibility` is not `visible`. A
-     style that cannot be read hides. The check reads attributes and computed styles only,
-     never a stylesheet. A control removed from the page is hidden, so a fresh read leaves
-     its entry out.
+     when it is not in its document, when its document has no window or its frame is gone,
+     when it does not render, when an element it renders under has `data-agent-hidden`,
+     `hidden`, `aria-hidden="true"`, `display: none`, or `content-visibility: hidden`, or
+     when its computed `visibility` is not `visible`. A style that cannot be read hides. The
+     check reads attributes and computed styles only, never a stylesheet. A control removed
+     from the page, its frame included, is hidden, so a fresh read leaves its entry out.
    - **The closed-panel exception applies only at a panel closed with `hidden` or
      `display: none`.** Hiding on an element the control renders under hides the whole
      control, not its name, so a field in a closed tab panel keeps its name, and the panel's
      place says it is not shown. A source under the closed panel gives its text only when
      nothing between it and the element it shares with the control also hides it: `hidden`,
-     `display: none`, `aria-hidden="true"`, and `data-agent-hidden` there hide it, so a
-     closed panel never shows more than an open one. All of these are read from attributes
+     `display: none`, and `data-agent-hidden` there hide it, so a closed panel never shows
+     more than an open one. All of these are read from attributes
      and computed `display`, with no stylesheet parsed. `content-visibility` hides an
      element's content, so it is shared only above the control. A source in a different
      closed panel gives nothing. So no CSS hides the control's own marks.
+   - **`aria-hidden` closes no panel.** It hides content from assistive tech while the
+     content stays on screen, so it is not a closing mechanism: `aria-hidden="true"` on any
+     element a source renders under hides the source, shared with the control or not, and a
+     control under it has a hidden name.
+   - **A frame element is checked on its own.** A frame's document does not inherit its
+     `<iframe>`'s computed style, so each frame element a source renders under must be
+     visible, not `hidden`, and not `display: none`.
    - **`visibility` always hides a source.** A computed `visibility` of `hidden` or
      `collapse` withholds a source in any panel, open or closed: a `style`, a rule, and an
      SVG `visibility` attribute all set it, and a computed value cannot tell which element
@@ -1422,13 +1429,15 @@ Building the component-owned kinds changed these details. None changes a decisio
    - **Stricter than accessible-name rules, on purpose.** Those rules let an explicitly
      referenced `aria-labelledby` target name a control while it is hidden. Here, hidden text
      is private, and the privacy policy wins: it names nothing.
-   - **An entry's marks use the same check.** For a DOM element, `getIsSourceExposed` alone
-     decides whether it is hidden. Only an `AgentElement` that is not a DOM element, such as a
+   - **An entry's marks use the same page check.** For a DOM element, whether it is on the
+     page, rendered, and outside `data-agent-hidden` alone decides whether it is hidden. Only an `AgentElement` that is not a DOM element, such as a
      structural adapter, falls back to `closest`.
-   - **The control is checked first.** A control that does not render, or that renders under
-     `data-agent-hidden`, has a hidden name before any source is read, so an `aria-labelledby`
-     target outside it cannot make it public. Its own `aria-label` is a source like any
-     other.
+   - **The control is checked first.** A control that is not on the page, does not render, or
+     renders under `data-agent-hidden` or `aria-hidden="true"` has a hidden name before any
+     source is read, so an `aria-labelledby` target outside it cannot make it public. Its
+     own `aria-label` is a source like any other, so a computed `visibility` that hides the
+     control hides its `aria-label` too. Marks keep their own, looser check: CSS never hides
+     a control's entry, only its name.
    - **Each read resolves its closed roots once**, before any other callback: every region's
      `getShadowRoots`. Names, entry marks, part marks, and the checks at the end of the read
      all use them, so a name and the marks around it see the same tree. See item 11.
@@ -1446,8 +1455,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    delegate, and `createAgentBridge` installs the computation. Every read needs a bridge, so
    names are read wherever a read runs. Before this split, the seam added 2,302 bytes gzip to
    every `ui` consumer, and after it 1,247 bytes.
-3. **A place can belong to an entry.** `useAgentEntry` returns its node, and
-   `AgentOwnedPlaceScope` takes it as `owner`, with `getLabel` for a place named from the DOM.
+3. **A place can belong to an entry.** `useAgentEntryNode` registers as `useAgentEntry`
+   does and returns the entry's node; `useAgentEntry` still returns `void`, as published.
+   `AgentOwnedPlaceScope` takes the node as `owner`, with `getLabel` for a place named from the DOM.
    It is a separate component so that `AgentPlaceScopeProps` keeps its published shape:
    `label` stays a required `string`, and the type is not a union.
    Whether a `Tabs` panel is shown, and its name, tell the bar's value. So the engine keeps an
@@ -1471,7 +1481,7 @@ Building the component-owned kinds changed these details. None changes a decisio
    - The places above a masking owner stay in the path, so `Outer area > Same child` still
      resolves; `isPlaceWithheld` says the rest is withheld.
    - **Ownership carries through a composite.** A part registers no entry of its own, so
-     inside an `AgentCompositeScope` `useAgentEntry` returns the composite's node, and a
+     inside an `AgentCompositeScope` `useAgentEntryNode` returns the composite's node, and a
      part's places, such as a `Tabs` part's panels, belong to the one entry the composite
      registers. A composite that is read-denied or hidden takes them along. A composite
      nested in another registers no entry either, but it registers a **region** for its own
@@ -1525,7 +1535,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    third review's fixes, which give a composite a node of its own, brought it to 317,697
    bytes and 100,051 bytes gzip, +1,442 bytes gzip. The fourth review's fixes, which give a
    nested composite a region and split out `AgentOwnedPlaceScope`, brought it to 317,783
-   bytes and 100,091 bytes gzip, +1,482 bytes gzip. The
+   bytes and 100,091 bytes gzip, +1,482 bytes gzip. The fifth review's fixes, which split
+   `useAgentEntryNode` from `useAgentEntry` and read a nested anchor once a pass, brought it
+   to 317,807 bytes and 100,136 bytes gzip, +1,527 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

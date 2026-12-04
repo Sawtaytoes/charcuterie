@@ -385,10 +385,12 @@ const bridge = createAgentBridge(registry)
 
 - **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
-  refreshed in the layout phase, so a prop change never re-registers.
+  refreshed in the layout phase, so a prop change never re-registers. It returns
+  nothing. **`useAgentEntryNode(descriptor)`** registers the same way and returns the
+  entry's node, for a component that renders places it owns.
 - **`AgentPlaceScope`** names a region an entry sits in, with `label`.
   **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab
-  panel: pass `owner`, the node `useAgentEntry` returns, and `getLabel`, which reads the
+  panel: pass `owner`, the node `useAgentEntryNode` returns, and `getLabel`, which reads the
   name from the DOM when the engine reads. Whether an owned place is shown, and its name,
   tell the owner's value, so the engine keeps them under the owner's privacy. An owner that is
   hidden, read-denied, or unreadable takes everything under its places with it. An
@@ -424,11 +426,13 @@ const bridge = createAgentBridge(registry)
   The walk goes through the slot a node is assigned to, then the shadow host, and from
   an iframe's document to its `<iframe>`, with the read's closed roots. A panel closed
   with `hidden` or `display: none`, as `Tabs` and `Accordion` close theirs, hides the
-  control, not its name. A computed `visibility` other than `visible` always hides a
-  source, an SVG `visibility` attribute included, so **a custom panel that closes with
+  control, not its name. `aria-hidden="true"` closes no panel: it hides content from
+  assistive tech while it stays on screen, so it always hides a source, and a control
+  under it has a hidden name. A computed `visibility` other than `visible` always hides a
+  source, an SVG `visibility` attribute and an `<iframe>`'s own `visibility` included, so **a custom panel that closes with
   `visibility: hidden` has its DOM-derived names withheld until it opens. Close a
-  custom panel with `hidden` instead.** A control that is not in the document, does
-  not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
+  custom panel with `hidden` instead.** A control that is not in the document, sits in
+  a removed frame, does not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
   from outside, and its entry is left out. This is stricter than accessible-name
   rules, which let an `aria-labelledby` target name a control while hidden. It
   returns `{ text, hasHiddenText }`: `hasHiddenText` says hidden text was left out,

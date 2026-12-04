@@ -16,7 +16,7 @@ export type AgentOwnedPlaceScopeProps = {
    */
   getLabel: () => string
   /**
-   * The entry this place belongs to, from `useAgentEntry`: a tab
+   * The entry this place belongs to, from `useAgentEntryNode`: a tab
    * panel belongs to its `Tabs`, a section to its `Accordion`.
    * **`null` inside a provider means an owner that cannot be found**,
    * and the place is hidden, with everything in it: it fails closed.

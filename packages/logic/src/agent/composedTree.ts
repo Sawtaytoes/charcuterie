@@ -118,8 +118,9 @@ const getComposedParent = (
 
   const parent = node.parentNode
 
+  // The root of a tree taken out of its document.
   if (!parent) {
-    return null
+    return NOT_RENDERED
   }
 
   // A slot's own children are its fallback, shown only while nothing
@@ -133,11 +134,16 @@ const getComposedParent = (
   }
 
   if (parent.nodeType === DOCUMENT_NODE) {
+    const view = (parent as Document).defaultView
+
+    // A document with no window, such as a removed frame's, shows
+    // nothing.
+    if (!view) {
+      return NOT_RENDERED
+    }
+
     try {
-      return (
-        (parent as Document).defaultView?.frameElement ??
-        null
-      )
+      return view.frameElement ?? null
     } catch {
       // A cross-origin parent: nothing above can be read.
       return null
@@ -205,9 +211,56 @@ export const createExposure = (
   roots,
 })
 
-const getIsHiddenFromPeople = (element: Element) =>
+/** What a closed panel uses: it hides the control, not its name. */
+const getIsClosed = (element: Element) =>
   element.hasAttribute("hidden") ||
+  readStyle(element).display === "none"
+
+const getIsAriaHidden = (element: Element) =>
   element.getAttribute("aria-hidden") === "true"
+
+/**
+ * The element at each document boundary: the start, and each frame
+ * element above it. Computed `visibility` inherits within a document
+ * only, so each one is read.
+ */
+const listVisibilityRoots = (
+  elements: readonly Element[],
+) =>
+  elements.filter(
+    (element, index) =>
+      index === 0 ||
+      element.ownerDocument !==
+        elements[index - 1]?.ownerDocument,
+  )
+
+/**
+ * The chain a node renders under, or `null` when the node is not on
+ * the page: taken out of its document, in a document with no window
+ * or a frame that is gone, not rendered by a slot, or under
+ * `data-agent-hidden`.
+ */
+const readPageChain = (node: Node, roots: ShadowRoots) => {
+  if (!node.isConnected) {
+    return null
+  }
+
+  const { elements, isRendered } = getComposedChain(
+    node,
+    roots,
+  )
+
+  if (
+    !isRendered ||
+    elements.some((element) =>
+      element.hasAttribute("data-agent-hidden"),
+    )
+  ) {
+    return null
+  }
+
+  return elements
+}
 
 const readStyle = (element: Element) => {
   const style =
@@ -224,26 +277,32 @@ const readStyle = (element: Element) => {
 
 /**
  * Whether `node` is exposed: whether its text may name the control, or,
- * for the control itself, whether it and its marks are shown at all.
- * The one check every name source, entry mark, and part mark uses. It
+ * for the control itself, whether it may be named at all. Every name
+ * source uses it, the control's own `aria-label` and text included. It
  * reads attributes and computed styles only, never a stylesheet.
  *
- * - A node that is not in its document, that does not render, or that
- *   renders under `data-agent-hidden`, is never exposed, the control
- *   included.
- * - **A closed panel keeps its names.** `hidden`, `aria-hidden="true"`,
- *   and `display: none` on an element the control renders under hide
- *   the whole control, not its name, as a closed tab panel does. On
- *   an element between the node and the control's chain, they hide the
- *   node. `content-visibility: hidden` hides an element's content, so
- *   it is shared only above the control.
+ * - A node that is not on the page is never exposed: one taken out of
+ *   its document, one in a removed frame, one that does not render,
+ *   and one under `data-agent-hidden`.
+ * - **A closed panel keeps its names.** `hidden` or `display: none` on
+ *   an element the control renders under hides the whole control, not
+ *   its name, as a closed tab panel does. On an element between the
+ *   node and the control's chain, they hide the node.
+ *   `content-visibility: hidden` hides an element's content, so it is
+ *   shared only above the control.
+ * - **`aria-hidden="true"` always hides a source**, shared or not. It
+ *   hides content from assistive tech while it stays on screen, so it
+ *   closes no panel.
  * - **A computed `visibility` other than `visible` always hides a
  *   source**, in any panel: a `style`, a rule, or SVG's `visibility`
  *   attribute all set it, and the computed value cannot tell which
  *   element set it. So a custom panel that closes with
  *   `visibility: hidden` has its DOM-derived names withheld until it
  *   opens; a panel should close with `hidden`.
- * - For the control itself, no CSS hides it: its marks are its own.
+ * - **A frame element is checked on its own.** A frame's document does
+ *   not inherit its `<iframe>`'s computed style, so each frame element
+ *   the node renders under must be visible, not `hidden`, and not
+ *   `display: none`, whatever the control shares with it.
  *
  * Accessible-name rules let an `aria-labelledby` target give its text
  * even when it is hidden. This is stricter on purpose: hidden text is
@@ -255,27 +314,10 @@ export const getIsSourceExposed = (
   { control, controlChain, roots }: Exposure,
 ): boolean => {
   try {
-    // A node taken out of the page is not on it, whatever it says.
-    if (!node.isConnected) {
+    const elements = readPageChain(node, roots)
+
+    if (!elements || elements.some(getIsAriaHidden)) {
       return false
-    }
-
-    const { elements, isRendered } = getComposedChain(
-      node,
-      roots,
-    )
-
-    if (
-      !isRendered ||
-      elements.some((element) =>
-        element.hasAttribute("data-agent-hidden"),
-      )
-    ) {
-      return false
-    }
-
-    if (node === control) {
-      return true
     }
 
     // Between the node and the control's chain.
@@ -283,13 +325,7 @@ export const getIsSourceExposed = (
       (element) => !controlChain.has(element),
     )
 
-    if (
-      own.some(
-        (element) =>
-          getIsHiddenFromPeople(element) ||
-          readStyle(element).display === "none",
-      )
-    ) {
+    if (own.some(getIsClosed)) {
       return false
     }
 
@@ -307,11 +343,41 @@ export const getIsSourceExposed = (
     }
 
     // `hidden` and `collapse` alike, wherever they come from.
-    const [start] = elements
+    const [start, ...frames] = listVisibilityRoots(elements)
 
     return (
       start !== undefined &&
-      readStyle(start).visibility === "visible"
+      readStyle(start).visibility === "visible" &&
+      // A frame element is no panel: whatever hides it hides the
+      // frame's names.
+      frames.every(
+        (frame) =>
+          !getIsClosed(frame) &&
+          readStyle(frame).visibility === "visible",
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether a control can be named at all: it is on the page, and
+ * nothing it renders under is `aria-hidden`. CSS does not decide it:
+ * a closed panel keeps its names, and a descendant that sets
+ * `visibility: visible` shows its text even when the control's own
+ * `visibility` hides it. Each source, the control's own `aria-label`
+ * included, then goes through `getIsSourceExposed`.
+ */
+export const getIsControlNameable = (
+  control: Element,
+  roots: ShadowRoots,
+) => {
+  try {
+    const elements = readPageChain(control, roots)
+
+    return (
+      elements !== null && !elements.some(getIsAriaHidden)
     )
   } catch {
     return false
@@ -330,22 +396,25 @@ const getHasComposedMark = (
   )
 
 /**
- * An element that is not exposed by its own marks and slot: under
- * `data-agent-hidden`, or not rendered. CSS never hides the element
- * itself; see `getIsSourceExposed`.
+ * An element that is not on the page by its own marks and slot: under
+ * `data-agent-hidden`, not rendered, taken out of its document, or in
+ * a removed frame. CSS never hides a control's entry; it hides only
+ * its name (see `getIsSourceExposed`).
  */
 const getIsComposedHidden = (
   element: unknown,
   roots: ShadowRoots,
-) =>
-  getIsNode(element) &&
-  getIsElement(element) &&
-  // The control's chain is used only for other nodes.
-  !getIsSourceExposed(element, {
-    control: element,
-    controlChain: new Set(),
-    roots,
-  })
+) => {
+  if (!getIsNode(element) || !getIsElement(element)) {
+    return false
+  }
+
+  try {
+    return readPageChain(element, roots) === null
+  } catch {
+    return true
+  }
+}
 
 /** Makes mark checks follow the composed tree. Idempotent. */
 export const installComposedTree = () => {

@@ -421,29 +421,33 @@ describe("expectAgentNamesUnique", () => {
   test("a first page that counts other than the snapshot fails the check", async () => {
     const bridge = createPagedPicker(() => [])
 
+    const [picker] = bridge.snapshot()
+
+    const ref = picker?.ref
+
+    expect(ref).toBeDefined()
+
+    const [emptyPage] = (await createPicker([]).query({
+      within: "View",
+    })) as unknown[]
+
     await expect(
       expectAgentNamesUnique({
-        query: async (query) => {
-          if (
-            query.within === undefined ||
-            query.text !== undefined
-          ) {
-            return bridge.query(query)
-          }
-
-          const [page] = (await createPicker([]).query({
-            within: "View",
-          })) as unknown[]
-
-          return [
-            {
-              ...(page as object),
-              choiceCount: 0,
-              choices: [],
-              ref: query.within,
-            },
-          ]
-        },
+        // Only the first unfiltered page of the picker's choices
+        // differs: it counts none, against the snapshot's 60.
+        query: async (query) =>
+          query.within === ref &&
+          (query.from ?? 0) === 0 &&
+          query.text === undefined
+            ? [
+                {
+                  ...(emptyPage as object),
+                  choiceCount: 0,
+                  choices: [],
+                  ref,
+                },
+              ]
+            : bridge.query(query),
         snapshot: bridge.snapshot,
       }),
     ).rejects.toThrow(

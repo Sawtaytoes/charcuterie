@@ -15,22 +15,23 @@
  *
  * **Hidden text gives nothing.** Every source, the control's own
  * `aria-label` included, goes through `getIsSourceExposed` in
- * `composedTree.ts`, the one check marks use too. A source is hidden
- * when it is not in its document, when it does not render, when an
- * element it renders under in the **composed tree** has
+ * `composedTree.ts`. A source is hidden when it is not on the page (out
+ * of its document, or in a removed frame), when it does not render,
+ * when an element it renders under in the **composed tree** has
  * `data-agent-hidden`, `hidden`, `aria-hidden="true"`, `display: none`,
- * or `content-visibility: hidden`, or when its computed `visibility` is
- * not `visible`. A closed panel that hides with `hidden` or
- * `display: none` hides the control, not its name; a source in another
- * closed panel gives nothing. A panel that closes with `visibility`
- * withholds its names until it opens. Accessible-name rules let an
+ * or `content-visibility: hidden`, or when its computed `visibility`,
+ * or that of a frame element above it, is not `visible`. A closed panel
+ * that hides with `hidden` or `display: none` hides the control, not
+ * its name; a source in another closed panel gives nothing.
+ * `aria-hidden` closes no panel: it always hides. A panel that closes
+ * with `visibility` withholds its names until it opens. Accessible-name rules let an
  * `aria-labelledby` target name a control while hidden; this does not,
  * because hidden text is private.
  *
- * **The control is checked first.** A control that does not render,
- * or renders under `data-agent-hidden`, has a hidden name, before any
- * source is read: an `aria-labelledby` target outside it cannot make
- * it public.
+ * **The control is checked first.** A control that is not on the page,
+ * does not render, or renders under `data-agent-hidden` or
+ * `aria-hidden="true"`, has a hidden name, before any source is read:
+ * an `aria-labelledby` target outside it cannot make it public.
  *
  * **The read's closed roots are used throughout.** A closed root's
  * slots are found through the roots the read resolved from its
@@ -67,6 +68,7 @@ import type {
 } from "./composedTree.ts"
 import {
   createExposure,
+  getIsControlNameable,
   getIsElement,
   getIsNode,
   getIsSourceExposed,
@@ -338,7 +340,7 @@ const computeName = (
 
   // Before any source: a control that is hidden itself has a hidden
   // name, whatever names it from outside.
-  if (!getIsSourceExposed(element, walk.exposure)) {
+  if (!getIsControlNameable(element, roots)) {
     sources.hasHiddenText = true
 
     return ""

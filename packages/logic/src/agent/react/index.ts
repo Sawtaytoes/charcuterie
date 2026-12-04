@@ -47,4 +47,7 @@ export {
 } from "./AgentRegistryProvider.ts"
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
-export { useAgentEntry } from "./useAgentEntry.ts"
+export {
+  useAgentEntry,
+  useAgentEntryNode,
+} from "./useAgentEntry.ts"

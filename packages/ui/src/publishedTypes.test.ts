@@ -1,12 +1,15 @@
 /**
- * The published API must not narrow. `src/__fixtures__/oldConsumer.ts`
+ * The published API must not narrow. `src/__fixtures__/oldConsumer.tsx`
  * is a strict consumer written against `@charcuterie/logic` 2.14.0 and
- * `@charcuterie/ui` 4.31.1: it extends `AgentPlaceScopeProps`, reads
- * its `label` and `AgentOutputChoice.value` as strings, and builds an
- * `AccordionSectionProps` (a `./src/*` subpath) from the props 4.31.1
- * required. This compiles it, `strict`, against this head, through the
- * same package names a consumer imports, so it reads `logic`'s built
- * declarations: run `pnpm build` first, as CI does.
+ * `@charcuterie/ui` 4.31.1, and it compiles against them. Every export
+ * this branch changed has a usage there, from `./agent`,
+ * `./agent/react`, the `ui` root, `ui/testing`, and each changed
+ * `./src/*` file: wrappers with annotated return types, interfaces
+ * that extend each props type, required fields read as their own
+ * types, and props objects built from only what was required. This
+ * compiles it, `strict`, against this head, through the same package
+ * names a consumer imports, so it reads the built declarations: run
+ * `pnpm build` first, as CI does.
  */
 
 import { join } from "node:path"
@@ -17,7 +20,7 @@ import { expect, test } from "vitest"
 const fixture = join(
   import.meta.dirname,
   "__fixtures__",
-  "oldConsumer.ts",
+  "oldConsumer.tsx",
 )
 
 /** Every error a strict compile of `file` reports, with its code. */

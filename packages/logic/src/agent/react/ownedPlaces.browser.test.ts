@@ -1,6 +1,6 @@
 /**
  * A place a component renders and owns, through the seam:
- * `useAgentEntry` returns the entry's node, and `AgentOwnedPlaceScope`
+ * `useAgentEntryNode` returns the entry's node, and `AgentOwnedPlaceScope`
  * takes it as `owner` and reads its name with `getLabel`, from the DOM,
  * inside the read. A `Tabs`-like bar with two panels shows it.
  *
@@ -27,6 +27,7 @@ import {
   AgentRegistryProvider,
   readAgentName,
   useAgentEntry,
+  useAgentEntryNode,
 } from "./index.ts"
 
 ;(
@@ -55,7 +56,7 @@ const Field = ({ label }: { label: string }) => {
 const Bar = () => {
   const tabs = useRef(new Map<string, HTMLElement>())
 
-  const node = useAgentEntry({
+  const node = useAgentEntryNode({
     component: "Tabs",
     getChoices: () =>
       TABS.map((key) => {
@@ -268,9 +269,15 @@ test("a place whose owner cannot be found is withheld, never left to the enclosi
   )
 })
 
-/** The bar inside a composite nested in another, by anchor. */
+/**
+ * The bar inside a composite nested in another, by anchor. `calls`
+ * counts the inner anchor's reads.
+ */
 const nestBar =
-  (innerAnchor: HTMLElement | null) =>
+  (
+    innerAnchor: HTMLElement | null,
+    calls: { count: number } = { count: 0 },
+  ) =>
   (child: ReactNode) => {
     const outerAnchor = document.body.appendChild(
       document.createElement("span"),
@@ -292,7 +299,11 @@ const nestBar =
         {
           descriptor: {
             component: "Group",
-            getElement: () => innerAnchor,
+            getElement: () => {
+              calls.count += 1
+
+              return innerAnchor
+            },
             kind: "singlePicker",
             label: "Group",
             ownership: "component",
@@ -336,4 +347,32 @@ test("a nested composite with no anchor withholds its places, and the outer comp
   expect(JSON.stringify([field, snapshot])).not.toMatch(
     /Card number|Pay day|Billing|Payroll/,
   )
+})
+
+test("one read calls a nested composite's anchor once, for its capture and its places alike, and once when it fails", async () => {
+  for (const innerAnchor of [
+    document.body.appendChild(
+      document.createElement("span"),
+    ),
+    null,
+  ]) {
+    const calls = { count: 0 }
+
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    await renderBar(registry, nestBar(innerAnchor, calls))
+
+    calls.count = 0
+
+    const snapshot = createAgentBridge(registry).snapshot()
+
+    // The owned places are read: shown, or withheld with the anchor.
+    expect(JSON.stringify(snapshot)).toMatch(
+      innerAnchor ? /Pay day/ : /Workspace/,
+    )
+
+    expect(calls.count).toBe(1)
+  }
 })

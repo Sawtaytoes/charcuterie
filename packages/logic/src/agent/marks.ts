@@ -132,10 +132,10 @@ const getClosestAcrossRoots = (
 }
 
 /**
- * Whether `element` is hidden. For a DOM element, `getIsSourceExposed`
- * decides, the one check names use too: it follows the composed tree,
- * so a hidden wrapper around the slot an element is assigned to hides
- * it, and an element that does not render is hidden. An `AgentElement`
+ * Whether `element` is hidden. For a DOM element, the composed tree's
+ * page check decides, the one names start from too: a hidden wrapper
+ * around the slot an element is assigned to hides it, and an element
+ * that does not render, or sits in a removed frame, is hidden. An `AgentElement`
  * that is not a DOM element, such as a structural adapter, has no
  * composed tree; for it, a mark on it or a DOM ancestor, across shadow
  * hosts and iframes, decides.
@@ -219,6 +219,13 @@ export const setReadRoots = (
     log.roots = roots
   }
 }
+
+/**
+ * The running pass, as an identity: the same object for every call in
+ * one pass, and `null` outside a read. A callback whose result two
+ * records share keys it on this, so the pass calls it once.
+ */
+export const getPassToken = (): object | null => log
 
 /** The running read's closed roots; none outside a read. */
 export const getReadRoots = (): readonly ShadowRoot[] =>

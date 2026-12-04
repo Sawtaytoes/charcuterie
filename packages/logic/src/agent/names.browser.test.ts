@@ -165,7 +165,7 @@ test("an aria-labelledby target in a hidden region gives nothing", () => {
   )
 })
 
-test("hidden or aria-hidden above the control hides the control, not its name; data-agent-hidden hides both", () => {
+test("hidden above the control hides the control, not its name; aria-hidden and data-agent-hidden hide both", () => {
   const container = mount(`
     <div role="tabpanel" hidden><button id="in-closed-panel">Retry</button></div>
     <div aria-hidden="true"><button id="under-aria-hidden">Retry</button></div>
@@ -178,7 +178,7 @@ test("hidden or aria-hidden above the control hides the control, not its name; d
 
   expect(
     readAgentName(find(container, "#under-aria-hidden")),
-  ).toBe("Retry")
+  ).toBe("")
 
   expect(
     readAgentName(find(container, "#under-agent-hidden")),
@@ -1299,6 +1299,129 @@ test("a control taken out of the page leaves a fresh read", async () => {
   ])
 
   button.remove()
+
+  const output = JSON.stringify([
+    bridge.snapshot(),
+    await bridge.query({ within: "Publish" }),
+    await bridge.query({ text: "Publish" }),
+  ])
+
+  expect(output).not.toMatch(/Publish|press/)
+})
+
+test("aria-hidden is no closed panel: a label that shares it with the control gives nothing", () => {
+  const container = mount(`
+    <div aria-hidden="true">
+      <span id="wrapped-label">Card holder</span>
+      <button id="wrapped" aria-labelledby="wrapped-label">x</button>
+    </div>
+    <div hidden>
+      <span id="closed-label">Card holder</span>
+      <button id="closed" aria-labelledby="closed-label">x</button>
+    </div>
+  `)
+
+  expect(
+    readNameFromDom(find(container, "#wrapped")),
+  ).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+
+  // A closed panel still keeps its names.
+  expect(readAgentName(find(container, "#closed"))).toBe(
+    "Card holder",
+  )
+})
+
+test("a control's own aria-label in a panel hidden by visibility gives nothing", () => {
+  const container = mount(`
+    <div style="visibility: hidden">
+      <button id="own-label" aria-label="Retry payment">x</button>
+    </div>
+  `)
+
+  expect(
+    readNameFromDom(find(container, "#own-label")),
+  ).toEqual({ hasHiddenText: true, text: "" })
+})
+
+/** A same-origin iframe in the page, with `html` in its body. */
+const mountFrame = (html: string, frameAttributes = "") => {
+  const frame = find(
+    mount(`<iframe ${frameAttributes}></iframe>`),
+    "iframe",
+  ) as HTMLIFrameElement
+
+  const frameDocument = frame.contentDocument
+
+  if (!frameDocument) {
+    throw new Error("The iframe has no document")
+  }
+
+  frameDocument.body.innerHTML = html
+
+  return { frame, frameDocument }
+}
+
+test("a frame element hidden by visibility, display, or hidden hides the names inside it", () => {
+  for (const attributes of [
+    `style="visibility: hidden"`,
+    `style="display: none"`,
+    "hidden",
+  ]) {
+    const { frameDocument } = mountFrame(
+      `<button>Inside</button>`,
+      attributes,
+    )
+
+    expect(
+      readNameFromDom(find(frameDocument, "button")),
+    ).toEqual({ hasHiddenText: true, text: "" })
+  }
+
+  // A shown frame keeps them.
+  const { frameDocument } = mountFrame(
+    `<button>Inside</button>`,
+  )
+
+  expect(readAgentName(find(frameDocument, "button"))).toBe(
+    "Inside",
+  )
+})
+
+test("a control in a removed frame leaves the projection, though it says it is connected", async () => {
+  const { frame, frameDocument } = mountFrame(
+    `<button>Publish</button>`,
+  )
+
+  const button = find(frameDocument, "button")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Button",
+    getElement: () => button,
+    getLabel: () => readAgentName(button),
+    kind: "button",
+    ownership: "dom",
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  expect(bridge.snapshot()).toMatchObject([
+    { actions: ["press"], label: "Publish" },
+  ])
+
+  frame.remove()
+
+  // What makes it a trap: the retained node still says it is
+  // connected, to a document with no window.
+  expect(button.isConnected).toBe(true)
+
+  expect(button.ownerDocument.defaultView).toBeNull()
 
   const output = JSON.stringify([
     bridge.snapshot(),

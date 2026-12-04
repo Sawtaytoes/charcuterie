@@ -6,7 +6,7 @@ import {
 } from "@charcuterie/logic"
 import {
   AgentOwnedPlaceScope,
-  useAgentEntry,
+  useAgentEntryNode,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
@@ -200,7 +200,7 @@ export const PanelTabs = ({
     return state.selectedValue ?? state.pendingValue
   }
 
-  const agentNode = useAgentEntry({
+  const agentNode = useAgentEntryNode({
     component: "Tabs",
     // Each tab's fields once a read: a getter read twice could answer
     // twice differently.

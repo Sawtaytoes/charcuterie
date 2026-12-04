@@ -4,7 +4,7 @@ import {
   useVisibilityGroup,
 } from "@charcuterie/logic"
 import type { AgentName } from "@charcuterie/logic/agent/react"
-import { useAgentEntry } from "@charcuterie/logic/agent/react"
+import { useAgentEntryNode } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useRef } from "react"
 
@@ -245,7 +245,7 @@ export const Accordion = ({
     return sections.current
   }
 
-  const agentNode = useAgentEntry({
+  const agentNode = useAgentEntryNode({
     component: "Accordion",
     // The value is the open sections' names, so a name is the value.
     getChoices: () =>

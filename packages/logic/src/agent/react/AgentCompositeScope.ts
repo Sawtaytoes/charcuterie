@@ -14,7 +14,10 @@ import type {
 } from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
-import { createCompositeDescriptor } from "./liveDescriptor.ts"
+import {
+  createCompositeDescriptor,
+  createPassRead,
+} from "./liveDescriptor.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
@@ -57,12 +60,10 @@ const createParts = (
  * under it: as with an outermost composite, nothing then shows the
  * places are outside a hidden region.
  */
-const readAnchor = (
-  descriptor: AgentCompositeScopeProps["descriptor"],
+const requireAnchor = (
+  element: AgentElement | null,
 ): AgentElement => {
-  const element = descriptor.getElement()
-
-  if (element === null || element === undefined) {
+  if (element === null) {
     throw new Error("no anchor")
   }
 
@@ -82,7 +83,7 @@ const readAnchor = (
  * descriptor to the outer one.
  *
  * A part's places, such as a `Tabs` part's panels, belong to the
- * composite's entry: `useAgentEntry` returns the composite's node, so
+ * composite's entry: `useAgentEntryNode` returns the composite's node, so
  * a composite that is read-denied or hidden withholds them too. A
  * nested composite still registers no entry, but its places sit under
  * a region its own anchor marks, under the outer owner: an inner
@@ -144,9 +145,16 @@ export const AgentCompositeScope = ({
         )
         .map(([, contribution]) => contribution)
 
+    // One call a pass, shared by the outer composite's capture of
+    // this one and by the region below, failures included.
+    const readAnchor = createPassRead(
+      () => latest.current.getElement() ?? null,
+    )
+
     const live = createCompositeDescriptor(
       () => latest.current,
       getOrderedParts,
+      readAnchor,
     )
 
     if (scope.composite) {
@@ -160,7 +168,7 @@ export const AgentCompositeScope = ({
       const region = node
         ? scope.registry.registerRegion(
             {
-              getElement: () => readAnchor(latest.current),
+              getElement: () => requireAnchor(readAnchor()),
             },
             { node, parent: scope.composite.owner },
           )

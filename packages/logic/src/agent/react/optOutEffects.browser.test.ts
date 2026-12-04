@@ -18,6 +18,7 @@ import {
   AgentCompositeScope,
   AgentRegistryProvider,
   useAgentEntry,
+  useAgentEntryNode,
 } from "./index.ts"
 
 const recorded = vi.hoisted(() => ({
@@ -88,6 +89,17 @@ beforeEach(() => {
 
 const Probe = ({ label }: { label: string }) => {
   useAgentEntry({
+    component: "Fake",
+    kind: "button",
+    label,
+    ownership: "dom",
+  })
+
+  return createElement("span", null, label)
+}
+
+const NodeProbe = ({ label }: { label: string }) => {
+  useAgentEntryNode({
     component: "Fake",
     kind: "button",
     label,
@@ -195,9 +207,7 @@ test("under a provider, the same re-render refreshes the descriptor", async () =
 })
 
 // The whole cost of an entry with no provider: one context read, one
-// ref, one state that holds no node, and two effects that never run
-// again. The state is the entry's node identity, made in render so the
-// places a component renders can belong to it. A new hook fails this.
+// ref, and two effects that never run again. A new hook fails this.
 test("without a provider, an entry calls only the hooks it needs", async () => {
   expect(
     (await recordRerender((child) => child)).hooks,
@@ -205,7 +215,22 @@ test("without a provider, an entry calls only the hooks it needs", async () => {
     "useContext",
     "useRef",
     "useLayoutEffect",
+    "useLayoutEffect",
+  ])
+})
+
+// An entry that owns places adds one state: its node identity, made in
+// render so the places it renders can belong to it, and holding no
+// node without a provider.
+test("without a provider, an entry with a node calls only the hooks it needs", async () => {
+  expect(
+    (await recordRerender((child) => child, NodeProbe))
+      .hooks,
+  ).toEqual([
+    "useContext",
     "useState",
+    "useRef",
+    "useLayoutEffect",
     "useLayoutEffect",
   ])
 })
