@@ -52,7 +52,8 @@ export const getHasText = (
  * `phrase`'s words appear in `candidate`, in order and next to each
  * other: `"Staff only"` is in "Staff only notes", not in "Only staff".
  * A phrase with no words, such as `"???"`, matches only a candidate
- * that is exactly that text: word matching cannot see it, and a
+ * that is exactly that text, compared in plain text, so a full-width
+ * `！` is `!`: word matching cannot see it, and a
  * looser match would catch every name with a dash. A blank phrase is
  * in nothing.
  */
@@ -63,9 +64,12 @@ export const getHasPhrase = (
   const phraseWords = toWords(phrase)
 
   if (phraseWords.length === 0) {
-    const exact = phrase.trim()
+    const exact = toPlainText(phrase).trim()
 
-    return exact !== "" && candidate.trim() === exact
+    return (
+      exact !== "" &&
+      toPlainText(candidate).trim() === exact
+    )
   }
 
   const candidateWords = toWords(candidate)

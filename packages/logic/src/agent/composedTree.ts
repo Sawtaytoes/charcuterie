@@ -222,6 +222,162 @@ const readStyle = (element: Element) => {
   return style
 }
 
+type StyleRuleLike = {
+  cssRules?: CSSRuleList
+  keyText?: unknown
+  selectorText?: unknown
+  style?: CSSStyleDeclaration
+  styleSheet?: CSSStyleSheet | null
+}
+
+const getMatches = (element: Element, selector: string) => {
+  try {
+    return element.matches(selector)
+  } catch {
+    // A pseudo-element selector styles no element itself.
+    return false
+  }
+}
+
+/**
+ * A rule in `rules` that may set `element`'s `visibility`. A `:host`
+ * or `::slotted` rule, and a nested one, count whenever they declare
+ * it: their match cannot be tested from here.
+ */
+const getRulesSetVisibility = (
+  rules: CSSRuleList,
+  element: Element,
+  isNested: boolean,
+): boolean =>
+  Array.from(rules).some((one) => {
+    const rule = one as StyleRuleLike
+
+    // A keyframe applies only through an animation, checked apart.
+    if (rule.keyText !== undefined) {
+      return false
+    }
+
+    if (rule.styleSheet !== undefined) {
+      const imported = rule.styleSheet
+
+      return (
+        !imported ||
+        getRulesSetVisibility(
+          imported.cssRules,
+          element,
+          isNested,
+        )
+      )
+    }
+
+    const selector = rule.selectorText
+
+    const isDeclared =
+      rule.style !== undefined &&
+      rule.style.getPropertyValue("visibility") !== ""
+
+    if (
+      isDeclared &&
+      (typeof selector === "string"
+        ? isNested ||
+          /:host|::slotted/.test(selector) ||
+          getMatches(element, selector)
+        : isNested)
+    ) {
+      return true
+    }
+
+    return (
+      rule.cssRules !== undefined &&
+      getRulesSetVisibility(
+        rule.cssRules,
+        element,
+        isNested || typeof selector === "string",
+      )
+    )
+  })
+
+/** The sheets of a document or a shadow root, adopted ones included. */
+const readRootSheets = (root: Node): CSSStyleSheet[] => {
+  const holder = root as {
+    adoptedStyleSheets?: readonly CSSStyleSheet[]
+    styleSheets?: StyleSheetList
+  }
+
+  return [
+    ...(Array.from(
+      holder.styleSheets ?? [],
+    ) as CSSStyleSheet[]),
+    ...(holder.adoptedStyleSheets ?? []),
+  ]
+}
+
+/**
+ * Whether the page sets `element`'s own `visibility`, rather than
+ * letting it inherit: in its `style` attribute, in a rule of any sheet
+ * along its composed tree that matches it, or in an animation. A
+ * computed style cannot tell a `hidden` the element sets from one it
+ * inherits, so this reads what the page wrote. A sheet that cannot be
+ * read counts as setting it.
+ */
+const getSetsVisibility = (
+  element: Element,
+  chain: readonly Element[],
+  roots: ShadowRoots,
+) => {
+  if (
+    /visibility/i.test(element.getAttribute("style") ?? "")
+  ) {
+    return true
+  }
+
+  const animations =
+    (
+      element as {
+        getAnimations?: () => readonly Animation[]
+      }
+    ).getAnimations?.() ?? []
+
+  if (
+    animations.some((animation) => {
+      const effect = animation.effect as {
+        getKeyframes?: () => readonly object[]
+      } | null
+
+      return (
+        typeof effect?.getKeyframes !== "function" ||
+        effect
+          .getKeyframes()
+          .some((frame) => "visibility" in frame)
+      )
+    })
+  ) {
+    return true
+  }
+
+  const ownRoot = getOwnRoot(element, roots)
+
+  const scopes = new Set<Node>([
+    ...chain.map((one) => one.getRootNode()),
+    ...(ownRoot ? [ownRoot] : []),
+  ])
+
+  return [...scopes].some((scope) =>
+    readRootSheets(scope).some((sheet) => {
+      try {
+        return getRulesSetVisibility(
+          sheet.cssRules,
+          element,
+          false,
+        )
+      } catch {
+        // Another origin's sheet: what it sets is unknown.
+        return true
+      }
+    }),
+  )
+}
+
 /**
  * Whether `node` is exposed: whether its text may name the control, or,
  * for the control itself, whether it and its marks are shown at all.
@@ -237,7 +393,10 @@ const readStyle = (element: Element) => {
  *   on an element it renders under. For `visibility`, which a
  *   descendant can undo, the control's own computed `visibility` must
  *   be hidden too, and the node must take its `visibility` from the
- *   control's chain unchanged. `content-visibility` hides an element's
+ *   control's chain unchanged: no element between them may set its
+ *   own, in a `style` attribute, a matching rule, or an animation,
+ *   since a source hidden on its own stays hidden when the panel
+ *   opens. `content-visibility` hides an element's
  *   content, not the element, so it is shared only above the control.
  *   So for the control itself, no CSS hides it.
  *
@@ -307,7 +466,8 @@ export const getIsSourceExposed = (
     }
 
     // Hidden at the node. Shown only when the control is hidden too,
-    // and the node takes its chain's `visibility` unchanged.
+    // and the hiding comes from the ancestor they share: nothing
+    // between the node and it sets `visibility` of its own.
     const boundary = elements.find((element) =>
       controlChain.has(element),
     )
@@ -318,7 +478,8 @@ export const getIsSourceExposed = (
       readStyle(boundary).visibility !== "visible" &&
       own.every(
         (element) =>
-          readStyle(element).visibility !== "visible",
+          readStyle(element).visibility !== "visible" &&
+          !getSetsVisibility(element, elements, roots),
       )
     )
   } catch {
@@ -359,6 +520,8 @@ const getIsComposedHidden = (
 export const installComposedTree = () => {
   installComposedMarks({
     getHasMark: getHasComposedMark,
+    getIsDomElement: (element) =>
+      getIsNode(element) && getIsElement(element),
     getIsHidden: getIsComposedHidden,
   })
 }

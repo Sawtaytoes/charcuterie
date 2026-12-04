@@ -41,15 +41,17 @@
  * often a key the app built from the same text, must not reach an
  * agent either. A choice with no text at all is merely unnamed. The
  * hidden text itself stays in the read, so a value that spells it is
- * withheld even when the rest of the name is public.
+ * withheld even when the rest of the name is public. It is joined as
+ * shown text is, so a word that inline markup splits is one word.
  *
  * **Every source is checked again when the read ends.** Inside a
  * read, each name, each text node, each attribute, each
  * `aria-labelledby` target and `<label>` it used, and whether each
  * source was shown is logged with the page's marks. At the end, each name is built again from the DOM
  * alone, and each source is read again. A source that left the
- * document, or that reads differently now or read differently twice,
- * throws the read away, as a changed mark does. A change inside a
+ * document, a name whose text or hidden text differs now, or a source
+ * that reads differently now or read differently twice, throws the
+ * read away, as a changed mark does. A change inside a
  * shadow root or an iframe, which the document's observer cannot see,
  * is caught this way.
  *
@@ -105,13 +107,36 @@ type Sources = {
   attributes: Map<Element, Set<string>>
   /** Whether a source with text was hidden, so gave none. */
   hasHiddenText: boolean
+  /** The hidden text itself, each piece and each run, in order. */
+  hiddenTexts: string[]
 }
 
 const createSources = (): Sources => ({
   attributes: new Map(),
   elements: new Set(),
   hasHiddenText: false,
+  hiddenTexts: [],
   texts: new Set(),
+})
+
+/**
+ * What a walk gives: the text that is shown, and the hidden text,
+ * joined the same way, so a word split by inline markup, such as
+ * `pro<strong>ject</strong>`, stays one word in both. Shown text
+ * between two hidden pieces splits them into separate runs.
+ */
+type Piece = { hidden: string; shown: string }
+
+const RUN_BREAK = "\u0000"
+
+const joinPieces = (
+  pieces: readonly Piece[],
+  separator: string,
+): Piece => ({
+  hidden: pieces
+    .map(({ hidden }) => hidden)
+    .join(separator),
+  shown: pieces.map(({ shown }) => shown).join(separator),
 })
 
 /**
@@ -124,7 +149,7 @@ const giveIfShown = (
   source: Node,
   text: string,
   walk: Walk,
-) => {
+): Piece => {
   const { exposure } = walk
 
   const isShown = getIsSourceExposed(source, exposure)
@@ -137,12 +162,15 @@ const giveIfShown = (
   )
 
   if (isShown) {
-    return text
+    return {
+      hidden: text.trim() === "" ? text : RUN_BREAK,
+      shown: text,
+    }
   }
 
   noteHidden(walk.sources, text)
 
-  return ""
+  return { hidden: text, shown: "" }
 }
 
 /** Hidden text was left out: the name says so, and the read keeps it. */
@@ -152,8 +180,23 @@ const noteHidden = (sources: Sources, text: string) => {
   if (hidden !== "") {
     sources.hasHiddenText = true
 
+    sources.hiddenTexts.push(hidden)
+
     noteHiddenText(hidden)
   }
+}
+
+/**
+ * A name source's shown text. Each run of its hidden text is kept as
+ * well as each piece, so a value that spells a word split by markup
+ * is withheld too.
+ */
+const takeShown = (piece: Piece, sources: Sources) => {
+  for (const run of piece.hidden.split(RUN_BREAK)) {
+    noteHidden(sources, run)
+  }
+
+  return piece.shown
 }
 
 const addAttribute = (
@@ -202,9 +245,9 @@ const readContent = (
   walk: Walk,
   isRoot: boolean,
   depth: number,
-): string => {
+): Piece => {
   if (depth > DEPTH_LIMIT) {
-    return ""
+    return { hidden: "", shown: "" }
   }
 
   if (node.nodeType === TEXT_NODE) {
@@ -213,12 +256,12 @@ const readContent = (
     return giveIfShown(node, node.nodeValue ?? "", walk)
   }
 
-  if (!getIsElement(node) || node === walk.excluded) {
-    return ""
-  }
-
-  if (SKIPPED_ELEMENTS.has(node.localName)) {
-    return ""
+  if (
+    !getIsElement(node) ||
+    node === walk.excluded ||
+    SKIPPED_ELEMENTS.has(node.localName)
+  ) {
+    return { hidden: "", shown: "" }
   }
 
   // A descendant's own label stands for its content.
@@ -257,13 +300,16 @@ const readContent = (
       ? assigned
       : Array.from((root ?? node).childNodes)
 
-  const text = children
-    .map((child) =>
+  const { hidden, shown } = joinPieces(
+    children.map((child) =>
       readContent(child, walk, false, depth + 1),
-    )
-    .join("")
+    ),
+    "",
+  )
 
-  return getIsInline(node) ? text : ` ${text} `
+  return getIsInline(node)
+    ? { hidden, shown }
+    : { hidden: ` ${hidden} `, shown: ` ${shown} ` }
 }
 
 const normalize = (text: string) =>
@@ -307,29 +353,33 @@ const computeName = (
 
   if (ids.length > 0) {
     const byTarget = normalize(
-      ids
-        .map((id) => {
-          const target = findById(element, id)
+      takeShown(
+        joinPieces(
+          ids.map((id) => {
+            const target = findById(element, id)
 
-          if (!target) {
-            return ""
-          }
+            if (!target) {
+              return { hidden: "", shown: "" }
+            }
 
-          sources.elements.add(target)
+            sources.elements.add(target)
 
-          const ownLabel = (
-            target.getAttribute("aria-label") ?? ""
-          ).trim()
+            const ownLabel = (
+              target.getAttribute("aria-label") ?? ""
+            ).trim()
 
-          addAttribute(sources, target, "aria-label")
+            addAttribute(sources, target, "aria-label")
 
-          if (ownLabel) {
-            return giveIfShown(target, ownLabel, walk)
-          }
+            if (ownLabel) {
+              return giveIfShown(target, ownLabel, walk)
+            }
 
-          return readContent(target, walk, true, 0)
-        })
-        .join(" "),
+            return readContent(target, walk, true, 0)
+          }),
+          " ",
+        ),
+        sources,
+      ),
     )
 
     if (byTarget) {
@@ -342,10 +392,13 @@ const computeName = (
   // The control's own label is a source like any other: a control in
   // a hidden region, or one no slot renders, gives no name.
   const ariaLabel = normalize(
-    giveIfShown(
-      element,
-      element.getAttribute("aria-label") ?? "",
-      walk,
+    takeShown(
+      giveIfShown(
+        element,
+        element.getAttribute("aria-label") ?? "",
+        walk,
+      ),
+      sources,
     ),
   )
 
@@ -360,18 +413,22 @@ const computeName = (
 
   if (labels.length > 0) {
     const byLabel = normalize(
-      labels
-        .map((label) => {
-          sources.elements.add(label)
+      takeShown(
+        joinPieces(
+          labels.map((label) => {
+            sources.elements.add(label)
 
-          return readContent(
-            label,
-            { ...walk, excluded: element },
-            true,
-            0,
-          )
-        })
-        .join(" "),
+            return readContent(
+              label,
+              { ...walk, excluded: element },
+              true,
+              0,
+            )
+          }),
+          " ",
+        ),
+        sources,
+      ),
     )
 
     if (byLabel) {
@@ -379,7 +436,9 @@ const computeName = (
     }
   }
 
-  return normalize(readContent(element, walk, true, 0))
+  return normalize(
+    takeShown(readContent(element, walk, true, 0), sources),
+  )
 }
 
 const getIsConnected = (node: Node) => node.isConnected
@@ -394,16 +453,22 @@ const sampleName = (
   name: AgentName,
   sources: Sources,
 ) => {
+  const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
+
+  // The hidden text is compared too: a callback can hide more text in
+  // a shadow root, which the document's observer cannot see, and a
+  // value that spells it must then be withheld.
   samplePage(
     element,
     "name",
-    `${name.hasHiddenText}:${name.text}`,
+    `${name.hasHiddenText}:${name.text}:${hiddenTexts}`,
     () => {
       const again = createSources()
 
       return (
         computeName(element, roots, again) !== name.text ||
-        again.hasHiddenText !== name.hasHiddenText
+        again.hasHiddenText !== name.hasHiddenText ||
+        again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts
       )
     },
   )

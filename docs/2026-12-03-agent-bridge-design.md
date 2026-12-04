@@ -1399,12 +1399,21 @@ Building the component-owned kinds changed these details. None changes a decisio
      name, so a field in a closed tab panel keeps its name, and the panel's place says it is
      not shown. For `visibility`, which a descendant can undo, the control's own computed
      `visibility` must be hidden too. A visible button inside an invisible wrapper is not
-     excused, so a hidden sibling it references gives nothing. `content-visibility` hides an
+     excused, so a hidden sibling it references gives nothing. The source must also take its
+     hiding from the ancestor it shares with the control: a source that, or an element between
+     it and that ancestor, also hides it stays hidden, so a closed panel never shows more than
+     an open one. A computed style cannot tell a `visibility` an element sets from one it
+     inherits, so the check reads what the page wrote: the `style` attribute, every rule along
+     the composed tree that matches, and animations. A sheet it cannot read, and a `:host`,
+     `::slotted`, or nested rule that declares `visibility`, count as setting it. `content-visibility` hides an
      element's content, so it is shared only above the control. A source in a different
      closed panel gives nothing. So no CSS hides the control's own marks.
    - **Stricter than accessible-name rules, on purpose.** Those rules let an explicitly
      referenced `aria-labelledby` target name a control while it is hidden. Here, hidden text
      is private, and the privacy policy wins: it names nothing.
+   - **An entry's marks use the same check.** For a DOM element, `getIsSourceExposed` alone
+     decides whether it is hidden. Only an `AgentElement` that is not a DOM element, such as a
+     structural adapter, falls back to `closest`.
    - **The control is checked first.** A control that does not render, or that renders under
      `data-agent-hidden`, has a hidden name before any source is read, so an `aria-labelledby`
      target outside it cannot make it public. Its own `aria-label` is a source like any
@@ -1413,7 +1422,9 @@ Building the component-owned kinds changed these details. None changes a decisio
      `getShadowRoots`. Names, entry marks, part marks, and the checks at the end of the read
      all use them, so a name and the marks around it see the same tree. See item 11.
    - The end of a read checks whether each source was shown, as well as its text, so two
-     sources of the same text that swap which one is hidden throw the read away.
+     sources of the same text that swap which one is hidden throw the read away. It also
+     compares each name's hidden text, so a callback that hides more text in a shadow root,
+     which the document's observer cannot see, throws the read away.
 
    It returns the name's text and `hasHiddenText`,
    which says hidden text was left out. The end of a read checks both again. It is only for
@@ -1455,8 +1466,10 @@ Building the component-owned kinds changed these details. None changes a decisio
      built from the same text, such as a tab keyed `private-record` whose label is hidden. It
      is left out of the choices, and when it is the value, the value is withheld.
    - **A value that spells hidden text is withheld.** The hidden text a name leaves out stays
-     inside the engine for the read. A value, or a choice's value, that holds it, as all of
-     it or as whole words, is left out and marked `isValueWithheld`, and the choice keeps its
+     inside the engine for the read, joined as the name's text is: a word that inline markup
+     splits, such as `pro<strong>ject</strong>`, is one hidden word. A value, or a choice's
+     value, that holds it, as all of it or as whole words, compared as the bridge folds names,
+     is left out and marked `isValueWithheld`, and the choice keeps its
      public label. A selected tab keyed `partial-key` whose name is `General` plus a hidden
      `partial-key` shows `General` and no value. Places are not masked for it: a place shows
      a name, which holds no hidden text.

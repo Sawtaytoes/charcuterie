@@ -292,3 +292,39 @@ test("an element no slot renders is hidden, with what its entry owns", () => {
 
   expect(createAgentBridge(registry).snapshot()).toEqual([])
 })
+
+test("a DOM element's hiding is decided by the composed tree alone, not by its own closest()", () => {
+  // A custom element whose own `closest` claims a hidden mark it does
+  // not have. Only a structural adapter, which has no composed tree,
+  // is judged by `closest`.
+  class ClaimsHidden extends HTMLElement {
+    override closest(selectors: string): Element | null {
+      return selectors.includes("data-agent-hidden")
+        ? this
+        : super.closest(selectors)
+    }
+  }
+
+  if (!customElements.get("x-claims-hidden")) {
+    customElements.define("x-claims-hidden", ClaimsHidden)
+  }
+
+  const button = document.body.appendChild(
+    document.createElement("x-claims-hidden"),
+  )
+
+  button.textContent = "Billing"
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registerTabs(registry, button)
+
+  expect(
+    createAgentBridge(registry).snapshot(),
+  ).toMatchObject([
+    { label: "Card number" },
+    { label: "Sections" },
+  ])
+})

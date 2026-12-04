@@ -24,6 +24,8 @@ type ComposedMarks = {
     element: AgentElement,
     roots: ShadowRoots,
   ) => boolean
+  /** `element` is a DOM element, which the composed tree can judge. */
+  getIsDomElement: (element: AgentElement) => boolean
 }
 
 /**
@@ -130,21 +132,36 @@ const getClosestAcrossRoots = (
 }
 
 /**
- * Marks cover `element` from it or a DOM ancestor, across shadow hosts
- * and iframes, **or** from an element it renders under in the composed
- * tree, such as a hidden wrapper around the slot it is assigned to.
- * Either path is enough. An element that does not render is hidden: see
- * `getIsSourceExposed`, the check names use too. A closed root's slots
- * are found through the read's roots.
+ * Whether `element` is hidden. For a DOM element, `getIsSourceExposed`
+ * decides, the one check names use too: it follows the composed tree,
+ * so a hidden wrapper around the slot an element is assigned to hides
+ * it, and an element that does not render is hidden. An `AgentElement`
+ * that is not a DOM element, such as a structural adapter, has no
+ * composed tree; for it, a mark on it or a DOM ancestor, across shadow
+ * hosts and iframes, decides.
+ */
+const getIsMarkedHidden = (
+  element: AgentElement,
+  roots: ShadowRoots,
+) =>
+  composedMarks?.getIsDomElement(element)
+    ? composedMarks.getIsHidden(element, roots)
+    : getClosestAcrossRoots(
+        element,
+        "[data-agent-hidden]",
+      ) != null
+
+/**
+ * An element's marks. Secret marks cover `element` from it or a DOM
+ * ancestor, across shadow hosts and iframes, **or** from an element it
+ * renders under in the composed tree: either path is enough. A closed
+ * root's slots are found through the read's roots.
  */
 const readDomMarks = (
   element: AgentElement,
   roots: ShadowRoots,
 ): DomMarks => ({
-  isHidden:
-    getClosestAcrossRoots(element, "[data-agent-hidden]") !=
-      null ||
-    composedMarks?.getIsHidden(element, roots) === true,
+  isHidden: getIsMarkedHidden(element, roots),
   isSecret:
     getClosestAcrossRoots(element, "[data-agent-secret]") !=
       null ||

@@ -1011,3 +1011,181 @@ test("hidden text matches a value as the bridge folds names: case, accents, ß, 
     /jo-smith|hauptstrasse/i,
   )
 })
+
+test("a source a closed panel hides gives its text only when the panel's hiding is all that hides it", () => {
+  const container = mount(`
+    <style>.rule-hidden { visibility: hidden }</style>
+    <div id="invisible" style="visibility: hidden">
+      <span id="own-style" style="visibility: hidden">Private phrase</span>
+      <span id="own-rule" class="rule-hidden">Rule phrase</span>
+      <span id="shared">Shared</span>
+      <button id="by-own-style" aria-labelledby="own-style">Own text</button>
+      <button id="by-own-rule" aria-labelledby="own-rule">Own text</button>
+      <button id="by-shared" aria-labelledby="shared">Own text</button>
+    </div>
+    <div id="none" style="display: none">
+      <span id="own-none" style="display: none">Private phrase</span>
+      <span id="shared-none">Shared</span>
+      <button id="by-own-none" aria-labelledby="own-none">Own text</button>
+      <button id="by-shared-none" aria-labelledby="shared-none">Own text</button>
+    </div>
+  `)
+
+  const hidden = { hasHiddenText: true, text: "Own text" }
+
+  const readAll = () =>
+    Object.fromEntries(
+      [
+        "#by-own-style",
+        "#by-own-rule",
+        "#by-shared",
+        "#by-own-none",
+        "#by-shared-none",
+      ].map((id) => [
+        id,
+        readNameFromDom(find(container, id)),
+      ]),
+    )
+
+  const expected = {
+    "#by-own-none": hidden,
+    "#by-own-rule": hidden,
+    "#by-own-style": hidden,
+    "#by-shared": { hasHiddenText: false, text: "Shared" },
+    "#by-shared-none": {
+      hasHiddenText: false,
+      text: "Shared",
+    },
+  }
+
+  // Closed: the panel hides the control and the shared source alike.
+  expect(readAll()).toEqual(expected)
+
+  find(container, "#invisible").removeAttribute("style")
+
+  find(container, "#none").removeAttribute("style")
+
+  // Open: the same answers, so closing a panel never shows more.
+  expect(readAll()).toEqual(expected)
+})
+
+test("hidden text split by inline markup is one word, and a symbol matches in plain text", () => {
+  const container = mount(`
+    <button id="split">Log <span data-agent-hidden>pro<strong>ject</strong></span></button>
+    <button id="symbol">Go <span data-agent-hidden>！</span></button>
+    <button id="plain">Plain</button>
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readAgentName(find(container, "#split")),
+        value: "log-project",
+      },
+      {
+        label: readAgentName(find(container, "#symbol")),
+        value: "!",
+      },
+      {
+        label: readAgentName(find(container, "#plain")),
+        value: "plain",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "log-project",
+  })
+
+  const snapshot = createAgentBridge(registry).snapshot()
+
+  expect(snapshot).toMatchObject([
+    {
+      choices: [
+        { isValueWithheld: true, label: "Log" },
+        { isValueWithheld: true, label: "Go" },
+        { label: "Plain", value: "plain" },
+      ],
+      isValueWithheld: true,
+    },
+  ])
+
+  expect(JSON.stringify(snapshot)).not.toMatch(/project|!/)
+})
+
+test("hidden text a later callback adds in a shadow root is caught when the read ends", async () => {
+  const host = document.body.appendChild(
+    document.createElement("div"),
+  )
+
+  const root = host.attachShadow({ mode: "open" })
+
+  root.innerHTML = `<button id="tab">General <span data-agent-hidden>first-token</span></button>`
+
+  const tab = root.getElementById("tab")
+
+  if (!tab) {
+    throw new Error("No tab")
+  }
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      { label: readAgentName(tab), value: "late-token" },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "late-token",
+  })
+
+  let errorCalls = 0
+
+  // Page code in a later callback, inside a shadow root the
+  // document's observer cannot see: the name's text and whether it
+  // hid text stay the same, but it hides more.
+  registry.register({
+    component: "Field",
+    getError: () => {
+      errorCalls += 1
+
+      if (errorCalls === 1) {
+        const late = document.createElement("span")
+
+        late.setAttribute("data-agent-hidden", "")
+
+        late.textContent = " late-token"
+
+        tab.append(late)
+      }
+
+      return undefined
+    },
+    kind: "text",
+    label: "Notes",
+    ownership: "dom",
+    read: () => "",
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  const output = JSON.stringify([
+    bridge.snapshot(),
+    await bridge.query({ within: "Sections" }),
+  ])
+
+  expect(errorCalls).toBeGreaterThan(1)
+
+  expect(output).toContain('"label":"General"')
+
+  expect(output).not.toMatch(/token/)
+})
