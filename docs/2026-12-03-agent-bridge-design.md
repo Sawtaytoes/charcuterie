@@ -1468,7 +1468,9 @@ Building the component-owned kinds changed these details. None changes a decisio
     Each docs suite keeps its `optimizeDeps.include` in its own module. `ui-dom` and the two
     requirement suites keep their own Vite caches, and CI checks the `ui-dom` and
     `requirements` lists against a cold run's optimizer. A cold run does not optimize the
-    seam for the requirement suites, so their list leaves it out. Two gaps remain:
+    seam for the requirement suites, so their list leaves it out. A cold CI run optimizes
+    fewer of that list's entries than a cold local run, so its check allows listed entries
+    that were not optimized, and still fails on one found mid-run. Two gaps remain:
     `storybookTest()` owns the Storybook suite's cache, in a layout the check cannot find,
     with generated entry names; and `requirements-responsive` has no scenario yet, so it
     writes no metadata.
