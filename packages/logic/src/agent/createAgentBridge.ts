@@ -19,6 +19,7 @@ import {
   readAgentNodes,
   readAgentVersion,
 } from "./createAgentRegistry.ts"
+import { installAgentNames } from "./names.ts"
 import type {
   ReadableEntry,
   TextGuard,
@@ -253,6 +254,9 @@ export const createAgentBridge = (
   registry: AgentRegistry,
   { canRead = allowEveryRead }: AgentBridgeOptions = {},
 ): AgentBridge => {
+  // Every read needs a bridge, so names are read wherever a read runs.
+  installAgentNames()
+
   const state = createProjectionState()
 
   /**

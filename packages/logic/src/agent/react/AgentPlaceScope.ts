@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { createElement, useContext } from "react"
 
-import type { AgentElement } from "../types.ts"
+import type { AgentElement, AgentNode } from "../types.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import {
   useChildScope,
@@ -12,16 +12,39 @@ import {
   useSeamLayoutEffect,
 } from "./useSeamEffects.ts"
 
-export type AgentPlaceScopeProps = {
+type AgentPlaceLabel =
+  | {
+      getLabel?: never
+      /**
+       * **Author text**: a tab's title, a legend, a dialog's title.
+       * Never text from inside a hidden region, and never user data.
+       */
+      label: string
+    }
+  | {
+      /**
+       * The label read when the engine reads, for a place named by
+       * an element it renders, such as a tab panel named by its tab:
+       * `() => readAgentName(tab)`. Read inside the read, so the read
+       * checks every source of the name again at its end.
+       */
+      getLabel: () => string
+      label?: never
+    }
+
+export type AgentPlaceScopeProps = AgentPlaceLabel & {
   children?: ReactNode
   getElement?: () => AgentElement | null
   /** `false` while a tab panel or an accordion section is closed. */
   getIsShown?: () => boolean
   /**
-   * **Author text**: a tab's title, a legend, a dialog's title. Never
-   * text from inside a hidden region, and never user data.
+   * The entry this place belongs to, from `useAgentEntry`: a tab
+   * panel belongs to its `Tabs`, a section to its `Accordion`. Whether
+   * the place is shown, and its name, tell the entry's value, so the
+   * engine keeps the place out of every output that entry's privacy
+   * would refuse. Without it, the place sits under the enclosing scope.
    */
-  label: string
+  owner?: AgentNode | null
 }
 
 /**
@@ -39,6 +62,8 @@ export const AgentPlaceScope = (
 
   const node = useScopeNode(scope)
 
+  const owner = props.owner ?? null
+
   useSeamLayoutEffect(() => {
     if (!scope || !node) {
       return undefined
@@ -51,12 +76,16 @@ export const AgentPlaceScope = (
         getIsShown: () =>
           latest.current.getIsShown?.() ?? true,
         get label() {
-          return latest.current.label
+          const current = latest.current
+
+          return current.getLabel
+            ? current.getLabel()
+            : current.label
         },
       },
-      { node, parent: scope.parent },
+      { node, parent: owner ?? scope.parent },
     ).release
-  }, [scope, node, latest])
+  }, [scope, node, latest, owner])
 
   const childScope = useChildScope(scope, node)
 

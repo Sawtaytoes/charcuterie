@@ -3,8 +3,11 @@ import {
   useUniqueId,
   useVisibilityGroup,
 } from "@charcuterie/logic"
+import { useAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
+import { useRef } from "react"
 
+import { readRenderedName } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { AccordionSection } from "./AccordionSection.tsx"
 
@@ -35,8 +38,48 @@ export type AccordionProps = {
    */
   isMultiple?: boolean
   items: AccordionItem[]
+  /**
+   * The accordion's accessible name, such as `"Job steps"`. Given, the
+   * sections sit in a `role="group"` with this name, and an agent
+   * finds the accordion by it. Without it, the accordion has no name,
+   * and an agent reaches it only by its ref.
+   */
+  label?: string
   onChange?: (expandedKeys: string[]) => void
 }
+
+/**
+ * The keys shown as expanded: the settled ones, and the pending ones
+ * only until something registers. See the note in `Accordion`.
+ */
+const toExpandedKeys = (
+  isMultiple: boolean,
+  group: {
+    pendingKey: string | null
+    registeredKeys: readonly string[]
+    visibleKey: string | null
+  },
+  picker: {
+    pendingValues: readonly string[]
+    registeredValues: readonly string[]
+    selectedValues: readonly string[]
+  },
+): ReadonlySet<string> =>
+  isMultiple
+    ? new Set([
+        ...picker.selectedValues,
+        ...(picker.registeredValues.length > 0
+          ? []
+          : picker.pendingValues),
+      ])
+    : new Set(
+        [
+          group.visibleKey ??
+            (group.registeredKeys.length > 0
+              ? null
+              : group.pendingKey),
+        ].filter((key) => key !== null),
+      )
 
 /**
  * Eleven sites in the fleet, and the plan called it "nearly free
@@ -89,6 +132,18 @@ export type AccordionProps = {
  * than the alternative: reimplementing exclusivity on top of
  * `MultiplePicker` by deselecting the others, which is precisely the
  * logic `VisibilityGroup` exists to own once.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the accordion is one entry, owned by
+ * the component: a `visibilityGroup` whose value is the open
+ * section's name, or `null`, or with `isMultiple`, a `multiplePicker`
+ * whose value is the open sections' names in their order. A section
+ * is named by the text its header shows. A section whose header shows
+ * no text is a hidden choice: an agent cannot name it. Each section
+ * is a **place** named by its header, owned by the accordion, so a
+ * field inside says where it sits and whether its section is open.
+ * Outside a provider, none of this runs.
  */
 export const Accordion = ({
   className,
@@ -96,9 +151,16 @@ export const Accordion = ({
   headingLevel = 3,
   isMultiple = false,
   items,
+  label,
   onChange,
 }: AccordionProps): ReactNode => {
   const baseId = useUniqueId()
+
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  const headerElements = useRef(
+    new Map<string, HTMLButtonElement>(),
+  )
 
   const [initialKey] = expandedKeys ?? []
 
@@ -138,28 +200,73 @@ export const Accordion = ({
    * Every member registers in one commit, so this really is "before
    * the first effects ran" rather than a race between them.
    */
-  const hasRegistered = isMultiple
-    ? picker.registeredValues.length > 0
-    : group.registeredKeys.length > 0
+  const expanded = toExpandedKeys(isMultiple, group, picker)
 
-  const expanded = isMultiple
-    ? new Set([
-        ...picker.selectedValues,
-        ...(hasRegistered ? [] : picker.pendingValues),
-      ])
-    : new Set(
-        [
-          group.visibleKey ??
-            (hasRegistered ? null : group.pendingKey),
-        ].filter((key) => key !== null),
+  /** The expanded keys, read from the cores: what a person sees. */
+  const readExpanded = () =>
+    toExpandedKeys(
+      isMultiple,
+      group.getState(),
+      picker.getState(),
+    )
+
+  /** Each section's name and policy, read once for both uses. */
+  const readSections = () =>
+    items.map((item) => {
+      const name = readRenderedName(
+        headerElements.current,
+        item.key,
       )
+
+      return {
+        isDisabled: item.isDisabled === true,
+        key: item.key,
+        name,
+      }
+    })
+
+  const agentNode = useAgentEntry({
+    component: "Accordion",
+    getChoices: () =>
+      readSections().map(({ isDisabled, name }) => ({
+        label: name,
+        value: name,
+        ...(isDisabled ? { isDisabled: true } : {}),
+        // A section an agent cannot name cannot be its value.
+        ...(name === "" ? { isHidden: true } : {}),
+      })),
+    getElement: () => rootRef.current,
+    kind: isMultiple ? "multiplePicker" : "visibilityGroup",
+    ...(label === undefined ? {} : { label }),
+    ownership: "component",
+    read: () => {
+      const open = readExpanded()
+
+      const names = readSections()
+        .filter(({ key }) => open.has(key))
+        .map(({ name }) => name)
+
+      return isMultiple ? names : (names[0] ?? null)
+    },
+  })
+
+  // A name needs a role to hang on: a named group of disclosure
+  // sections. Not a `<fieldset>`, which is a form-control grouping
+  // with `<legend>` semantics. Without a label the box stays a plain
+  // `div`, as it always was.
+  const namedGroup =
+    label === undefined
+      ? {}
+      : ({ "aria-label": label, role: "group" } as const)
 
   return (
     <div
+      {...namedGroup}
       className={toClassName(
         "flex flex-col divide-y divide-border-subtle overflow-hidden rounded-md border border-border-subtle",
         className,
       )}
+      ref={rootRef}
     >
       {items.map((item, index) => (
         <AccordionSection
@@ -168,6 +275,10 @@ export const Accordion = ({
           isExpanded={expanded.has(item.key)}
           item={item}
           key={item.key}
+          agentOwner={agentNode}
+          getIsAgentShown={() =>
+            readExpanded().has(item.key)
+          }
           onToggle={
             isMultiple ? picker.toggle : group.toggle
           }
@@ -175,6 +286,13 @@ export const Accordion = ({
           register={
             isMultiple ? picker.register : group.register
           }
+          trackElement={(key, element) => {
+            if (element) {
+              headerElements.current.set(key, element)
+            } else {
+              headerElements.current.delete(key)
+            }
+          }}
         />
       ))}
     </div>

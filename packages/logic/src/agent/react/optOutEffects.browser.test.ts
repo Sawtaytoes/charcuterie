@@ -195,7 +195,9 @@ test("under a provider, the same re-render refreshes the descriptor", async () =
 })
 
 // The whole cost of an entry with no provider: one context read, one
-// ref, and two effects that never run again. A new hook fails this.
+// ref, one state that holds no node, and two effects that never run
+// again. The state is the entry's node identity, made in render so the
+// places a component renders can belong to it. A new hook fails this.
 test("without a provider, an entry calls only the hooks it needs", async () => {
   expect(
     (await recordRerender((child) => child)).hooks,
@@ -203,6 +205,7 @@ test("without a provider, an entry calls only the hooks it needs", async () => {
     "useContext",
     "useRef",
     "useLayoutEffect",
+    "useState",
     "useLayoutEffect",
   ])
 })

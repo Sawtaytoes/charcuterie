@@ -15,3 +15,12 @@ export {
   expectAgentDrivable,
   expectHiddenFromAgents,
 } from "./expectAgentDrivable.ts"
+export type {
+  AgentReadableBridge,
+  AgentReadableEntry,
+  AgentReadableTarget,
+} from "./expectAgentReadable.ts"
+export {
+  expectAgentNamesUnique,
+  expectAgentReadable,
+} from "./expectAgentReadable.ts"

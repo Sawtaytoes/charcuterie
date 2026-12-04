@@ -10,18 +10,24 @@
  * which an app can load later with `import("@charcuterie/logic/agent")`.
  * `isolation.test.ts` proves both.
  *
- * No `@charcuterie/ui` component registers yet; that is phases 4 and 5.
+ * `readAgentName` reads a control's name from the DOM, with hidden
+ * text removed, for the choices and places a component builds from
+ * what it renders. `@charcuterie/ui`'s `Tabs`, `SegmentedControl`,
+ * `RadioGroup`, and `Accordion` register through this seam (phase 4).
  */
 
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
+export type { AgentNameContext } from "../nameReader.ts"
+export { readAgentName } from "../nameReader.ts"
 export type {
   AgentChoice,
   AgentElement,
   AgentEntryDescriptor,
   AgentKind,
   AgentMarks,
+  AgentNode,
   AgentOwnership,
   AgentRange,
   AgentRegistry,

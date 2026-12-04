@@ -345,6 +345,24 @@ const createPassReader = (): PassReader => {
       () => record.descriptor.getElement?.() ?? null,
     )
 
+  const getView = (record: EntryRecord) => {
+    const known = views.get(record)
+
+    if (known) {
+      return known
+    }
+
+    // The element first, then every field at once, with no page
+    // callback between them: the fields are this call's merge.
+    attempt(() => getElement(record))
+
+    const view = copyDescriptor(record.descriptor)
+
+    views.set(record, view)
+
+    return view
+  }
+
   return {
     getElement,
     getIsShown: (record) =>
@@ -357,6 +375,13 @@ const createPassReader = (): PassReader => {
       ),
     getMarks: (record) =>
       readOnce(marks, record, () => {
+        // An entry above another, such as the `Tabs` that owns a
+        // panel, is read whole first: its element, then its fields,
+        // with no page callback between them.
+        if (record.type === "entry") {
+          getView(record)
+        }
+
         const element = getElement(record)
 
         return element === null
@@ -385,23 +410,7 @@ const createPassReader = (): PassReader => {
             : {}),
         }
       }),
-    getView: (record) => {
-      const known = views.get(record)
-
-      if (known) {
-        return known
-      }
-
-      // The element first, then every field at once, with no page
-      // callback between them: the fields are this call's merge.
-      attempt(() => getElement(record))
-
-      const view = copyDescriptor(record.descriptor)
-
-      views.set(record, view)
-
-      return view
-    },
+    getView,
   }
 }
 
@@ -830,12 +839,15 @@ const readEntry = (
     canRead,
     guard,
     history,
+    owners,
     pass,
     scrub,
   }: {
     canRead: (entry: AgentReadContext) => boolean
     guard: TextGuard
     history: PassHistory
+    /** Every entry already read in this pass and kept, by record. */
+    owners: ReadonlyMap<EntryRecord, ReadableEntry>
     pass: PassReader
     scrub: (text: string) => string
   },
@@ -862,16 +874,48 @@ const readEntry = (
 
   const ancestry = getAncestry(record).slice(1)
 
-  // The page's own names, unscrubbed: what `canRead` decides from.
+  // An entry above this one **owns** the places between them, such as
+  // a `Tabs` and its panels. An owner that was not kept, because it is
+  // hidden, refused, or unreadable, takes everything under it along,
+  // as a hidden region would.
+  const ownerReads = ancestry.flatMap((one, index) =>
+    one.type === "entry"
+      ? [{ index, read: owners.get(one) }]
+      : [],
+  )
+
+  if (ownerReads.some(({ read }) => read === undefined)) {
+    return null
+  }
+
+  // Whether an owned place is shown, and its name, tell its owner's
+  // value. Below the highest owner whose value no output shows, they
+  // are left out.
+  const maskedBelow = Math.max(
+    -1,
+    ...ownerReads.flatMap(({ index, read }) =>
+      read && getIsValueUnshown(read) ? [index] : [],
+    ),
+  )
+
+  // The page's own names, unscrubbed: what `canRead` decides from. A
+  // place with no name, such as a tab whose text is all hidden, adds
+  // nothing to the path.
   const places = attempt(() =>
     ancestry
       .flatMap((one) =>
         one.type === "place"
-          ? [pass.getPlaceLabel(one)]
+          ? [pass.getPlaceLabel(one)].filter(
+              (label) => label !== "",
+            )
           : [],
       )
       .reverse(),
   )
+
+  const isPlaceMasked = ancestry
+    .slice(0, Math.max(0, maskedBelow))
+    .some((one) => one.type === "place")
 
   const row = attempt(() => {
     const found = ancestry.find((one) => one.type === "row")
@@ -923,10 +967,12 @@ const readEntry = (
   }
 
   // Each name was safe alone; the path is checked whole.
-  const place = places.value.map(scrub).join(" > ")
+  const place = isPlaceMasked
+    ? ""
+    : places.value.map(scrub).join(" > ")
 
   const isPlaceWithheld =
-    place !== "" && guard.isUnsafe(place)
+    isPlaceMasked || (place !== "" && guard.isUnsafe(place))
 
   const context: AgentReadContext = {
     component: scrub(fixed.value.component),
@@ -940,8 +986,12 @@ const readEntry = (
     ...(row.value ? { rowKey: row.value.rowKey } : {}),
   }
 
+  // A masked place counts as shown, and its `getIsShown` is not read.
   const isShown = attempt(() =>
-    ancestry.every((one) => pass.getIsShown(one)),
+    ancestry.every(
+      (one, index) =>
+        index < maskedBelow || pass.getIsShown(one),
+    ),
   )
 
   const choices =
@@ -1100,18 +1150,43 @@ const readPass = (
     hiddenPhrases,
   )
 
-  const entries = classified.flatMap((entry) => {
+  // Owners first, so an entry under another knows what became of it.
+  // An owner is always nearer the root, so ordering by depth is enough.
+  const byDepth = classified
+    .map((entry, index) => ({
+      depth: getAncestry(entry.record).length,
+      entry,
+      index,
+    }))
+    .sort(
+      (one, other) =>
+        one.depth - other.depth || one.index - other.index,
+    )
+
+  const owners = new Map<EntryRecord, ReadableEntry>()
+
+  for (const { entry } of byDepth) {
     if (entry.isHidden) {
-      return []
+      continue
     }
 
     const readable = readEntry(entry, {
       canRead,
       guard,
       history,
+      owners,
       pass,
       scrub,
     })
+
+    if (readable) {
+      owners.set(entry.record, readable)
+    }
+  }
+
+  // Back in mount order.
+  const entries = classified.flatMap((entry) => {
+    const readable = owners.get(entry.record)
 
     return readable ? [readable] : []
   })
@@ -1172,6 +1247,38 @@ const getIsEmpty = (value: unknown) =>
   value === "" ||
   (Array.isArray(value) && value.length === 0)
 
+/**
+ * The value is a hidden choice, or the choice list that would say so
+ * could not be read. Fails closed: a list that could not be read
+ * might hide the value. Compared as is, blanks included: a hidden
+ * choice may be `""`.
+ */
+const getIsValueWithheld = (entry: ReadableEntry) => {
+  const raw = entry.value.isOk
+    ? entry.value.value
+    : undefined
+
+  return (
+    !entry.isSecret &&
+    raw !== undefined &&
+    (entry.isChoiceListUnknown ||
+      toValueStrings(raw).some((value) =>
+        entry.hiddenChoiceValues.has(value),
+      ))
+  )
+}
+
+/**
+ * No output shows the entry's value: it is secret, withheld, or could
+ * not be read. A place it owns would show the value anyway, through
+ * its name and whether it is shown.
+ */
+const getIsValueUnshown = (entry: ReadableEntry) =>
+  entry.isSecret ||
+  !entry.value.isOk ||
+  entry.isChoiceListUnknown ||
+  getIsValueWithheld(entry)
+
 /** The verbs a kind offers. Advisory until `act` exists. */
 const getActions = (
   entry: ReadableEntry,
@@ -1222,15 +1329,7 @@ export const projectEntry = (
     ? entry.value.value
     : undefined
 
-  // Fails closed: a list that could not be read might hide the value.
-  // Compared as is, blanks included: a hidden choice may be "".
-  const isValueWithheld =
-    !entry.isSecret &&
-    raw !== undefined &&
-    (entry.isChoiceListUnknown ||
-      toValueStrings(raw).some((value) =>
-        entry.hiddenChoiceValues.has(value),
-      ))
+  const isValueWithheld = getIsValueWithheld(entry)
 
   const visibleChoices = choices ?? entry.choices
 

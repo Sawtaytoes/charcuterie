@@ -109,9 +109,17 @@ const readDomMarks = (element: AgentElement): DomMarks => ({
 
 type Sample = { isConnected: unknown; marks: DomMarks }
 
+/** Anything else a read took from the DOM, with its own check. */
+type OtherSample = {
+  answer: unknown
+  getHasChanged: () => boolean
+}
+
 type PageLog = {
   first: Map<AgentElement, Sample>
   isInconsistent: boolean
+  /** By source, then by how it was read: a name's text, an attribute. */
+  others: Map<object, Map<unknown, OtherSample>>
 }
 
 /** What the running read sampled; `null` outside a read. */
@@ -151,6 +159,40 @@ export const getDomMarks = (element: AgentElement) => {
 }
 
 /**
+ * Logs one more thing a read took from the DOM, such as a name or the
+ * text of a node a name was built from, keyed by its source and by
+ * how it was read. A second sample of the same source that answers
+ * differently makes the read inconsistent. `getHasChanged` runs at the
+ * end of the read, from the DOM alone, and says whether the source
+ * reads differently now or left the document. Outside a read, it does
+ * nothing.
+ */
+export const samplePage = (
+  source: object,
+  variant: unknown,
+  answer: unknown,
+  getHasChanged: () => boolean,
+) => {
+  if (!log) {
+    return
+  }
+
+  const byVariant =
+    log.others.get(source) ??
+    new Map<unknown, OtherSample>()
+
+  log.others.set(source, byVariant)
+
+  const first = byVariant.get(variant)
+
+  if (!first) {
+    byVariant.set(variant, { answer, getHasChanged })
+  } else if (!Object.is(first.answer, answer)) {
+    log.isInconsistent = true
+  }
+}
+
+/**
  * Watches the whole document while one read runs, and returns a check
  * that says whether anything in it changed: any attribute, any text,
  * any node added or removed. `null` where there is no DOM.
@@ -186,19 +228,32 @@ const observeDocument = () => {
   }
 }
 
+/** A check that throws counts as a change. */
+const getHasChangedSafely = (
+  getHasChanged: () => boolean,
+) => {
+  try {
+    return getHasChanged()
+  } catch {
+    return true
+  }
+}
+
 /** Something the read sampled reads differently now, from the DOM alone. */
 const getHasSampleChanged = (current: PageLog) =>
   current.isInconsistent ||
-  [...current.first].some(([element, sample]) => {
-    try {
-      return (
+  [...current.first].some(([element, sample]) =>
+    getHasChangedSafely(
+      () =>
         getIsConnected(element) !== sample.isConnected ||
-        !getIsSame(sample.marks, readDomMarks(element))
-      )
-    } catch {
-      return true
-    }
-  })
+        !getIsSame(sample.marks, readDomMarks(element)),
+    ),
+  ) ||
+  [...current.others.values()].some((byVariant) =>
+    [...byVariant.values()].some(({ getHasChanged }) =>
+      getHasChangedSafely(getHasChanged),
+    ),
+  )
 
 /**
  * Runs one read and reports whether the page changed while it ran.
@@ -210,9 +265,10 @@ const getHasSampleChanged = (current: PageLog) =>
  *
  * - In a DOM, any synchronous mutation of the main document, seen by
  *   an observer that exists only during the read.
- * - Everywhere, each element whose marks the read sampled, read again
- *   at the end. This is the only check that sees inside a shadow root
- *   or an iframe's document. A sample that answered differently twice,
+ * - Everywhere, each element whose marks the read sampled, and each
+ *   name and name source `readAgentName` read, read again at the end.
+ *   This is the only check that sees inside a shadow root or an
+ *   iframe's document. A sample that answered differently twice,
  *   answers differently now, left or joined the document, or throws
  *   now counts as changed.
  */
@@ -224,6 +280,7 @@ export const watchPage = <Value>(
   const current: PageLog = {
     first: new Map(),
     isInconsistent: false,
+    others: new Map(),
   }
 
   const takeChanges = observeDocument()

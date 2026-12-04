@@ -3,10 +3,12 @@ import {
   useRovingFocus,
   useSinglePicker,
 } from "@charcuterie/logic"
+import { useAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { CSSProperties, ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 
+import { readRenderedName } from "../agentNames.ts"
 import {
   TILE_COLUMNS_CLASS,
   TILE_GAP_CLASS,
@@ -131,6 +133,14 @@ const GAP_CLASS: Record<ControlSize, string> = {
  * nothing stays selected — `ActionTiles`. Inverting every clause of
  * the paragraph above is what earned that one its own file
  * (`docs/decisions/2026-09-01-a-tile-that-acts-is-its-own-component-and-shares-only-the-box.md`).
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the group is one `singlePicker`
+ * entry, owned by the component: its value is the checked option's
+ * `value`, read from the core, each choice is named by the text its
+ * option shows, hint included, and `isReadOnly` offers no verbs.
+ * Outside a provider, none of this runs.
  */
 export const RadioGroup = ({
   className,
@@ -177,6 +187,29 @@ export const RadioGroup = ({
    */
   const checkedValue =
     selection.selectedValue ?? selection.pendingValue
+
+  useAgentEntry({
+    component: "RadioGroup",
+    getChoices: () =>
+      items.map((item) => ({
+        label: readRenderedName(
+          optionElements.current,
+          item.value,
+        ),
+        value: item.value,
+        ...(item.isDisabled ? { isDisabled: true } : {}),
+      })),
+    getElement: () => groupRef.current,
+    getIsReadOnly: () => isReadOnly,
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+    read: () => {
+      const state = selection.getState()
+
+      return state.selectedValue ?? state.pendingValue
+    },
+  })
 
   const chooseOption = useCallback(
     (value: string) => {

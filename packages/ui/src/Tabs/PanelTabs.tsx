@@ -4,8 +4,13 @@ import {
   useSinglePicker,
   useUniqueId,
 } from "@charcuterie/logic"
+import {
+  AgentPlaceScope,
+  useAgentEntry,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
+import { readRenderedName } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
 import { TabTrigger } from "./TabTrigger.tsx"
@@ -75,6 +80,15 @@ const ORIENTATION_KEYS: Record<
  * element — otherwise mounting a tab bar, or any parent re-render
  * that moved `activeValue`, yanks the caret out of whatever the
  * user was actually doing.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the bar is one `singlePicker` entry,
+ * owned by the component: its value is the shown tab's `key`, read
+ * from the core, and each choice is a tab, named by the text its
+ * button shows. Each panel is a **place** named by its tab, owned by
+ * the bar, so a field inside says where it sits and whether its panel
+ * is shown. Outside a provider, none of this runs.
  */
 export const PanelTabs = ({
   activation = "automatic",
@@ -91,6 +105,10 @@ export const PanelTabs = ({
 
   const tabElements = useRef(
     new Map<string, HTMLButtonElement>(),
+  )
+
+  const panelElements = useRef(
+    new Map<string, HTMLDivElement>(),
   )
 
   const initialKey =
@@ -170,6 +188,31 @@ export const PanelTabs = ({
 
     tabElements.current.get(activeValue)?.focus()
   }, [activeValue])
+
+  /** The key on screen, read from the core: what a person sees. */
+  const readShownKey = () => {
+    const state = selection.getState()
+
+    return state.selectedValue ?? state.pendingValue
+  }
+
+  const agentNode = useAgentEntry({
+    component: "Tabs",
+    getChoices: () =>
+      tabs.map((tab) => ({
+        label: readRenderedName(
+          tabElements.current,
+          tab.key,
+        ),
+        value: tab.key,
+        ...(tab.isDisabled ? { isDisabled: true } : {}),
+      })),
+    getElement: () => tablistRef.current,
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+    read: readShownKey,
+  })
 
   const keys = ORIENTATION_KEYS[orientation]
 
@@ -257,9 +300,27 @@ export const PanelTabs = ({
           hidden={shownKey !== tab.key}
           id={`${baseId}-panel-${index}`}
           key={tab.key}
+          ref={(element) => {
+            if (element) {
+              panelElements.current.set(tab.key, element)
+            } else {
+              panelElements.current.delete(tab.key)
+            }
+          }}
           role="tabpanel"
         >
-          {tab.content}
+          <AgentPlaceScope
+            getElement={() =>
+              panelElements.current.get(tab.key) ?? null
+            }
+            getIsShown={() => readShownKey() === tab.key}
+            getLabel={() =>
+              readRenderedName(tabElements.current, tab.key)
+            }
+            owner={agentNode}
+          >
+            {tab.content}
+          </AgentPlaceScope>
         </div>
       ))}
     </div>

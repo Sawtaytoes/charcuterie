@@ -12,7 +12,7 @@ bindings. No components — those are `@charcuterie/ui` (M3).
 @charcuterie/logic/query      request/response data layer (TanStack Query)
 @charcuterie/logic/openapi    the typed HTTP seam, for a backend with an OpenAPI spec
 @charcuterie/logic/agent      the agent bridge's engine (read only so far), zero dependencies
-@charcuterie/logic/agent/react  the agent bridge's React seam: the provider and the scopes
+@charcuterie/logic/agent/react  the agent bridge's React seam: the provider, the scopes, and readAgentName
 ```
 
 ## `@charcuterie/logic/query` — the data layer
@@ -311,7 +311,7 @@ as an `invalid` handler that adds `data-agent-secret`, is thrown away and runs o
 If the page changed again, it fails closed: `snapshot` returns no entries, and `query`
 returns "The page changed during the read. Read it again." Changes inside a shadow root
 or an iframe are caught only by checking again, at the end of the read, the privacy
-marks it read. Call `registry.markChanged()` when a
+marks and the name sources it read. Call `registry.markChanged()` when a
 registered descriptor's fields change without `update`; the React seam does this for you.
 
 Each `read` must return its kind's wire shape: a boolean for `checkbox` and `visibility`,
@@ -371,7 +371,15 @@ const bridge = createAgentBridge(registry)
 - **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
   refreshed in the layout phase, so a prop change never re-registers.
-- **`AgentPlaceScope`** names a region an entry sits in. **`AgentRowScope`** binds
+- **`AgentPlaceScope`** names a region an entry sits in, with `label`, or with
+  `getLabel` for a place named from the DOM, such as a tab panel named by its tab.
+  Pass `owner`, the node `useAgentEntry` returns, when the place belongs to a control:
+  a panel to its `Tabs`. Whether an owned place is shown, and its name, tell the
+  owner's value, so the engine keeps them under the owner's privacy. An owner that is
+  hidden, read-denied, or unreadable takes everything under its places with it. An
+  owner whose value no output shows, because it is secret, a hidden choice, or
+  unreadable, withholds its places' names (`isPlaceWithheld`), and no entry under them
+  says whether its place is shown. **`AgentRowScope`** binds
   entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
   by its own anchor element (`getElement`, required, such as the trigger's): inner
   `useAgentEntry` calls in its own scope contribute to it instead of registering, in
@@ -384,9 +392,22 @@ const bridge = createAgentBridge(registry)
   a nested `AgentRegistryProvider` with a registry of its own.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
+- **`readAgentName(element, context?)`** reads a control's name from the DOM:
+  `aria-labelledby`, then `aria-label`, then its `<label>`, then its own text. Hidden
+  text gives nothing: an element on the text's way up the **composed tree** with
+  `hidden`, `aria-hidden="true"`, or `data-agent-hidden`. The walk goes through the slot
+  a node is assigned to, then the shadow host, and from an iframe's document to its
+  `<iframe>`. `hidden` and `aria-hidden` on the control or above it hide the control,
+  not its name. A component with a **closed** shadow root passes it in
+  `context.roots`, because code outside cannot find its slots. Call it from a
+  descriptor callback: inside a read, every name and every source it used is checked
+  again at the end of the read, and a source that left the document, or that reads
+  differently now or read differently twice, throws the read away. The computation
+  ships with the engine and is installed by `createAgentBridge`, so it returns `""`
+  until a bridge exists, and a page with no bridge does not pay for it.
 
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
-nothing. The React kind hooks also return their core's `getState`. No
-`@charcuterie/ui` component registers yet.
+nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s
+`Tabs`, `SegmentedControl`, `RadioGroup`, and `Accordion` register through this seam.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

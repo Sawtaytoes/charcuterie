@@ -1,6 +1,9 @@
+import type { AgentNode } from "@charcuterie/logic/agent/react"
+import { AgentPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
+import { readElementName } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import { usePresence } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
@@ -27,6 +30,10 @@ const HEADING_TAG: Record<
 }
 
 export type AccordionSectionProps = {
+  /** The accordion's entry: the section is a place it owns. */
+  agentOwner: AgentNode | null
+  /** Whether the section is open, read from the core when an agent reads. */
+  getIsAgentShown: () => boolean
   headingLevel: AccordionHeadingLevel
   id: string
   isExpanded: boolean
@@ -40,6 +47,10 @@ export type AccordionSectionProps = {
    * configurable one.
    */
   register: (key: string) => () => void
+  trackElement: (
+    key: string,
+    element: HTMLButtonElement | null,
+  ) => void
 }
 
 /**
@@ -52,6 +63,8 @@ export type AccordionSectionProps = {
  * and it is the behaviour a `<summary>` cannot have at all.
  */
 export const AccordionSection = ({
+  agentOwner,
+  getIsAgentShown,
   headingLevel,
   id,
   isExpanded,
@@ -59,10 +72,13 @@ export const AccordionSection = ({
   onToggle,
   panelId,
   register,
+  trackElement,
 }: AccordionSectionProps): ReactNode => {
   const { isDisabled = false, key, label } = item
 
   const Heading = HEADING_TAG[headingLevel]
+
+  const headerRef = useRef<HTMLButtonElement | null>(null)
 
   const {
     isExiting: isCollapsing,
@@ -121,6 +137,11 @@ export const AccordionSection = ({
           id={id}
           onClick={() => {
             onToggle(key)
+          }}
+          ref={(element) => {
+            headerRef.current = element
+
+            trackElement(key, element)
           }}
           type="button"
         >
@@ -215,7 +236,18 @@ export const AccordionSection = ({
         // is reaching for and does not have a role for.
         role="group"
       >
-        <div className="px-4 pt-1 pb-4">{item.content}</div>
+        <div className="px-4 pt-1 pb-4">
+          <AgentPlaceScope
+            getElement={() => presenceRef.current}
+            getIsShown={getIsAgentShown}
+            getLabel={() =>
+              readElementName(headerRef.current)
+            }
+            owner={agentOwner}
+          >
+            {item.content}
+          </AgentPlaceScope>
+        </div>
       </div>
     </div>
   )

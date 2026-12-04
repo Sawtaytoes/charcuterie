@@ -1,8 +1,12 @@
 import { useContext } from "react"
 
-import type { AgentEntryDescriptor } from "../types.ts"
+import type {
+  AgentEntryDescriptor,
+  AgentNode,
+} from "../types.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
+import { useScopeNode } from "./useScopeNode.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
@@ -22,15 +26,23 @@ import {
  * to the composite instead, so one control is one entry. Outside an
  * `AgentRegistryProvider`, it does nothing, and React schedules no
  * work for it after the first commit.
+ *
+ * Returns the entry's node, made in render, so a place the component
+ * renders can belong to it: pass it to `AgentPlaceScope`'s `owner`,
+ * as `Tabs` does for each panel. `null` outside a provider and inside
+ * a composite, where no entry of its own registers.
  */
 export const useAgentEntry = (
   descriptor: AgentEntryDescriptor,
-) => {
+): AgentNode | null => {
   const scope = useContext(AgentScopeContext)
 
   // Also this component's identity as a composite's part, for its
   // whole life: the ref object never changes, so it costs nothing more.
   const latest = useScopedLatestRef(scope, descriptor)
+
+  // A part registers nothing, so it makes no node.
+  const node = useScopeNode(scope?.composite ? null : scope)
 
   useSeamLayoutEffect(() => {
     if (!scope) {
@@ -44,7 +56,10 @@ export const useAgentEntry = (
     }
 
     return scope.registry.register(live, {
+      ...(node ? { node } : {}),
       parent: scope.parent,
     }).release
-  }, [scope, latest])
+  }, [scope, latest, node])
+
+  return node
 }

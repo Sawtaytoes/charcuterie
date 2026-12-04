@@ -3,10 +3,12 @@ import {
   useRovingFocus,
   useSinglePicker,
 } from "@charcuterie/logic"
+import { useAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 
+import { readRenderedName } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { SegmentedOption } from "./SegmentedOption.tsx"
 
@@ -85,6 +87,13 @@ const GAP_CLASS: Record<ControlSize, string> = {
  * The two kinds are still separate underneath, which is what makes
  * Space's behaviour trivial rather than a special case: it checks
  * whatever focus is on, whether or not focus moved there by arrow.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the group is one `singlePicker`
+ * entry, owned by the component: its value is the checked option's
+ * `value`, read from the core, and each choice is named by the text
+ * its option shows. Outside a provider, none of this runs.
  */
 export const SegmentedControl = ({
   className,
@@ -128,6 +137,28 @@ export const SegmentedControl = ({
    */
   const checkedValue =
     selection.selectedValue ?? selection.pendingValue
+
+  useAgentEntry({
+    component: "SegmentedControl",
+    getChoices: () =>
+      items.map((item) => ({
+        label: readRenderedName(
+          optionElements.current,
+          item.value,
+        ),
+        value: item.value,
+        ...(item.isDisabled ? { isDisabled: true } : {}),
+      })),
+    getElement: () => groupRef.current,
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+    read: () => {
+      const state = selection.getState()
+
+      return state.selectedValue ?? state.pendingValue
+    },
+  })
 
   const chooseOption = useCallback(
     (value: string) => {
