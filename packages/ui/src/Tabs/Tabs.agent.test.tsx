@@ -353,6 +353,105 @@ test.each([
   },
 )
 
+/**
+ * The bar inside a composite nested in another. Each anchor sits apart
+ * from the bar, and only the inner one is marked, so only the inner
+ * composite's privacy can withhold the panels.
+ */
+const composeNestedBay = (
+  innerMark: "" | "data-agent-hidden" | "data-agent-secret",
+) => {
+  const [outer, inner] = ["Workspace", "Bay group"].map(
+    (text) => {
+      const anchor = document.body.appendChild(
+        document.createElement("span"),
+      )
+
+      anchor.textContent = text
+
+      return anchor
+    },
+  )
+
+  if (innerMark) {
+    inner?.setAttribute(innerMark, "")
+  }
+
+  return (
+    <AgentCompositeScope
+      descriptor={{
+        component: "Workspace",
+        getElement: () => outer ?? null,
+        kind: "singlePicker",
+        label: "Workspace",
+        ownership: "component",
+      }}
+    >
+      <AgentCompositeScope
+        descriptor={{
+          component: "BayGroup",
+          getElement: () => inner ?? null,
+          kind: "singlePicker",
+          label: "Bay group",
+          ownership: "component",
+        }}
+      >
+        <BayTabs />
+      </AgentCompositeScope>
+    </AgentCompositeScope>
+  )
+}
+
+test("a hidden inner composite withholds its panels, though the outer one is shown", async () => {
+  await expectExposedUnmarked(
+    composeNestedBay(""),
+    "Workspace",
+    ["Rip speed"],
+    /Rip speed|Careful/,
+  )
+
+  const page = await renderForAgent(
+    composeNestedBay("data-agent-hidden"),
+  )
+
+  const bridge = page.bridge()
+
+  // Still one entry: the outer composite's.
+  expect(
+    readEntries(bridge).map(({ label }) => label),
+  ).toEqual(["Workspace"])
+
+  expect(
+    await readEveryOutput(bridge, [...NAMES, "Fast"]),
+  ).not.toMatch(/Rip speed|Fast|Careful|fast|careful/)
+
+  await page.unmount()
+})
+
+test("a secret inner composite makes what its panels hold secret, though the outer anchor is not", async () => {
+  const page = await renderForAgent(
+    composeNestedBay("data-agent-secret"),
+  )
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Workspace")).toMatchObject({
+    isSecret: true,
+  })
+
+  expect(findEntry(bridge, "Rip speed")).toMatchObject({
+    isSecret: true,
+  })
+
+  expect(
+    await readEveryOutput(bridge, [...NAMES, "Fast"]),
+  ).not.toMatch(
+    /Settings|"Log|History|"isShown"|"place"|Fast|Careful/,
+  )
+
+  await page.unmount()
+})
+
 test("one read reads each tab's fields once, shared by the bar and its panels", async () => {
   const counted = countFieldReads(BAY_TABS)
 

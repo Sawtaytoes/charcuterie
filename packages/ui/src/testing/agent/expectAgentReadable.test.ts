@@ -418,6 +418,39 @@ describe("expectAgentNamesUnique", () => {
     }
   }
 
+  test("a first page that counts other than the snapshot fails the check", async () => {
+    const bridge = createPagedPicker(() => [])
+
+    await expect(
+      expectAgentNamesUnique({
+        query: async (query) => {
+          if (
+            query.within === undefined ||
+            query.text !== undefined
+          ) {
+            return bridge.query(query)
+          }
+
+          const [page] = (await createPicker([]).query({
+            within: "View",
+          })) as unknown[]
+
+          return [
+            {
+              ...(page as object),
+              choiceCount: 0,
+              choices: [],
+              ref: query.within,
+            },
+          ]
+        },
+        snapshot: bridge.snapshot,
+      }),
+    ).rejects.toThrow(
+      /the snapshot counts 60 choices and the first page 0/,
+    )
+  })
+
   test("a later page of choices that fails, fails the check", async () => {
     await expect(
       expectAgentNamesUnique(

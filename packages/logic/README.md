@@ -386,11 +386,11 @@ const bridge = createAgentBridge(registry)
 - **`useAgentEntry(descriptor)`** registers in a layout effect and releases on unmount,
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
   refreshed in the layout phase, so a prop change never re-registers.
-- **`AgentPlaceScope`** names a region an entry sits in, with `label`, or with
-  `getLabel` for a place named from the DOM, such as a tab panel named by its tab.
-  Pass `owner`, the node `useAgentEntry` returns, when the place belongs to a control:
-  a panel to its `Tabs`. Whether an owned place is shown, and its name, tell the
-  owner's value, so the engine keeps them under the owner's privacy. An owner that is
+- **`AgentPlaceScope`** names a region an entry sits in, with `label`.
+  **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab
+  panel: pass `owner`, the node `useAgentEntry` returns, and `getLabel`, which reads the
+  name from the DOM when the engine reads. Whether an owned place is shown, and its name,
+  tell the owner's value, so the engine keeps them under the owner's privacy. An owner that is
   hidden, read-denied, or unreadable takes everything under its places with it. An
   owner whose value no output shows, because it is secret, a hidden choice, or
   unreadable, withholds its places' names (`isPlaceWithheld`), and no entry under them
@@ -401,7 +401,9 @@ const bridge = createAgentBridge(registry)
   the order they first mounted. A part must pass `getElement`: a part under
   `data-agent-hidden`, or with no element, adds nothing, and a part under
   `data-agent-secret` makes the entry secret. An entry inside a place, a row, or a
-  region within the composite registers on its own.
+  region within the composite registers on its own. A part's places belong to the
+  composite's entry. A composite nested in another adds no entry, but its places also sit
+  under its own anchor, so an inner anchor that is hidden or secret covers them.
 - **`AgentRegion`** renders a `div` with `data-agent-hidden` or `data-agent-secret`, and
   passes the marks through context too, so a portal it opens inherits them, even into
   a nested `AgentRegistryProvider` with a registry of its own. Marks follow the

@@ -1,5 +1,5 @@
 import type { AgentNode } from "@charcuterie/logic/agent/react"
-import { AgentPlaceScope } from "@charcuterie/logic/agent/react"
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useEffect, useRef, useState } from "react"
 
@@ -30,10 +30,16 @@ const HEADING_TAG: Record<
 }
 
 export type AccordionSectionProps = {
-  /** The accordion's entry: the section is a place it owns. */
-  agentOwner: AgentNode | null
-  /** Whether the section is open, read from the core when an agent reads. */
-  getIsAgentShown: () => boolean
+  /**
+   * The accordion's entry: the section is a place it owns. Left out,
+   * the section is no place, as before the agent bridge.
+   */
+  agentOwner?: AgentNode | null
+  /**
+   * Whether the section is open, read from the core when an agent
+   * reads. Left out, it is `isExpanded` from the last render.
+   */
+  getIsAgentShown?: () => boolean
   headingLevel: AccordionHeadingLevel
   id: string
   isExpanded: boolean
@@ -47,7 +53,8 @@ export type AccordionSectionProps = {
    * configurable one.
    */
   register: (key: string) => () => void
-  trackElement: (
+  /** Told of the header's element as it mounts and unmounts. */
+  trackElement?: (
     key: string,
     element: HTMLButtonElement | null,
   ) => void
@@ -141,7 +148,7 @@ export const AccordionSection = ({
           ref={(element) => {
             headerRef.current = element
 
-            trackElement(key, element)
+            trackElement?.(key, element)
           }}
           type="button"
         >
@@ -237,16 +244,22 @@ export const AccordionSection = ({
         role="group"
       >
         <div className="px-4 pt-1 pb-4">
-          <AgentPlaceScope
-            getElement={() => presenceRef.current}
-            getIsShown={getIsAgentShown}
-            getLabel={() =>
-              readElementName(headerRef.current).text
-            }
-            owner={agentOwner}
-          >
-            {item.content}
-          </AgentPlaceScope>
+          {agentOwner === undefined ? (
+            item.content
+          ) : (
+            <AgentOwnedPlaceScope
+              getElement={() => presenceRef.current}
+              getIsShown={
+                getIsAgentShown ?? (() => isExpanded)
+              }
+              getLabel={() =>
+                readElementName(headerRef.current).text
+              }
+              owner={agentOwner}
+            >
+              {item.content}
+            </AgentOwnedPlaceScope>
+          )}
         </div>
       </div>
     </div>

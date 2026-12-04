@@ -18,6 +18,7 @@ import {
   expectAgentReadable,
 } from "../testing/agent/index.ts"
 import { Accordion } from "./Accordion.tsx"
+import { AccordionSection } from "./AccordionSection.tsx"
 
 const ITEMS = [
   {
@@ -387,3 +388,34 @@ test.each([false, true])(
     await page.unmount()
   },
 )
+
+// `AccordionSection` ships on the `./src/*` subpath. Rendered with the
+// props 4.31.1 took, and no agent ones, it is no place, as it was: the
+// control inside registers on its own.
+test("a section rendered without the agent props is no place, as before", async () => {
+  const page = await renderForAgent(
+    <AccordionSection
+      headingLevel={3}
+      id="email"
+      isExpanded
+      item={
+        ITEMS[0] ?? { content: null, key: "", label: "" }
+      }
+      onToggle={() => undefined}
+      panelId="email-panel"
+      register={() => () => undefined}
+    />,
+  )
+
+  const bridge = page.bridge()
+
+  expect(readEntries(bridge)).toMatchObject([
+    { label: "Digest" },
+  ])
+
+  expect(findEntry(bridge, "Digest")).not.toHaveProperty(
+    "place",
+  )
+
+  await page.unmount()
+})

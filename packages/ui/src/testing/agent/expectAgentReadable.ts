@@ -199,7 +199,8 @@ type Choice = { label: string; value?: string }
  * Every choice of the entry `ref` that `text` fits, or every choice
  * when no `text` is given, read through the ref a page at a time. Each
  * page must answer for that entry, agree on the total, and add
- * choices until the total is reached. An error or a page that does
+ * choices until the total is reached. Unfiltered, the total must be
+ * the count the snapshot gave. An error or a page that does
  * not fails: a check that saw only part of the choices would pass what
  * it did not see.
  */
@@ -243,6 +244,19 @@ const readChoicePages = async (
     }
 
     const pageTotal = page?.choiceCount ?? 0
+
+    // Every choice, unfiltered, is what the snapshot counted: a first
+    // page that counts fewer would hide the rest.
+    if (
+      total === undefined &&
+      text === undefined &&
+      entry.choiceCount !== undefined &&
+      pageTotal !== entry.choiceCount
+    ) {
+      fail(
+        `the snapshot counts ${entry.choiceCount} choices and the first page ${pageTotal}`,
+      )
+    }
 
     if (total !== undefined && pageTotal !== total) {
       fail(

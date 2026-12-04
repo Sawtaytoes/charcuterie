@@ -34,6 +34,8 @@ export type {
 } from "../types.ts"
 export type { AgentCompositeScopeProps } from "./AgentCompositeScope.ts"
 export { AgentCompositeScope } from "./AgentCompositeScope.ts"
+export type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
+export { AgentOwnedPlaceScope } from "./AgentOwnedPlaceScope.ts"
 export type { AgentPlaceScopeProps } from "./AgentPlaceScope.ts"
 export { AgentPlaceScope } from "./AgentPlaceScope.ts"
 export type { AgentRegionProps } from "./AgentRegion.ts"

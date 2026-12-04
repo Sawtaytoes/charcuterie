@@ -304,6 +304,28 @@ Name a place, such as a dialog, a tab, or a section, for the entries inside it. 
 </AgentPlaceScope>
 ```
 
+## AgentOwnedPlaceScope
+
+Name a place a control renders and owns, such as a tab panel or an accordion section. `owner` is the node `useAgentEntry` returns, so the place follows the control's privacy: a hidden, read-denied, or secret control withholds the place. `getLabel` reads the name when the engine reads. An `owner` of `null` inside a provider hides the place.
+
+```tsx
+import { useAgentEntry } from "@charcuterie/logic/agent/react"
+
+const BillingTab = () => {
+  const owner = useAgentEntry({
+    component: "Tabs",
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+  })
+  return (
+    <AgentOwnedPlaceScope getLabel={() => "Billing"} owner={owner}>
+      <p>Card number</p>
+    </AgentOwnedPlaceScope>
+  )
+}
+```
+
 ## AgentRowScope
 
 Bind entries to one row of a list. `rowKey` gives the row its identity, so a new key gives its entries new refs. `rowLabel` names the row in a snapshot.

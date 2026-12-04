@@ -5,7 +5,7 @@ import {
   useUniqueId,
 } from "@charcuterie/logic"
 import {
-  AgentPlaceScope,
+  AgentOwnedPlaceScope,
   useAgentEntry,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
@@ -319,7 +319,7 @@ export const PanelTabs = ({
           }}
           role="tabpanel"
         >
-          <AgentPlaceScope
+          <AgentOwnedPlaceScope
             getElement={() =>
               panelElements.current.get(key) ?? null
             }
@@ -331,7 +331,7 @@ export const PanelTabs = ({
             owner={agentNode}
           >
             {content}
-          </AgentPlaceScope>
+          </AgentOwnedPlaceScope>
         </div>
       ))}
     </div>

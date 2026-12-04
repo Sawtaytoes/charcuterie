@@ -9,11 +9,12 @@ import {
 import type {
   AgentElement,
   AgentEntryDescriptor,
+  AgentNode,
+  AgentRegistry,
 } from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { createCompositeDescriptor } from "./liveDescriptor.ts"
-import { useScopeNode } from "./useScopeNode.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
@@ -32,6 +33,42 @@ export type AgentCompositeScopeProps = {
   }
 }
 
+type CompositeParts = {
+  active: Map<object, AgentEntryDescriptor>
+  nextPosition: number
+  node: AgentNode | null
+  positions: WeakMap<object, number>
+  registry: AgentRegistry | null
+}
+
+const createParts = (
+  registry: AgentRegistry | null,
+): CompositeParts => ({
+  active: new Map(),
+  nextPosition: 0,
+  node: registry?.createNode() ?? null,
+  positions: new WeakMap(),
+  registry,
+})
+
+/**
+ * A nested composite's anchor, for the region that carries its marks
+ * to its places. A missing anchor throws, so the read drops what is
+ * under it: as with an outermost composite, nothing then shows the
+ * places are outside a hidden region.
+ */
+const readAnchor = (
+  descriptor: AgentCompositeScopeProps["descriptor"],
+): AgentElement => {
+  const element = descriptor.getElement()
+
+  if (element === null || element === undefined) {
+    throw new Error("no anchor")
+  }
+
+  return element
+}
+
 /**
  * One control, one entry. `Picker` renders `Listbox`, which clones a
  * `Button`: three registrations with one name, which the duplicate
@@ -46,7 +83,11 @@ export type AgentCompositeScopeProps = {
  *
  * A part's places, such as a `Tabs` part's panels, belong to the
  * composite's entry: `useAgentEntry` returns the composite's node, so
- * a composite that is read-denied or hidden withholds them too.
+ * a composite that is read-denied or hidden withholds them too. A
+ * nested composite still registers no entry, but its places sit under
+ * a region its own anchor marks, under the outer owner: an inner
+ * anchor that is hidden or secret covers its own places, and the
+ * outer entry's privacy covers them all.
  *
  * Only entries in the composite's **own** scope contribute. A place, a
  * row, or a region inside the composite starts a new scope, and the
@@ -63,22 +104,31 @@ export const AgentCompositeScope = ({
   // Also this composite's identity as a part of an outer composite.
   const latest = useScopedLatestRef(scope, descriptor)
 
-  // Only an outermost composite registers, so only it makes a node.
-  const node = useScopeNode(scope?.composite ? null : scope)
-
-  const owner = scope?.composite
-    ? scope.composite.owner
-    : node
-
   // Each part's place is the order it first mounted in — React runs
   // layout effects in tree order — and it keeps that place while the
   // composite stays mounted. A part that Suspense hides leaves
   // `active`, so reads skip it, and comes back to the same place.
-  const [parts] = useState(() => ({
-    active: new Map<object, AgentEntryDescriptor>(),
-    nextPosition: 0,
-    positions: new WeakMap<object, number>(),
-  }))
+  //
+  // `node` is made in render, so the places inside can name it before
+  // it registers: the entry's node for an outermost composite, and for
+  // a nested one, the node of the region its anchor marks. A new
+  // registry makes new parts.
+  const registry = scope?.registry ?? null
+
+  const [kept, setParts] = useState(() =>
+    createParts(registry),
+  )
+
+  const parts =
+    kept.registry === registry
+      ? kept
+      : createParts(registry)
+
+  if (parts !== kept) {
+    setParts(parts)
+  }
+
+  const { node } = parts
 
   useSeamLayoutEffect(() => {
     if (!scope) {
@@ -100,7 +150,27 @@ export const AgentCompositeScope = ({
     )
 
     if (scope.composite) {
-      return scope.composite.contribute(latest, live)
+      const release = scope.composite.contribute(
+        latest,
+        live,
+      )
+
+      // One entry still: this composite's anchor marks only its own
+      // places, through a region under the outer composite's owner.
+      const region = node
+        ? scope.registry.registerRegion(
+            {
+              getElement: () => readAnchor(latest.current),
+            },
+            { node, parent: scope.composite.owner },
+          )
+        : null
+
+      return () => {
+        region?.release()
+
+        release()
+      }
     }
 
     return scope.registry.register(live, {
@@ -141,11 +211,11 @@ export const AgentCompositeScope = ({
                   }
                 }
               },
-              owner,
+              owner: node,
             },
           }
         : null,
-    [scope, parts, owner],
+    [scope, parts, node],
   )
 
   return createElement(

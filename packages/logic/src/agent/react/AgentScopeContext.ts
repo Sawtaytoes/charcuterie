@@ -18,9 +18,10 @@ export type AgentCompositeSink = {
     descriptor: AgentEntryDescriptor,
   ) => () => void
   /**
-   * The node of the one entry the composite registers, or of the
-   * outermost composite it contributes to. A part's places belong to
-   * it, so the composite's privacy covers them.
+   * Where a part's places go. The node of the one entry an outermost
+   * composite registers; for a nested composite, the node of the
+   * region its anchor marks, under its outer composite's owner. So
+   * every composite's privacy covers the places below it.
    */
   owner: AgentNode | null
 }

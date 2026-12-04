@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,442 bytes gzip after the third review's fixes (1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,482 bytes gzip after the fourth review's fixes (1,442 after the third, 1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -1447,7 +1447,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    names are read wherever a read runs. Before this split, the seam added 2,302 bytes gzip to
    every `ui` consumer, and after it 1,247 bytes.
 3. **A place can belong to an entry.** `useAgentEntry` returns its node, and
-   `AgentPlaceScope` takes it as `owner`, with `getLabel` for a place named from the DOM.
+   `AgentOwnedPlaceScope` takes it as `owner`, with `getLabel` for a place named from the DOM.
+   It is a separate component so that `AgentPlaceScopeProps` keeps its published shape:
+   `label` stays a required `string`, and the type is not a union.
    Whether a `Tabs` panel is shown, and its name, tell the bar's value. So the engine keeps an
    owned place under its owner's privacy:
    - An owner that is not kept, because it is hidden, read-denied, or unreadable, takes
@@ -1471,9 +1473,15 @@ Building the component-owned kinds changed these details. None changes a decisio
    - **Ownership carries through a composite.** A part registers no entry of its own, so
      inside an `AgentCompositeScope` `useAgentEntry` returns the composite's node, and a
      part's places, such as a `Tabs` part's panels, belong to the one entry the composite
-     registers. A composite that is read-denied or hidden takes them along. A place whose
-     owner cannot be found (`owner={null}` inside a provider) is hidden, with everything in
-     it, rather than left to the enclosing scope.
+     registers. A composite that is read-denied or hidden takes them along. A composite
+     nested in another registers no entry either, but it registers a **region** for its own
+     anchor, under the outer owner, and its parts' places sit under that region. So an inner
+     anchor that is hidden or secret covers the inner composite's places, and one that is
+     missing withholds them, while the outer entry's privacy, `canRead` included, still
+     covers them all. The node is kept in the composite's existing state, so a composite
+     outside a provider calls no more hooks than in phase 3. A place whose owner cannot be
+     found (`owner={null}` inside a provider) is hidden, with everything in it, rather than
+     left to the enclosing scope.
 4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
 5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
    and `Accordion` is named by its element's whole name, as a person's tools compute it. A
@@ -1515,7 +1523,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    review's engine fixes brought it to 317,552 bytes and 100,000 bytes gzip, +1,391 bytes gzip,
    and its component fixes to 317,610 bytes and 100,018 bytes gzip, +1,409 bytes gzip. The
    third review's fixes, which give a composite a node of its own, brought it to 317,697
-   bytes and 100,051 bytes gzip, +1,442 bytes gzip. The
+   bytes and 100,051 bytes gzip, +1,442 bytes gzip. The fourth review's fixes, which give a
+   nested composite a region and split out `AgentOwnedPlaceScope`, brought it to 317,783
+   bytes and 100,091 bytes gzip, +1,482 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

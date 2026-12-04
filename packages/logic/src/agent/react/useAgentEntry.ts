@@ -28,7 +28,7 @@ import {
  * work for it after the first commit.
  *
  * Returns the entry's node, made in render, so a place the component
- * renders can belong to it: pass it to `AgentPlaceScope`'s `owner`,
+ * renders can belong to it: pass it to `AgentOwnedPlaceScope`'s `owner`,
  * as `Tabs` does for each panel. Inside a composite, where no entry of
  * its own registers, it returns the composite's node, so the places
  * belong to the one entry the composite registers. `null` outside a

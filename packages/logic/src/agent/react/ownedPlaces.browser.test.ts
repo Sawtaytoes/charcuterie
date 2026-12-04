@@ -1,6 +1,6 @@
 /**
  * A place a component renders and owns, through the seam:
- * `useAgentEntry` returns the entry's node, and `AgentPlaceScope`
+ * `useAgentEntry` returns the entry's node, and `AgentOwnedPlaceScope`
  * takes it as `owner` and reads its name with `getLabel`, from the DOM,
  * inside the read. A `Tabs`-like bar with two panels shows it.
  *
@@ -20,6 +20,8 @@ import type {
   AgentRegistry,
 } from "../types.ts"
 import {
+  AgentCompositeScope,
+  AgentOwnedPlaceScope,
   AgentPlaceScope,
   AgentRegion,
   AgentRegistryProvider,
@@ -96,7 +98,7 @@ const Bar = () => {
     ),
     ...TABS.map((key) =>
       createElement(
-        AgentPlaceScope,
+        AgentOwnedPlaceScope,
         {
           getIsShown: () => key === "payroll",
           getLabel: () => {
@@ -242,8 +244,8 @@ test("a place whose owner cannot be found is withheld, never left to the enclosi
         AgentRegistryProvider,
         { registry },
         createElement(
-          AgentPlaceScope,
-          { label: "Billing", owner: null },
+          AgentOwnedPlaceScope,
+          { getLabel: () => "Billing", owner: null },
           createElement(Field, { label: "Card number" }),
         ),
         createElement(
@@ -263,5 +265,75 @@ test("a place whose owner cannot be found is withheld, never left to the enclosi
 
   expect(JSON.stringify([field, snapshot])).not.toMatch(
     /Billing|Card number/,
+  )
+})
+
+/** The bar inside a composite nested in another, by anchor. */
+const nestBar =
+  (innerAnchor: HTMLElement | null) =>
+  (child: ReactNode) => {
+    const outerAnchor = document.body.appendChild(
+      document.createElement("span"),
+    )
+
+    return createElement(
+      AgentCompositeScope,
+      {
+        descriptor: {
+          component: "Workspace",
+          getElement: () => outerAnchor,
+          kind: "singlePicker",
+          label: "Workspace",
+          ownership: "component",
+        },
+      },
+      createElement(
+        AgentCompositeScope,
+        {
+          descriptor: {
+            component: "Group",
+            getElement: () => innerAnchor,
+            kind: "singlePicker",
+            label: "Group",
+            ownership: "component",
+          },
+        },
+        child,
+      ),
+    )
+  }
+
+test("a nested composite with no anchor withholds its places, and the outer composite stays one entry", async () => {
+  const shown = createAgentRegistry({ generation: "test" })
+
+  await renderBar(
+    shown,
+    nestBar(
+      document.body.appendChild(
+        document.createElement("span"),
+      ),
+    ),
+  )
+
+  expect(
+    JSON.stringify((await read(shown)).snapshot),
+  ).toMatch(/Pay day/)
+
+  document.body.replaceChildren()
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  await renderBar(registry, nestBar(null))
+
+  const { field, snapshot } = await read(registry)
+
+  expect(snapshot).toMatchObject([{ label: "Workspace" }])
+
+  expect(snapshot).toHaveLength(1)
+
+  expect(JSON.stringify([field, snapshot])).not.toMatch(
+    /Card number|Pay day|Billing|Payroll/,
   )
 })
