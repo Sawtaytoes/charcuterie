@@ -13,11 +13,31 @@ import {
   useSeamLayoutEffect,
 } from "./useSeamEffects.ts"
 
-/** The latest-ref, which also keeps an entry's node identity. */
+/** The latest-ref, which also keeps the entry's node in each registry. */
 type EntryRef = ReturnType<
   typeof useScopedLatestRef<AgentEntryDescriptor>
 > & {
-  identity?: { node: AgentNode; registry: AgentRegistry }
+  nodes?: WeakMap<AgentRegistry, AgentNode>
+}
+
+/** The entry's node in `registry`, made the first time it is asked. */
+const readRegistryNode = (
+  latest: EntryRef,
+  registry: AgentRegistry,
+): AgentNode => {
+  latest.nodes ??= new WeakMap()
+
+  const known = latest.nodes.get(registry)
+
+  if (known) {
+    return known
+  }
+
+  const node = registry.createNode()
+
+  latest.nodes.set(registry, node)
+
+  return node
 }
 
 /**
@@ -26,7 +46,13 @@ type EntryRef = ReturnType<
  * to an enclosing composite. With `isNodeKept`, the entry has a node
  * identity, made in render so the places it renders can name it, and
  * kept on the latest-ref: no hook of its own, and outside a provider,
- * no work at all. A new registry makes a new node. Returns the node.
+ * no work at all. Returns the node.
+ *
+ * **One node per registry, made once.** A render may be thrown away,
+ * such as a transition to another registry that suspends, so a render
+ * never replaces a node: it only adds the first node for a registry it
+ * has not seen. A committed render in the old registry then finds the
+ * node it already registered, and the entry keeps its ref.
  */
 const useEntryRegistration = (
   scope: AgentScope | null,
@@ -46,15 +72,8 @@ const useEntryRegistration = (
       ? scope.registry
       : null
 
-  if (registry && latest.identity?.registry !== registry) {
-    latest.identity = {
-      node: registry.createNode(),
-      registry,
-    }
-  }
-
   const node = registry
-    ? (latest.identity?.node ?? null)
+    ? readRegistryNode(latest, registry)
     : null
 
   useSeamLayoutEffect(() => {

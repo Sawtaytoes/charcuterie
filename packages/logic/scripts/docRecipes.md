@@ -212,7 +212,7 @@ Use this React surface to compare values on a shared scale. Use `ChartPlot` for 
 
 ## AgentRegistryProvider
 
-Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry.
+Wrap the part of a React app that an agent may read. Pass `registry` to share one registry with `createAgentBridge`. Without it, the provider makes its own. Without a provider, every agent hook and scope renders as usual and registers nothing. Registration runs in effects, so a server render registers nothing either. A provider nested inside another keeps the enclosing privacy: with the same registry it changes nothing, and with a new registry it carries the marks of every `AgentRegion` above it into that registry. Render the provider from the first render: adding or removing it above a component that is already mounted remounts the content that component's agent places own, such as a `Tabs` panel or an `Accordion` section.
 
 ```tsx
 import { createAgentRegistry } from "@charcuterie/logic/agent/react"

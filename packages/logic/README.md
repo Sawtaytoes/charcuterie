@@ -451,5 +451,7 @@ const bridge = createAgentBridge(registry)
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
 nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s
 `Tabs`, `SegmentedControl`, `RadioGroup`, and `Accordion` register through this seam.
+Render the provider from the first render: adding or removing it above a component that
+is already mounted remounts the content its agent places own, such as a `Tabs` panel.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

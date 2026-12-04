@@ -1499,9 +1499,20 @@ Building the component-owned kinds changed these details. None changes a decisio
      left to the enclosing scope.
    - **Outside a provider, a component does no work for the bridge.** `useAgentEntryNode`
      keeps the node on the ref the seam already holds, so it adds no hook, and returns `null`.
-     `Tabs` and `Accordion` then render no `AgentOwnedPlaceScope`, and they keep no map of
-     panel or header elements: an agent read finds each one by its id, in the tree the
-     component renders into.
+     `Tabs` and `Accordion` then call master's hooks and the seam's, and nothing else: no
+     `AgentOwnedPlaceScope`, no ref callback, no element map or capture, and no closure or
+     prop for each item.
+   - **Inside a provider, a component holds each panel and header by its ref**, in a map
+     kept by its entry's node, never found by its id: an element that repeats the id, in the
+     document, a shadow root, or a frame, must not stand in for it, and a panel taken out of
+     the page still holds its marks. A tracked element that is missing throws, so the read
+     withholds what is under it and the choice it names.
+   - **One node per registry, made once.** A render can be thrown away, such as a transition
+     to another registry that suspends. A render only adds the first node for a registry, and
+     never replaces one, so a committed render in the old registry keeps its entry's ref.
+   - **The provider is present from the first render.** A place wrapper renders only inside
+     one, so adding or removing a provider above a component that is already mounted
+     remounts the content its places own, such as a `Tabs` panel or an `Accordion` section.
 4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
 5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
    and `Accordion` is named by its element's whole name, as a person's tools compute it. A
@@ -1549,7 +1560,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    `useAgentEntryNode` from `useAgentEntry` and read a nested anchor once a pass, brought it
    to 317,807 bytes and 100,136 bytes gzip, +1,527 bytes gzip. The sixth review's fixes,
    which drop the element maps and the place wrappers outside a provider, brought it to
-   317,818 bytes and 100,118 bytes gzip, +1,509 bytes gzip. The
+   317,818 bytes and 100,118 bytes gzip, +1,509 bytes gzip. The seventh review's fixes, which hold
+   panels and headers by ref again inside a provider and keep one node per registry, brought
+   it to 318,274 bytes and 100,313 bytes gzip, +1,704 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam.

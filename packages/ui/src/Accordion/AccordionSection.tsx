@@ -3,10 +3,7 @@ import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
 
-import {
-  findAgentElement,
-  readElementName,
-} from "../agentNames.ts"
+import { readElementName } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import { usePresence } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
@@ -32,17 +29,27 @@ const HEADING_TAG: Record<
   6: "h6",
 }
 
+/** What a section needs for the agent bridge, inside a provider. */
+export type AccordionSectionAgent = {
+  /** Whether the section is open, read from the core when an agent reads. */
+  getIsShown: () => boolean
+  /** The accordion's entry: the section is a place it owns. */
+  owner: AgentNode
+  /** The header's tracked element; throws when none is tracked. */
+  readHeader: () => Element
+  /** A ref callback that tracks the header's element. */
+  trackHeader: (
+    element: Element | null,
+  ) => (() => void) | undefined
+}
+
 export type AccordionSectionProps = {
   /**
-   * The accordion's entry: the section is a place it owns. Left out,
-   * the section is no place, as before the agent bridge.
+   * The accordion's bridge, passed only inside a provider: the
+   * section is a place the accordion owns. Left out, the section is
+   * no place and tracks nothing, as before the agent bridge.
    */
-  agentOwner?: AgentNode | null
-  /**
-   * Whether the section is open, read from the core when an agent
-   * reads. Left out, it is `isExpanded` from the last render.
-   */
-  getIsAgentShown?: () => boolean
+  agent?: AccordionSectionAgent
   headingLevel: AccordionHeadingLevel
   id: string
   isExpanded: boolean
@@ -68,8 +75,7 @@ export type AccordionSectionProps = {
  * and it is the behaviour a `<summary>` cannot have at all.
  */
 export const AccordionSection = ({
-  agentOwner,
-  getIsAgentShown,
+  agent,
   headingLevel,
   id,
   isExpanded,
@@ -140,6 +146,7 @@ export const AccordionSection = ({
           onClick={() => {
             onToggle(key)
           }}
+          ref={agent?.trackHeader}
           type="button"
         >
           {label}
@@ -234,20 +241,26 @@ export const AccordionSection = ({
         role="group"
       >
         <div className="px-4 pt-1 pb-4">
-          {agentOwner === undefined ? (
+          {agent === undefined ? (
             item.content
           ) : (
             <AgentOwnedPlaceScope
-              getElement={() => presenceRef.current}
-              getIsShown={
-                getIsAgentShown ?? (() => isExpanded)
-              }
+              // A panel that is gone throws, so its contents are
+              // withheld rather than read without its marks.
+              getElement={() => {
+                if (!presenceRef.current) {
+                  throw new Error(
+                    "The section has no panel.",
+                  )
+                }
+
+                return presenceRef.current
+              }}
+              getIsShown={agent.getIsShown}
               getLabel={() =>
-                readElementName(
-                  findAgentElement(presenceRef.current, id),
-                ).text
+                readElementName(agent.readHeader()).text
               }
-              owner={agentOwner}
+              owner={agent.owner}
             >
               {item.content}
             </AgentOwnedPlaceScope>

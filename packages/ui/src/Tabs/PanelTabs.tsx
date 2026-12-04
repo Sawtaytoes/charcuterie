@@ -11,10 +11,11 @@ import {
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 import {
-  findAgentElement,
   readRenderedName,
+  requireAgentElement,
   toRenderedChoice,
   toRenderedValue,
+  trackAgentElement,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
@@ -308,6 +309,11 @@ export const PanelTabs = ({
           hidden={shownKey !== key}
           id={`${baseId}-panel-${index}`}
           key={key}
+          ref={
+            agentNode === null
+              ? undefined
+              : trackAgentElement(agentNode, baseId, key)
+          }
           role="tabpanel"
         >
           {agentNode === null ? (
@@ -315,10 +321,7 @@ export const PanelTabs = ({
           ) : (
             <AgentOwnedPlaceScope
               getElement={() =>
-                findAgentElement(
-                  tablistRef.current,
-                  `${baseId}-panel-${index}`,
-                )
+                requireAgentElement(agentNode, baseId, key)
               }
               getIsShown={() => readShownKey() === key}
               getLabel={() =>

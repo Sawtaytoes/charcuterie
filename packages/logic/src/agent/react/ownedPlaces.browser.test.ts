@@ -9,7 +9,14 @@
  */
 
 import type { ReactNode } from "react"
-import { act, createElement, useRef } from "react"
+import {
+  act,
+  createElement,
+  Suspense,
+  startTransition,
+  useRef,
+  useState,
+} from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
@@ -375,4 +382,116 @@ test("one read calls a nested composite's anchor once, for its capture and its p
 
     expect(calls.count).toBe(1)
   }
+})
+
+test("a render thrown away never replaces the node a committed entry holds, so its ref stays", async () => {
+  const first = createAgentRegistry({ generation: "first" })
+
+  const second = createAgentRegistry({
+    generation: "second",
+  })
+
+  const never = new Promise<never>(() => undefined)
+
+  type State = { count: number; registry: AgentRegistry }
+
+  const controls: {
+    set: (update: (state: State) => State) => void
+  } = { set: () => undefined }
+
+  const Owner = () => {
+    useAgentEntryNode({
+      component: "Tabs",
+      kind: "button",
+      label: "Owner",
+      ownership: "dom",
+    })
+
+    return null
+  }
+
+  /** Suspends in the second registry, so a move there never commits. */
+  const Gate = ({
+    registry,
+  }: {
+    registry: AgentRegistry
+  }) => {
+    if (registry === second) {
+      throw never
+    }
+
+    return null
+  }
+
+  const App = () => {
+    const [state, setState] = useState<State>({
+      count: 0,
+      registry: first,
+    })
+
+    controls.set = setState
+
+    return createElement(
+      AgentRegistryProvider,
+      { registry: state.registry },
+      createElement(Owner),
+      createElement(Gate, { registry: state.registry }),
+      createElement("span", null, String(state.count)),
+    )
+  }
+
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  await act(async () => {
+    root.render(
+      createElement(
+        Suspense,
+        { fallback: null },
+        createElement(App),
+      ),
+    )
+  })
+
+  const readRef = () =>
+    createAgentBridge(first)
+      .snapshot()
+      .find(
+        (entry) =>
+          "label" in entry && entry.label === "Owner",
+      )?.ref
+
+  const before = readRef()
+
+  expect(before).toBeDefined()
+
+  // A transition to the second registry renders `Owner` there, then
+  // suspends, and is never committed.
+  await act(async () => {
+    startTransition(() => {
+      controls.set((state) => ({
+        ...state,
+        registry: second,
+      }))
+    })
+  })
+
+  // An urgent update commits in the first registry meanwhile.
+  await act(async () => {
+    controls.set((state) => ({
+      ...state,
+      count: state.count + 1,
+    }))
+  })
+
+  expect(container.textContent).toBe("1")
+
+  expect(readRef()).toBe(before)
+
+  await act(async () => {
+    root.unmount()
+  })
 })

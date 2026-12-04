@@ -1,6 +1,7 @@
 import type {
   AgentChoice,
   AgentName,
+  AgentNode,
 } from "@charcuterie/logic/agent/react"
 import { readAgentName } from "@charcuterie/logic/agent/react"
 
@@ -24,21 +25,87 @@ export const readElementName = (
   return readAgentName(element)
 }
 
+/** Each component instance's elements, by its entry's node, then its id. */
+const agentElements = new WeakMap<
+  AgentNode,
+  Map<string, Map<string, Element>>
+>()
+
 /**
- * The element with `id` in the tree `near` sits in, its document or
- * its shadow root, found when an agent reads: a component keeps no map
- * of its elements for the bridge, so a page with no provider does no
- * bookkeeping for it.
+ * The elements one component instance tracks for the bridge, by key.
+ * They are kept by the entry's node, which exists only inside a
+ * provider, so a page with no provider keeps no map; then by the
+ * instance's own id, since a composite's parts share one node. An
+ * element is held by its ref, never found by its id: an id another
+ * element repeats, or a panel taken out of the page, must not stand in
+ * for it.
  */
-export const findAgentElement = (
-  near: Element | null,
-  id: string,
-): Element | null =>
-  (
-    near?.getRootNode() as
-      | { getElementById?: (id: string) => Element | null }
-      | undefined
-  )?.getElementById?.(id) ?? null
+export const readAgentElements = (
+  node: AgentNode,
+  instanceId: string,
+): Map<string, Element> => {
+  const byInstance =
+    agentElements.get(node) ??
+    new Map<string, Map<string, Element>>()
+
+  if (!agentElements.has(node)) {
+    agentElements.set(node, byInstance)
+  }
+
+  const elements =
+    byInstance.get(instanceId) ?? new Map<string, Element>()
+
+  if (!byInstance.has(instanceId)) {
+    byInstance.set(instanceId, elements)
+  }
+
+  return elements
+}
+
+/**
+ * A ref callback that tracks an element under `key` while it is
+ * mounted. Passed only inside a provider: outside one, a component
+ * passes no ref callback.
+ */
+export const trackAgentElement =
+  (node: AgentNode, instanceId: string, key: string) =>
+  (element: Element | null) => {
+    if (!element) {
+      return undefined
+    }
+
+    const elements = readAgentElements(node, instanceId)
+
+    elements.set(key, element)
+
+    return () => {
+      // Only this element: another may have taken the key since.
+      if (elements.get(key) === element) {
+        elements.delete(key)
+      }
+    }
+  }
+
+/**
+ * The tracked element under `key`. One that is missing throws, so the
+ * read withholds what depends on it, such as a panel's contents or a
+ * section's choice, rather than reading it without its marks.
+ */
+export const requireAgentElement = (
+  node: AgentNode,
+  instanceId: string,
+  key: string,
+): Element => {
+  const element = readAgentElements(node, instanceId).get(
+    key,
+  )
+
+  if (!element) {
+    throw new Error("A tracked element is missing.")
+  }
+
+  return element
+}
 
 /** `readElementName` for a member a component tracks by key. */
 export const readRenderedName = (

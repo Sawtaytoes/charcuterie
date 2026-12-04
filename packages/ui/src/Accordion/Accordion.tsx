@@ -3,18 +3,24 @@ import {
   useUniqueId,
   useVisibilityGroup,
 } from "@charcuterie/logic"
-import type { AgentName } from "@charcuterie/logic/agent/react"
+import type {
+  AgentName,
+  AgentNode,
+} from "@charcuterie/logic/agent/react"
 import { useAgentEntryNode } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
-import { useRef } from "react"
 
 import {
-  findAgentElement,
   readElementName,
+  requireAgentElement,
   toRenderedChoice,
+  trackAgentElement,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { AccordionSection } from "./AccordionSection.tsx"
+
+/** A section's props outside a provider: none. */
+const NO_SECTION_AGENT = {}
 
 export type AccordionHeadingLevel = 2 | 3 | 4 | 5 | 6
 
@@ -168,8 +174,6 @@ export const Accordion = ({
 }: AccordionProps): ReactNode => {
   const baseId = useUniqueId()
 
-  const rootRef = useRef<HTMLDivElement>(null)
-
   const [initialKey] = expandedKeys ?? []
 
   const group = useVisibilityGroup<string>({
@@ -218,33 +222,43 @@ export const Accordion = ({
       picker.getState(),
     )
 
+  /**
+   * This accordion's tracked element under `key`. Called only inside
+   * an agent read, so only inside a provider, where the node exists.
+   */
+  const readElement = (key: string) => {
+    if (!agentNode) {
+      throw new Error("The accordion has no entry.")
+    }
+
+    return requireAgentElement(agentNode, baseId, key)
+  }
+
   /** Each section's name and policy, each item field read once. */
   const readSections = (): Section[] =>
-    items.map(({ isDisabled, key }, index) => ({
+    items.map(({ isDisabled, key }) => ({
       isDisabled: isDisabled === true,
       key,
-      name: readElementName(
-        findAgentElement(
-          rootRef.current,
-          `${baseId}-trigger-${index}`,
-        ),
-      ),
+      name: readElementName(readElement(`header:${key}`)),
     }))
 
   /**
    * The sections, captured once a read. A read calls `getElement`
-   * first, once, and then the fields, so `getChoices` and `read` share
-   * one capture: two would read each item twice, and a getter could
-   * answer twice differently. A capture that failed fails both.
+   * first, once, and then this descriptor's other fields, with no page
+   * callback between, so `getChoices` and `read` share one capture:
+   * two would read each item twice, and a getter could answer twice
+   * differently. A capture that failed fails both. It belongs to this
+   * render's descriptor, so no ref holds it, and outside a provider
+   * nothing writes it.
    */
-  const sections = useRef<Section[] | null>(null)
+  let sections: Section[] | null = null
 
   const readCapturedSections = () => {
-    if (!sections.current) {
+    if (!sections) {
       throw new Error("The sections could not be read.")
     }
 
-    return sections.current
+    return sections
   }
 
   const agentNode = useAgentEntryNode({
@@ -260,12 +274,12 @@ export const Accordion = ({
       ),
     getElement: () => {
       try {
-        sections.current = readSections()
+        sections = readSections()
       } catch {
-        sections.current = null
+        sections = null
       }
 
-      return rootRef.current
+      return readElement("root")
     },
     kind: isMultiple ? "multiplePicker" : "visibilityGroup",
     ...(label === undefined ? {} : { label }),
@@ -291,9 +305,25 @@ export const Accordion = ({
     },
   })
 
-  /** A section's place callback, with its key taken at render. */
-  const toShownReader = (key: string) => () =>
-    readExpanded().has(key)
+  /**
+   * A section's bridge, with its key taken at render. Made only inside
+   * a provider: outside one, a section gets no extra prop.
+   */
+  const toSectionAgent = (
+    owner: AgentNode,
+    key: string,
+  ) => ({
+    agent: {
+      getIsShown: () => readExpanded().has(key),
+      owner,
+      readHeader: () => readElement(`header:${key}`),
+      trackHeader: trackAgentElement(
+        owner,
+        baseId,
+        `header:${key}`,
+      ),
+    },
+  })
 
   // A name needs a role to hang on: a named group of disclosure
   // sections. Not a `<fieldset>`, which is a form-control grouping
@@ -311,7 +341,11 @@ export const Accordion = ({
         "flex flex-col divide-y divide-border-subtle overflow-hidden rounded-md border border-border-subtle",
         className,
       )}
-      ref={rootRef}
+      ref={
+        agentNode === null
+          ? undefined
+          : trackAgentElement(agentNode, baseId, "root")
+      }
     >
       {items.map((item, index) => (
         <AccordionSection
@@ -321,8 +355,9 @@ export const Accordion = ({
           item={item}
           key={item.key}
           // Outside a provider, a section is no place.
-          agentOwner={agentNode ?? undefined}
-          getIsAgentShown={toShownReader(item.key)}
+          {...(agentNode === null
+            ? NO_SECTION_AGENT
+            : toSectionAgent(agentNode, item.key))}
           onToggle={
             isMultiple ? picker.toggle : group.toggle
           }
