@@ -61,6 +61,38 @@ export const readAgentName = (
     ? installed(element)
     : { hasHiddenText: true, text: "" }
 
+type ControlTextReader = (
+  control: Element,
+  source: Element,
+  labelParts: readonly Element[],
+) => AgentName
+
+let installedControlText: ControlTextReader | null = null
+
+/** Called by `createAgentBridge`, so a tracked control can read its own text. */
+export const installControlTextReader = (
+  reader: ControlTextReader,
+) => {
+  installedControlText = reader
+}
+
+/**
+ * For the seam's own control tracking only, never exported from it: a
+ * control's text from its own sources. With `source` the control, it
+ * is the control's name, with `labelParts`, the label elements its
+ * component tracks, as its own sources; with `source` one of its
+ * parts, it is that part's text. See `readControlText` in `names.ts`.
+ * Before a bridge exists, the text is `""` and counts as hidden.
+ */
+export const readAgentControlText = (
+  control: Element,
+  source: Element,
+  labelParts: readonly Element[],
+): AgentName =>
+  installedControlText
+    ? installedControlText(control, source, labelParts)
+    : { hasHiddenText: true, text: "" }
+
 type MarkReader = (
   element: Element,
   selectors: string,

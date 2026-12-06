@@ -340,7 +340,7 @@ test("the kind is the type the input renders: the child's own, or the field's wh
   await page.unmount()
 })
 
-test("a label the page hides does not name the field, and a blank label leaves the name to aria-labelledby", async () => {
+test("a label the page hides does not name the field, and a blank label with an aria-labelledby outside the field withholds its name", async () => {
   const page = await renderForAgent(
     <>
       <span id="search-terms-name">Search terms</span>
@@ -378,15 +378,20 @@ test("a label the page hides does not name the field, and a blank label leaves t
     }),
   ).toBeTruthy()
 
+  // The text outside the field is not its own, so the agent has no
+  // name for it, and is told so.
   expect(
-    readEntries(bridge).map(({ label, value }) => [
-      label,
-      value,
-    ]),
+    readEntries(bridge).map(
+      ({ isNameWithheld, label, value }) => [
+        label,
+        value,
+        isNameWithheld === true,
+      ],
+    ),
   ).toEqual([
-    ["Search terms", "atlas"],
-    ["", "Atlas"],
-    ["Shown caption", "Shown"],
+    ["", "atlas", true],
+    ["", "Atlas", false],
+    ["Shown caption", "Shown", false],
   ])
 
   expect(
@@ -395,7 +400,7 @@ test("a label the page hides does not name the field, and a blank label leaves t
       "Search terms",
       "Shown caption",
     ]),
-  ).not.toMatch(/Hidden caption/)
+  ).not.toMatch(/Hidden caption|Search terms/)
 
   await page.unmount()
 })
@@ -409,7 +414,7 @@ const toId = (element: HTMLElement, id: string) => {
   return element.id
 }
 
-test("a name that borrows from a secret region is withheld whole: a field labelled by two picker triggers there has no name, while a trigger in plain sight still names a field", async () => {
+test("a name that points at a picker's trigger is withheld whole: a field labelled by two triggers in a secret region, or by one in plain sight, has no name", async () => {
   const page = await renderForAgent(
     <>
       <AgentRegion isSecret>
@@ -503,8 +508,10 @@ test("a name that borrows from a secret region is withheld whole: a field labell
 
   expect(entries[0]?.isNameWithheld).toBe(true)
 
-  // The plain trigger's choice is no secret, so it names the field.
-  expect(labels[1]).toMatch(/^Size: Large 0042/)
+  // A trigger in plain sight is not the field's own either.
+  expect(labels[1]).toBe("")
+
+  expect(entries[1]?.isNameWithheld).toBe(true)
 
   const outputs = await readEveryOutput(bridge, [
     "Details",
@@ -513,9 +520,9 @@ test("a name that borrows from a secret region is withheld whole: a field labell
     "Size",
   ])
 
-  expect(outputs).not.toMatch(/7731|4410|Harbor|Quartz/)
-
-  expect(outputs).toMatch(/Large 0042/)
+  expect(outputs).not.toMatch(
+    /7731|4410|Harbor|Quartz|Large 0042/,
+  )
 
   await page.unmount()
 })
@@ -872,7 +879,7 @@ test("canRead sees a tab's whole name as the place, and an exact deny on it leav
   await page.unmount()
 })
 
-test("a slider and a switch keep the names their own labels give them, inside a secret region too, and a plain aria-labelledby still names a field", async () => {
+test("a slider and a switch keep the names their own labels give them, inside a secret region too, and a plain aria-labelledby withholds a field's name", async () => {
   const page = await renderForAgent(
     <>
       <AgentRegion isSecret>
@@ -912,7 +919,7 @@ test("a slider and a switch keep the names their own labels give them, inside a 
     ["Mute", true, false],
     ["Balance", false, false],
     ["Loop", false, false],
-    ["Search terms", false, false],
+    ["", false, true],
   ])
 
   await page.unmount()

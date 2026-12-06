@@ -288,8 +288,9 @@ export const Field = ({
       <label
         className="font-medium text-content-primary text-sm"
         htmlFor={controlId}
-        // The control's own label, by identity: text it takes from
-        // here through `aria-labelledby` is never borrowed text.
+        // The control's own label, by identity: a control that points
+        // `aria-labelledby` here names its own source, so the agent
+        // keeps the name.
         ref={
           agentRef &&
           trackAgentControlPart(agentRef, "label")

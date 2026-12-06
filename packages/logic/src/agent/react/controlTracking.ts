@@ -1,9 +1,8 @@
 import type { Ref } from "react"
 
-import { noteControlParts } from "../marks.ts"
 import {
+  readAgentControlText,
   readAgentMark,
-  readAgentName,
 } from "../nameReader.ts"
 import type {
   AgentEntryDescriptor,
@@ -237,9 +236,17 @@ const INPUT_TYPES = new Set([
   "week",
 ])
 
-/** A part's text, with hidden text removed, or `undefined`. */
-const readPartText = (part: Element | undefined) =>
-  (part && readAgentName(part).text) || undefined
+/**
+ * A part's text, from its own sources, with hidden text removed, or
+ * `undefined`. A part that points at text outside it, or sits in a
+ * region its control is not in, gives none.
+ */
+const readPartText = (
+  control: Element,
+  part: Element | undefined,
+) =>
+  (part && readAgentControlText(control, part, []).text) ||
+  undefined
 
 export const CONTROL_TRACKING: Pick<
   AgentProvidedSeam,
@@ -277,7 +284,8 @@ export const CONTROL_TRACKING: Pick<
       component,
       // Read from the element: what a person sees and what a form
       // submits.
-      getDescription: () => readPartText(description),
+      getDescription: () =>
+        readPartText(requireElement(), description),
       getElement: () => {
         const slots = attachments.get(getLatest())
 
@@ -291,22 +299,9 @@ export const CONTROL_TRACKING: Pick<
 
         // One that is missing fails closed: the read withholds the
         // entry rather than read it without its marks.
-        const own = requireElement()
-
-        // Its label element names it as its own label does. A read
-        // that finds the control secret or hidden keeps its error and
-        // description private with it, so a name that borrows their
-        // text is withheld.
-        noteControlParts(own, {
-          labels: label ? [label] : [],
-          parts: [description, error].filter(
-            (part) => part !== undefined,
-          ),
-        })
-
-        return own
+        return requireElement()
       },
-      getError: () => readPartText(error),
+      getError: () => readPartText(requireElement(), error),
       getHasError: () => error !== undefined,
       getIsDisabled: () => {
         const own = requireElement()
@@ -328,10 +323,18 @@ export const CONTROL_TRACKING: Pick<
         )
       },
       kind,
-      // Always the element's own name, from the DOM, with hidden text
-      // removed: a label prop's text names the control only where the
-      // page shows it.
-      getLabel: () => readAgentName(requireElement()).text,
+      // Always the element's own name, from its own sources in the
+      // DOM, its label part included, with hidden text removed: a label
+      // prop's text names the control only where the page shows it.
+      getLabel: () => {
+        const own = requireElement()
+
+        return readAgentControlText(
+          own,
+          own,
+          label ? [label] : [],
+        ).text
+      },
       ownership: "dom",
       ...(kind === "number"
         ? {

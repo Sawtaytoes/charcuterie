@@ -298,7 +298,8 @@ export const Slider = ({
     step,
   )
 
-  // The slider's own label, by identity: never borrowed text.
+  // The slider's own label, by identity: its `aria-labelledby` names
+  // its own source, so the agent keeps the name.
   const labelRef =
     agentRef === trackRef
       ? undefined

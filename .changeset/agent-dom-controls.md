@@ -27,15 +27,21 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   description, error, or label element; `AgentControlPart` adds `label`, the label a component
   renders for its control, which `Slider`, `Switch`, and `Field` pass. The code that reads the element arrives with the provider, so a
   page without one loads none of it.
-- `@charcuterie/logic/agent`: a name's sources are its own or borrowed, by element identity.
-  Its own content, `aria-label`, `<label>` elements, and label parts are its own, and keep
-  phase 4's rules, leaving out text under `data-agent-secret`. Every other `aria-labelledby`
-  target is borrowed. When a leaf entry's name borrows text from under `data-agent-secret`, a
-  secret or hidden entry's element or parts, a masked place, or another entry's element, the
-  whole name is withheld: `label` is `""` and `isNameWithheld` is `true`. An owner's name
-  borrows nothing, so each of its callbacks runs once a read, and a page is read once whatever
-  order it mounts in. Each source's exposure and privacy are sampled under separate keys, so
-  overlapping sources no longer fail a read. `canRead` sees the page's own names, for the
-  entry's `label` and for each place. A name that is all the element's own visible `<label>`
-  text counts as its author's label, so a short secret typed elsewhere no longer blanks it. A
-  `readAgentMark` answer, such as `inert`, is checked again when the read ends.
+- `@charcuterie/logic/agent`, a privacy tightening that changes output: DOM-derived agent text,
+  an entry's name, a choice's label, a place's label, a description, and an error, comes only
+  from the registering component's own sources, by element identity. They are the element's
+  own content, `aria-label`, and `alt`, its `<label>` elements, the label, description, and
+  error parts its component tracks, and, for a composite, each choice's own member element.
+  Any other `aria-labelledby` target withholds the whole string: a name is `""` with
+  `isNameWithheld: true`, a choice is hidden, a place has no label and sets
+  `isPlaceWithheld` or `isPlacePartlyWithheld`, and a description or an error is left out.
+  Markup that named a control only through an external `aria-labelledby`, which phase 4 read,
+  no longer gives the agent a name; the agent uses the ref and the place. An own `<label>` or
+  part outside the control under `data-agent-secret` or `data-agent-hidden`, or inside a
+  masked place, that the control is not under too, withholds the string the same way. Text
+  inside the element keeps phase 4's rules, leaving out text under `data-agent-secret`.
+  `canRead` still sees the page's full names, borrowed text included, for owners and leaves,
+  for the entry's `label` and for each place. Each callback runs once a read, whatever order a
+  page mounts in. A name that is all the element's own visible `<label>` text counts as its
+  author's label, so a short secret typed elsewhere no longer blanks it. A `readAgentMark`
+  answer, such as `inert`, is checked again when the read ends.

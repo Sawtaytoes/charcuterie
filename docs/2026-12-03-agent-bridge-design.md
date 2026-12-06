@@ -342,7 +342,9 @@ bridge.
    points at or wraps the control, then the text of a button or link. **Hidden text is removed
    before the name is built**: an `aria-labelledby` target inside `data-agent-hidden`,
    `aria-hidden="true"`, or a `hidden` element contributes nothing. A name that becomes empty
-   leaves the entry unnamed, and the dev check reports it.
+   leaves the entry unnamed, and the dev check reports it. Phase 5b narrows this to the
+   element's own sources: an `aria-labelledby` target outside the element withholds the whole
+   name (see "What changed when phase 5b was built").
 
 A `Picker`'s accessible name holds its current value (`"Region: Europe"`), because WCAG 2.5.3
 wants the visible text in the name. An agent should address the stable `"Region"`. The
@@ -1758,56 +1760,62 @@ parts of phase 5. None of it changes a decision.
    | a routed `Tabs` | `link`, one for each tab, with component `Tabs` | `href` |
 
    - The entry reads its element when an agent reads, never in a render. Its name is always
-     the element's accessible name through `readAgentName`, with hidden text removed. A
-     `Field`'s `label` names it only while the page shows that label: a label hidden with
-     `display: none` names nothing, and a blank one leaves the name to `aria-labelledby`.
-   - **A name's sources are its own or borrowed, by element identity.** Its own sources are
-     its own content, its own `aria-label`, its `<label>` elements, and the label elements its
-     component renders for it and passes as a `label` part: `Slider` and `Switch` pass the
-     label they point `aria-labelledby` at, and `Field` passes its `<label>`. An
-     `aria-labelledby` target that is the element, one of those labels, or inside the element
-     is its own too. Every other `aria-labelledby` target is borrowed. Nothing about what an
-     element looks like, such as being a heading or a button, decides it.
-   - **Own text keeps phase 4's rules, and leaves out `data-agent-secret` text.** Hidden text
-     gives nothing. Text under `data-agent-secret` that the control does not render under too
-     gives nothing either, so a control inside a secret region keeps its own name, and a tab
-     labelled `Restricted <span data-agent-secret>Zone</span>` is named `Restricted`. The
-     page's marks alone decide it.
-   - **A borrowed source that is private withholds the whole name.** When any borrowed text
-     sits under `data-agent-secret`, inside a secret or hidden entry's element or one of its
-     tracked parts, inside a masked place, or inside another entry's element, the entry's
-     `label` is `""` and `isNameWithheld` is `true`. No part of the name is filtered, and the
-     name never falls to a later source, such as the field's own `<label>`, that the page does
-     not name it by. Its text joins the hidden set, so a value that spells it is withheld. An
-     element the control renders under counts, so a field and the stock `Card` around it in a
-     secret region, or in a panel of `Tabs` whose value no output shows, are withheld; but an
-     entry the control renders under, such as the `Tabs` that owns its panel, is its place, not
-     another control. A borrowed name that is not private names the control as computed
-     text, which rule 19 checks.
-   - **Only a leaf's own name asks what the read found.** The read classifies every entry
-     first, in depth order: marks, value, and choices. It notes each entry's element, and each
-     secret or hidden entry's element and parts, as it goes. An owner, an entry with an entry
-     under it, is named and read whole at once, since its callbacks all finish before any entry
-     under it calls one; its name comes from its own `label` or `getLabel` and borrows nothing,
-     so it needs nothing found after it, and each of its callbacks runs once a read. Masked
-     places come from what pass one found, never from the policy. Only then is each leaf named,
-     with every check on borrowed text, and read. A choice's or a place's name borrows as in
-     phase 4, and is withheld whole only for a borrowed source under `data-agent-secret`, which
-     the page alone decides. So a name never depends on the order entries mount, and a page
-     with forward references is read once.
-   - **Each source is sampled once for each question.** Whether a source is exposed, whether
-     an own source is secret, and whether a borrowed source is private are logged under
-     separate keys, and a name that may borrow is logged apart from one that may not. A source
-     that one name reads as its own and another borrows, such as a card and the trigger inside
-     it, or a `<label>` inside a heading that its own input points at, gives one answer for
-     each question, so a page that does not change reads whole every time.
-   - **`canRead` sees the page's own names**, as rule 11 of phase 2 says: private text left in,
-     hidden text left out, as before this phase. That holds for an entry's `label`, a withheld
-     one included, and for each place in `place`: a place's label carries both forms, and when
-     it is the text of a name its callback read, such as a tab's, the policy gets that name's
-     page form. Only output uses the forms without private text. So an exact deny on
-     `Restricted Zone` still denies what that tab's panel holds, and a policy's answer never
-     changes a name it sees.
+     the element's accessible name through `readAgentName`, from its own sources, with hidden
+     text removed. A `Field`'s `label` names it only while the page shows that label: a label
+     hidden with `display: none` names nothing.
+   - **Own sources only.** All DOM-derived agent text, an entry's name, a composite's choice
+     labels, a place's label, a description, and an error, comes only from sources that belong
+     to the component that registered it, by element identity, never by what an element looks
+     like:
+     - the element's own content, its own `aria-label`, and an `alt` inside it;
+     - the `<label>` elements that point at it or wrap it;
+     - the label, description, and error parts its component tracks: `Slider` and `Switch`
+       pass the label they point `aria-labelledby` at, `Field` passes its `<label>`, and
+       `Field` and `Checkbox` pass their description and error;
+     - for a composite, each choice's own member element and that element's own sources, so a
+       tab names its choice, and a panel's place is named by its own tab.
+
+     An `aria-labelledby` target that is the element, inside it, one of its `<label>`
+     elements, or one of its label parts is its own.
+   - **Any borrowed reference withholds the whole string.** Any other `aria-labelledby` target
+     is borrowed, and so is one that a part points at. The string is withheld whole: a name is
+     `""` with `isNameWithheld`, a choice is a hidden choice, a place has no label and sets
+     `isPlaceWithheld` or `isPlacePartlyWithheld`, and a description or an error is left out.
+     The name never falls to a later source, such as the control's own `aria-label` or
+     `<label>`. All of the borrowed text joins the hidden set, so a value that spells it is
+     withheld. No part of it is filtered, and whether it is private is never asked: it is
+     simply not used. So no string depends on what the read finds later, or on the order
+     entries mount. Another control's read of an element, such as a composite's choice named
+     by a slider, sees none of that slider's label parts, so it is withheld too.
+   - **Own sources still respect boundaries.** When an own source outside the element, its
+     `<label>` or a tracked part, sits under `data-agent-secret` or `data-agent-hidden`, or
+     inside a masked place, that the element is not under too, the whole string is withheld
+     the same way. A caller's `trackAgentControlPart(ref, "label")` is held to the same rule.
+     Masked places are the places under an entry whose value no output shows, or a hidden
+     one. The read notes them as soon as that entry is read, and owners are read first, so
+     they are known before any entry under them is read.
+   - **Own text inside the element keeps phase 4's rules.** Hidden text gives nothing. Text
+     under `data-agent-secret` inside the element that the element does not render under too
+     gives nothing either, and joins the hidden set: a control inside a secret region keeps its
+     own name, and a tab labelled `Restricted <span data-agent-secret>Zone</span>` is named
+     `Restricted`.
+   - **`canRead` sees the page's own names**, as rule 11 of phase 2 says, for owners and leaves
+     alike: every source, borrowed text and private text included, hidden text left out. The
+     page form and the own-source form of a name come from the same callback call, so a name
+     the callback read that is withheld gives `canRead` its page form, and an owner whose
+     `aria-labelledby` points at `Restricted Owner` is denied by a policy on that name even
+     though its own `aria-label` says something else. A place's label carries both forms in the
+     same way. So an exact deny on `Restricted Zone` still denies what that tab's panel holds.
+   - **What this costs an app.** Markup that names a control only through an `aria-labelledby`
+     outside it no longer gives the agent a name: the agent uses the ref and the place. This
+     is the safe direction. Every stock component names itself from its own sources in every
+     viewport, which `agentOwnSources.test.tsx` checks. A component that later registers a
+     control named from outside, such as a `Menu` named by its trigger, makes that element its
+     own tracked part. Phase 6's policy work may let an app opt in to borrowing.
+   - **The read stays one pass.** Each callback runs once a read, an owner's all finish before
+     any entry under it calls one, and each name and each source is sampled under its own key,
+     so a page that does not change reads whole every time. A control's own name, read with
+     its label parts, is sampled apart from another control's read of the same element.
    - **A name from the element's own visible `<label>` text is its author's label**, as
      `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for
      every secret at any length, so a one-character password would blank any computed name

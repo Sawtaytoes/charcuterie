@@ -1304,7 +1304,7 @@ const SecretOwner = ({
   )
 }
 
-test("a name that borrows text from a secret region, a secret control's error or description, or a masked place is withheld whole, while text in plain sight still names it", async () => {
+test("a name that points at text outside the control is withheld whole, from a secret region, a secret control's error or description, a masked place, or plain sight, while its own label still names a control", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -1352,15 +1352,21 @@ test("a name that borrows text from a secret region, a secret control's error or
         label: "Plain label",
         labelledBy: "shown",
       }),
+      // Pointed at itself, it falls to its own label.
+      createElement(LabelledProbe, {
+        id: "own",
+        label: "Own 3141",
+        labelledBy: "own",
+      }),
     ),
     registry,
   )
 
   const bridge = createAgentBridge(registry)
 
-  // Each name that borrows private text is withheld whole: it never
-  // falls to a source the page does not name it by. The plain one
-  // keeps the text it points at.
+  // Each name that points outside its control is withheld whole,
+  // even at text in plain sight: it never falls to a source the page
+  // does not name it by. One that points at itself keeps its label.
   expect(
     readEntries(registry)
       .filter((entry) => entry.component === "Fake")
@@ -1373,7 +1379,8 @@ test("a name that borrows text from a secret region, a secret control's error or
     ["", true],
     ["", true],
     ["", true],
-    ["Shown 3141", false],
+    ["", true],
+    ["Own 3141", false],
   ])
 
   // The browser still names each from its references.
@@ -1401,11 +1408,14 @@ test("a name that borrows text from a secret region, a secret control's error or
     )),
   ])
 
-  // The private text, and the secret control's parts, reach no output.
-  expect(outputs).not.toMatch(/7731|2718|for Access code/)
+  // The text each borrows, and the secret control's parts, reach no
+  // output.
+  expect(outputs).not.toMatch(
+    /7731|2718|for Access code|Shown 3141/,
+  )
 
-  // The plain control's text does: the check can see a leak.
-  expect(outputs).toMatch(/Shown 3141/)
+  // An own label does: the check can see a leak.
+  expect(outputs).toMatch(/Own 3141/)
 
   // Repeated reads of a page that does not change agree.
   expect(bridge.snapshot()).toEqual(bridge.snapshot())
@@ -1883,7 +1893,7 @@ test("a source a name both borrows and owns, or reads twice, gives the same answ
   await page.unmount()
 })
 
-test("an owner's name borrows nothing, so a private source registered after it runs each of its callbacks once, and the first snapshot and query are whole", async () => {
+test("an owner whose name points outside it is withheld whole, so a private source registered after it changes nothing, each of its callbacks runs once, and the first snapshot and query are whole", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -1975,6 +1985,7 @@ test("an owner's name borrows nothing, so a private source registered after it r
     read: 1,
   })
 
+  // It never falls to its own `aria-label`.
   expect(
     snapshot
       .filter(
@@ -1982,7 +1993,7 @@ test("an owner's name borrows nothing, so a private source registered after it r
           entry.ref !== "more" && "component" in entry,
       )
       .map(({ label }) => label),
-  ).toEqual(["Carrier", "Shipping", "Vault"])
+  ).toEqual(["Carrier", "", "Vault"])
 
   const answer = await createBridge().query({
     text: "Carrier",
@@ -1997,7 +2008,7 @@ test("an owner's name borrows nothing, so a private source registered after it r
   })
 
   expect(JSON.stringify([snapshot, answer])).not.toMatch(
-    /7731/,
+    /7731|Shipping/,
   )
 
   ownerElement.remove()
