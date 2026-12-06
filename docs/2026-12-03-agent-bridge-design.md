@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,527 bytes gzip after the fifth review's fixes (1,482 after the fourth, 1,442 after the third, 1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,724 bytes gzip after its eighth review (1,527 after the fifth, 1,247 before the first). Phase 5a's size pass brought it to 1,018 bytes gzip: 260 in the seam and 758 in the components' own code.** See "What changed when phase 5a was built" | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -1567,7 +1567,9 @@ Building the component-owned kinds changed these details. None changes a decisio
    bytes gzip, +1,724 bytes gzip. The
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
-   Accepted for now. **Phase 5 must** include a size pass on the seam.
+   Accepted for now. **Phase 5 must** include a size pass on the seam. Phase 5a did: the
+   same build is 316,456 bytes and 99,627 bytes gzip, +1,018 bytes gzip. See "What changed
+   when phase 5a was built".
 10. **The `ui` browser suites prebundle the seam.** `ui` now imports
     `@charcuterie/logic/agent/react`, and the agent tests import `@charcuterie/logic/agent`.
     Each docs suite keeps its `optimizeDeps.include` in its own module, and CI checks the
@@ -1606,6 +1608,81 @@ acceptance check: every `ui` component that calls a state-kind hook or renders a
 registers, contributes, or is on an exemption list with a reason. With four components
 registered, the list would hold nearly every other component, so it lands with the phase
 that registers most of them.
+
+## What changed when phase 5a was built
+
+Phase 5 is split into small pull requests. Phase 5a is the seam's size pass and two engine
+backstops from the phase 4 review. It registers no new component. None of it changes a
+decision.
+
+1. **The provider brings its own work.** A page that renders no provider no longer loads the
+   live descriptor, the descriptor keys, the node bookkeeping, the owned place scope, the
+   marks context, or the element maps.
+   - `AgentRegistryProvider` puts that work on the scope it makes, and every scope below
+     carries it. `useAgentEntry`, `useAgentEntryNode`, and `AgentOwnedPlaceScope` reach it
+     only through a scope. The scope type is internal, so no published type changes.
+   - `AgentOwnedPlaceScope` outside a provider renders its children and registers nothing.
+     Inside one, it renders the place the provider brought, so adding or removing a provider
+     above it remounts its children. Its published return type is unchanged.
+   - `AgentMarksContext` has its own module, since only a region and a provider read it.
+   - `providerOnlyCode.test.ts` pins the module graph: what a component's registration
+     reaches through value imports is six small modules, and the provider reaches the rest.
+2. **Element tracking moved into the seam.** `trackAgentElement` and `requireAgentElement`
+   are new exports of `@charcuterie/logic/agent/react`. They hold an element by ref, under its
+   entry's node, its instance's id, and its key, as `ui` did. The provider installs the maps
+   when it renders, which is before anything below it can have a node, as `createAgentBridge`
+   installs the name computation. Without a provider, nothing is installed, and both throw.
+3. **A descriptor can be built only inside a provider.** `useAgentEntry` and
+   `useAgentEntryNode` also take a function that returns the descriptor. A provider calls it
+   once a render; with no provider, nothing calls it. `Tabs`, `Accordion`, `RadioGroup`, and
+   `SegmentedControl` pass one, so outside a provider they build no descriptor and no
+   callback, as the eighth review asked of `Accordion`. The hooks are unchanged: one context
+   read, one ref, and two layout effects. `agentOptOut.test.tsx` checks that each component
+   passes a function and that nothing calls it without a provider.
+4. **Smaller code in what remains.** One `requireAgentPart` in `ui` throws for every missing
+   part, with the same message the seam uses. `readAgentName` returns a new hidden name before
+   a bridge exists instead of a frozen shared one. `Accordion` reads its sections inside its
+   `getElement`, and a ref or a section's props are left out with `&&` and a `null` spread.
+5. **Measured cost.** The benchmark's settings screen, built with Vite in production mode, as
+   in phase 4. Its JavaScript is gzipped at level 9. A part's cost is measured by replacing
+   its module with a stub in the same build.
+
+   | Build | Bytes | Gzip bytes | Over no seam |
+   | --- | --- | --- | --- |
+   | Before the bridge (`afbd7f6`) | 313,930 | 98,609 | 0 |
+   | Phase 4 (`e066f9b`) | 318,306 | 100,333 | +1,724 |
+   | Provider work on the scope | | 99,785 | +1,176 |
+   | Descriptors built by a function | | 99,778 | +1,169 |
+   | One missing-part helper in `ui` | | 99,742 | +1,133 |
+   | Element tracking behind the provider | | 99,694 | +1,085 |
+   | One shared message, no frozen name | | 99,642 | +1,033 |
+   | `Accordion` capture read in `getElement` | | 99,635 | +1,026 |
+   | Refs and section props left out with `&&` | | 99,628 | +1,019 |
+   | Phase 5a, as merged | 316,456 | 99,627 | **+1,018** |
+
+   | Part | Phase 4 | Phase 5a |
+   | --- | --- | --- |
+   | The seam's modules a component reaches | 756 | 260 |
+   | `ui`'s element maps | 135 | 0 |
+   | The components' own code: descriptors, place wiring, `Accordion`'s `label` group | 833 | 758 |
+   | Total | 1,724 | 1,018 |
+
+   The target was under 1,024 bytes gzip. The rest is the components' own code. Moving more
+   of it would need a declarative descriptor that the provider reads, which is a larger API
+   change than a size pass.
+6. **A control that cannot be named keeps each source.** Its sources were walked, but only
+   their joined text joined the hidden set. Now each source is its own hidden piece, with its
+   hidden runs: each `aria-labelledby` target, its own `aria-label` and its content, the
+   control's `aria-label`, each label, and the control's content. So a value that repeats one
+   of two targets, or an `aria-label` that `aria-labelledby` overrides, is withheld. A backstop
+   in the class of rule 6 of "One output projection".
+7. **A secret entry and a masked place keep their hidden text.** A secret's choices are never
+   read, and under the default policy a masked place's label is never read, so the names
+   they would read left no hidden text. Now the engine keeps the hidden text inside the
+   entry's element, for a secret or a choice list that failed, and inside each masked place's
+   element. It calls no page callback for it but the `getElement` the pass reads anyway, so a
+   masked label getter is still never called. A value elsewhere that spells that text is
+   withheld. A name read from outside both elements is not covered; this is a backstop too.
 
 ## Sources
 
