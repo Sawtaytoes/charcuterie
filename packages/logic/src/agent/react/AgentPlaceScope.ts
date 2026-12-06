@@ -1,16 +1,7 @@
 import type { ReactNode } from "react"
-import { createElement, useContext } from "react"
 
 import type { AgentElement } from "../types.ts"
-import { AgentScopeContext } from "./AgentScopeContext.ts"
-import {
-  useChildScope,
-  useScopeNode,
-} from "./useScopeNode.ts"
-import {
-  useScopedLatestRef,
-  useSeamLayoutEffect,
-} from "./useSeamEffects.ts"
+import { usePlaceScope } from "./usePlaceScope.ts"
 
 export type AgentPlaceScopeProps = {
   children?: ReactNode
@@ -24,45 +15,20 @@ export type AgentPlaceScopeProps = {
   label: string
 }
 
+const readLabel = (props: AgentPlaceScopeProps) =>
+  props.label
+
+const UNOWNED = { isOwned: false } as const
+
 /**
  * A named region an entry sits in: a tab panel, an accordion section,
  * a dialog. Entries inside carry its label in `place`, through the
  * **logical** tree, so a portaled dialog's fields stay in the dialog's
  * place even though their DOM sits under `<body>`.
+ *
+ * A place a control renders and owns, such as a tab panel, uses
+ * `AgentOwnedPlaceScope` instead.
  */
 export const AgentPlaceScope = (
   props: AgentPlaceScopeProps,
-) => {
-  const scope = useContext(AgentScopeContext)
-
-  const latest = useScopedLatestRef(scope, props)
-
-  const node = useScopeNode(scope)
-
-  useSeamLayoutEffect(() => {
-    if (!scope || !node) {
-      return undefined
-    }
-
-    return scope.registry.registerPlace(
-      {
-        getElement: () =>
-          latest.current.getElement?.() ?? null,
-        getIsShown: () =>
-          latest.current.getIsShown?.() ?? true,
-        get label() {
-          return latest.current.label
-        },
-      },
-      { node, parent: scope.parent },
-    ).release
-  }, [scope, node, latest])
-
-  const childScope = useChildScope(scope, node)
-
-  return createElement(
-    AgentScopeContext.Provider,
-    { value: childScope },
-    props.children,
-  )
-}
+) => usePlaceScope(props, readLabel, UNOWNED)

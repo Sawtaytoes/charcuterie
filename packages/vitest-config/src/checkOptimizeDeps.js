@@ -95,25 +95,44 @@ const findMetadataFile = (cacheDir) => {
  * import, so mid-run the metadata is still filling up and a check would
  * under-report.
  *
+ * A plugin can add entries to the same `include`, as Storybook's
+ * `storybookTest()` does. Pass them as `pluginInclude`: they count as
+ * declared, so the comparison stays exact, and one the plugin stops
+ * optimizing shows up as stale like any other.
+ *
  * @param {object} options
  * @param {readonly string[]} options.include — the declared list
- * @param {string} options.cacheDir — the package's `node_modules/.vite`
+ * @param {readonly string[]} [options.pluginInclude] — entries a plugin
+ *   adds to the same `include`
+ * @param {string} [options.cacheDir] — the package's `node_modules/.vite`
+ * @param {string} [options.metadataFile] — the `_metadata.json` itself,
+ *   for a cache in another layout, such as the one `storybookTest()`
+ *   owns. Wins over `cacheDir`.
  * @returns {OptimizeDepsParityResult}
  */
 export const checkOptimizeDepsParity = ({
   include,
+  pluginInclude = [],
   cacheDir,
+  metadataFile: givenMetadataFile,
 }) => {
-  const metadataFile = findMetadataFile(cacheDir)
+  const metadataFile =
+    givenMetadataFile === undefined
+      ? findMetadataFile(cacheDir)
+      : existsSync(givenMetadataFile)
+        ? givenMetadataFile
+        : null
 
   if (!metadataFile) {
     throw new Error(
-      `No Vite optimizer metadata under ${cacheDir}. Run the test suite first — ` +
+      `No Vite optimizer metadata at ${givenMetadataFile ?? cacheDir}. Run the test suite first — ` +
         "this check reads what the optimizer actually did, so it has nothing to " +
         "compare against until a run has happened. Note the cache lives beside " +
         "the package, not at the repo root.",
     )
   }
+
+  const declared = [...include, ...pluginInclude]
 
   const metadata = JSON.parse(
     readFileSync(metadataFile, "utf8"),
@@ -123,12 +142,12 @@ export const checkOptimizeDepsParity = ({
     .sort()
 
   return {
-    extra: include
+    extra: declared
       .filter((name) => !optimized.includes(name))
       .sort(),
     metadataFile,
     missing: optimized
-      .filter((name) => !include.includes(name))
+      .filter((name) => !declared.includes(name))
       .sort(),
     optimized,
   }

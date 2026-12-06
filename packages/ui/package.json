@@ -35,6 +35,11 @@
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
     },
+    "./testing/agent": {
+      "source": "./src/testing/agent/index.ts",
+      "types": "./dist/testing/agent/index.d.ts",
+      "default": "./dist/testing/agent/index.js"
+    },
     "./tokens": {
       "source": "./src/tokens.ts",
       "types": "./dist/tokens.d.ts",

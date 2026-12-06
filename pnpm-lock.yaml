@@ -396,9 +396,33 @@ importers:
       '@charcuterie/ci':
         specifier: workspace:*
         version: link:../ci
+      '@charcuterie/logic':
+        specifier: workspace:*
+        version: link:../logic
       '@charcuterie/vitest-config':
         specifier: workspace:^
         version: link:../vitest-config
+      '@codemirror/commands':
+        specifier: ^6.11.0
+        version: 6.11.0
+      '@codemirror/lang-markdown':
+        specifier: ^6.5.2
+        version: 6.5.2
+      '@codemirror/language':
+        specifier: ^6.12.4
+        version: 6.12.4
+      '@codemirror/state':
+        specifier: ^6.7.1
+        version: 6.7.1
+      '@codemirror/view':
+        specifier: ^6.43.9
+        version: 6.43.9
+      '@floating-ui/react':
+        specifier: ^0.27.20
+        version: 0.27.20(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@mdx-js/react':
+        specifier: ^3.1.1
+        version: 3.1.1(@types/react@19.2.17)(react@19.2.8)
       '@storybook/addon-a11y':
         specifier: ^10.3.6
         version: 10.5.5(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))
@@ -408,15 +432,42 @@ importers:
       '@storybook/addon-vitest':
         specifier: ^10.6.2
         version: 10.6.6(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0))(vitest@4.1.12))(react@19.2.8)(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))(vitest@4.1.12)
+      '@storybook/global':
+        specifier: ^5.0.0
+        version: 5.0.0
       '@storybook/react':
         specifier: ^10.6.2
         version: 10.6.6(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))(supports-color@7.2.0)(typescript@6.0.3)
+      '@storybook/react-dom-shim':
+        specifier: ^10.6.2
+        version: 10.6.6(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))
       '@storybook/react-vite':
         specifier: ^10.6.2
         version: 10.6.6(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))(supports-color@7.2.0)(typescript@6.0.3)(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: ^4.3.0
         version: 4.3.3(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0))
+      '@tanstack/charts':
+        specifier: ^0.18.0
+        version: 0.18.0(preact@10.29.7)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@tanstack/react-virtual':
+        specifier: ^3.14.9
+        version: 3.14.9(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@tiptap/extension-image':
+        specifier: ^3.31.4
+        version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))
+      '@tiptap/extension-text-align':
+        specifier: ^3.31.4
+        version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))
+      '@tiptap/extension-text-style':
+        specifier: ^3.31.4
+        version: 3.31.4(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))
+      '@tiptap/react':
+        specifier: ^3.31.4
+        version: 3.31.4(@floating-ui/dom@1.8.0)(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))(@tiptap/pm@3.31.4)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@tiptap/starter-kit':
+        specifier: ^3.31.4
+        version: 3.31.4
       '@types/react':
         specifier: ^19.2.14
         version: 19.2.17
@@ -432,12 +483,24 @@ importers:
       '@vitest/browser-playwright':
         specifier: ^4.1.12
         version: 4.1.12(playwright@1.63.0)(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0))(vitest@4.1.12)
+      axe-core:
+        specifier: ^4.12.1
+        version: 4.12.1
+      expect-type:
+        specifier: ^1.4.0
+        version: 1.4.0
+      parse5:
+        specifier: ^8.0.1
+        version: 8.0.1
       playwright:
         specifier: ^1.61.1
         version: 1.63.0
       quickpickle:
         specifier: ^1.11.2
         version: 1.11.2(vitest@4.1.12)
+      react-router:
+        specifier: ^8.5.3
+        version: 8.5.3(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       reg-keygen-git-hash-plugin:
         specifier: ^0.14.2
         version: 0.14.5
@@ -456,6 +519,9 @@ importers:
       storybook-addon-pseudo-states:
         specifier: ^10.5.5
         version: 10.5.5(storybook@10.6.6(@types/react@19.2.17)(prettier@2.8.8)(react@19.2.8))
+      tailwind-merge:
+        specifier: ^3.6.0
+        version: 3.6.0
       tailwindcss:
         specifier: ^4.3.0
         version: 4.3.3

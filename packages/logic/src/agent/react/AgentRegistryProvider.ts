@@ -43,6 +43,11 @@ export type AgentRegistryProviderProps = {
  * another provider or an `AgentRegion`, it registers one region there
  * that carries the marks of every `AgentRegion` above it, and
  * everything below sits under that region.
+ *
+ * Render it from the first render. Adding or removing it above a
+ * component that is already mounted remounts the content that
+ * component's agent places own, such as a `Tabs` panel or an
+ * `Accordion` section.
  */
 export const AgentRegistryProvider = ({
   children,

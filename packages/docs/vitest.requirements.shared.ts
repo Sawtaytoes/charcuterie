@@ -11,6 +11,8 @@ import { playwright } from "@vitest/browser-playwright"
 import { quickpickle } from "quickpickle"
 import { defineConfig } from "vitest/config"
 
+import { optimizeDepsInclude } from "./optimizeDeps.requirements.js"
+
 const requirementsDirectory = join(
   import.meta.dirname,
   "requirements",
@@ -76,18 +78,12 @@ export const createRequirementsConfig = ({
         stepTimeout: process.env.CI ? 25_000 : 10_000,
       }),
     ],
+    // Its own cache for each suite, so the parity check reads that
+    // suite's optimizer and no other's.
+    cacheDir: `node_modules/.vite/${name}`,
+    // Pre-bundled, and checked after the suites in CI; see the module.
     optimizeDeps: {
-      include: [
-        "@floating-ui/react",
-        "@storybook/addon-a11y/preview",
-        "@storybook/addon-docs/blocks",
-        "@tanstack/react-virtual",
-        "react-router",
-        // `storyNamed` maps sidebar names with it. Discovered mid-run,
-        // it reloads the page and the feature fails to import.
-        "storybook/internal/csf",
-        "tailwind-merge",
-      ],
+      include: [...optimizeDepsInclude],
     },
     test: {
       ...createCiTimeouts(),

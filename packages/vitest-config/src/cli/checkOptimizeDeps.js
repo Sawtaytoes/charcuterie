@@ -16,6 +16,11 @@
  * module — rather than inlining it in `vitest.config.ts` — is what lets a
  * plain Node process read it without loading a Vite config.
  *
+ * A cache in another layout, such as the one Storybook's
+ * `storybookTest()` owns, is read with `--metadata-file <path>`. A list
+ * module may also export `pluginOptimizeDepsInclude`: entries a plugin
+ * adds to the same `include`, which count as declared.
+ *
  * Exits 1 with the names to add when the list has drifted.
  */
 
@@ -46,7 +51,7 @@ const listModule = positional[0]
 
 if (!listModule) {
   console.error(
-    "Usage: charcuterie-check-optimize-deps <path-to-list-module> [--cache-dir <dir>] [--allow-extra]",
+    "Usage: charcuterie-check-optimize-deps <path-to-list-module> [--cache-dir <dir> | --metadata-file <file>] [--allow-extra]",
   )
   process.exit(2)
 }
@@ -54,6 +59,11 @@ if (!listModule) {
 const cacheDir = resolve(
   getFlag("cache-dir", "node_modules/.vite"),
 )
+const metadataFlag = getFlag("metadata-file", undefined)
+const metadataFile =
+  metadataFlag === undefined
+    ? undefined
+    : resolve(metadataFlag)
 const isExtraAllowed = args.includes("--allow-extra")
 
 const imported = await import(
@@ -62,9 +72,15 @@ const imported = await import(
 const include =
   imported.optimizeDepsInclude ?? imported.default
 
-if (!Array.isArray(include)) {
+const pluginInclude =
+  imported.pluginOptimizeDepsInclude ?? []
+
+if (
+  !Array.isArray(include) ||
+  !Array.isArray(pluginInclude)
+) {
   console.error(
-    `${listModule} must export an array as \`optimizeDepsInclude\` or as its default export.`,
+    `${listModule} must export an array as \`optimizeDepsInclude\` or as its default export, and \`pluginOptimizeDepsInclude\`, when given, must be an array.`,
   )
   process.exit(2)
 }
@@ -72,7 +88,12 @@ if (!Array.isArray(include)) {
 let result
 
 try {
-  result = checkOptimizeDepsParity({ cacheDir, include })
+  result = checkOptimizeDepsParity({
+    cacheDir,
+    include,
+    metadataFile,
+    pluginInclude,
+  })
 } catch (error) {
   console.error(
     error instanceof Error ? error.message : error,

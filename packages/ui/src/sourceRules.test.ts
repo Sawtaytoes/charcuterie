@@ -780,6 +780,11 @@ const ENTRY_POINT_RUNTIMES: Record<
   ui: {
     ".": [
       "@charcuterie/logic",
+      // The agent bridge's React seam: `Tabs`, `SegmentedControl`,
+      // `RadioGroup`, and `Accordion` register through it. It reaches
+      // `react` alone, and never the engine, so an app that renders
+      // no `AgentRegistryProvider` pays for a few hooks and no reads.
+      "@charcuterie/logic/agent/react",
       // `ColorSchemeSwitcher` is the one component that reaches the
       // browser, and it does so through this subpath so the coupling
       // is named rather than smuggled in through the main entry.
@@ -862,6 +867,10 @@ const ENTRY_POINT_RUNTIMES: Record<
     // react-router at all.
     "./react-router": ["react", "react-router"],
     "./testing": [],
+    // The agent bridge's gates, apart so `./testing` still reaches
+    // nothing. They name the bridge's kinds, a type-only import of an
+    // entry `ui` already depends on, which itself reaches nothing.
+    "./testing/agent": ["@charcuterie/logic/agent"],
     "./tokens": ["@charcuterie/tokens"],
   },
 }

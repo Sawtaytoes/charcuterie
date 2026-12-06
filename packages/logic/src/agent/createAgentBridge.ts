@@ -14,11 +14,13 @@
  * module adds only its own strings, and nothing rewrites them.
  */
 
+import { installComposedTree } from "./composedTree.ts"
 import {
   GENERATION_LENGTH,
   readAgentNodes,
   readAgentVersion,
 } from "./createAgentRegistry.ts"
+import { installAgentNames } from "./names.ts"
 import type {
   ReadableEntry,
   TextGuard,
@@ -51,11 +53,9 @@ export const ENTRY_LIMIT = 100
 /** Choices per `query({ within })` page. */
 export const CHOICE_PAGE_SIZE = 50
 
-const allowEveryRead = () => true
-
 type Resolution =
   | { entry: ReadableEntry }
-  | { error: string }
+  | { error: string; refs?: readonly string[] }
 
 /** Where a diagnostic says an entry sits: its place, then its row. */
 const getWhere = (entry: ReadableEntry) =>
@@ -220,10 +220,13 @@ const resolveTarget = (
       guard.isUnsafe(getDescribedText(entry)),
     ) || guard.isUnsafe(message, engineSpans)
 
+  const refs = matches.map((entry) => entry.ref)
+
   return {
     error: isWithheld
-      ? `${opening}${matches.map((entry) => entry.ref).join("; ")}${closing}`
+      ? `${opening}${refs.join("; ")}${closing}`
       : message,
+    refs,
   }
 }
 
@@ -251,8 +254,14 @@ const capEntries = (
 
 export const createAgentBridge = (
   registry: AgentRegistry,
-  { canRead = allowEveryRead }: AgentBridgeOptions = {},
+  { canRead }: AgentBridgeOptions = {},
 ): AgentBridge => {
+  // Every read needs a bridge, so names, and marks along the composed
+  // tree, are read wherever a read runs.
+  installAgentNames()
+
+  installComposedTree()
+
   const state = createProjectionState()
 
   /**
@@ -329,7 +338,7 @@ export const createAgentBridge = (
     resolution: Resolution,
   ): AgentQueryResult => {
     if ("error" in resolution) {
-      return { error: resolution.error }
+      return resolution
     }
 
     const { entry } = resolution
@@ -338,7 +347,9 @@ export const createAgentBridge = (
       (choice) =>
         text === undefined ||
         getHasText(choice.label, text) ||
-        getHasText(choice.value, text),
+        // A withheld value is a placeholder, not the choice's text.
+        (!choice.isValueWithheld &&
+          getHasText(choice.value, text)),
     )
 
     if (entry.isSecret || choices.length === 0) {

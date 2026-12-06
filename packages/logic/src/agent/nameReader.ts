@@ -1,0 +1,63 @@
+/**
+ * `readAgentName`, as the seam exports it: a delegate to the name
+ * computation in `names.ts`, which the **engine** installs when an app
+ * creates a bridge.
+ *
+ * A name is needed only inside an agent read, and only the engine runs
+ * one. So the computation ships with the engine, which an app can load
+ * late, and a component that registers through the seam pays for this
+ * delegate alone. Framework-free.
+ */
+
+/**
+ * A name an agent may see, and whether hidden text was left out of
+ * it. `text` is `""` when nothing shown names the element. Then
+ * `hasHiddenText` tells the two cases apart:
+ *
+ * - **`true`**: text names it, but that text is hidden. Treat what it
+ *   names as hidden too: a choice whose name is hidden is a hidden
+ *   choice, and its value, which an app often builds from the same
+ *   text, must not reach an agent.
+ * - **`false`**: nothing names it. An agent cannot ask for it by name,
+ *   and `expectAgentNamesUnique` reports it to the author.
+ */
+export type AgentName = {
+  hasHiddenText: boolean
+  text: string
+}
+
+type NameReader = (element: Element) => AgentName
+
+/** Before a bridge exists, nothing can be known, so it counts as hidden. */
+const NO_BRIDGE_NAME: AgentName = Object.freeze({
+  hasHiddenText: true,
+  text: "",
+})
+
+let installed: NameReader | null = null
+
+/** Called by `createAgentBridge`, so every read can name what it reads. */
+export const installNameReader = (reader: NameReader) => {
+  installed = reader
+}
+
+/**
+ * The element's name, as an agent may see it: its accessible name,
+ * built from shown text only, with whitespace collapsed, and whether
+ * hidden text was left out. See `AgentName`, and `names.ts` for the
+ * rules.
+ *
+ * **Call it only from a descriptor callback**, such as `getChoices`
+ * or a place's `getLabel`, and never for display or for identity.
+ * There it runs inside a read, and the read logs every source of the
+ * name and checks each one again at its end. The computation ships
+ * with the engine, `@charcuterie/logic/agent`, so until an app creates
+ * a bridge, which every read needs, the text is `""` and counts as
+ * hidden.
+ *
+ * A closed shadow root's slots are found through the roots its
+ * region names: see `getShadowRoots` on `AgentRegion`.
+ */
+export const readAgentName = (
+  element: Element,
+): AgentName => installed?.(element) ?? NO_BRIDGE_NAME

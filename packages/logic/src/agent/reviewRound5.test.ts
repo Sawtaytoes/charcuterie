@@ -190,5 +190,7 @@ test("a secret that crosses from page text into engine text is withheld, though 
   ).toEqual({
     error:
       "That name fits 2 entries: testc2; testc3. Use a ref.",
+
+    refs: ["testc2", "testc3"],
   })
 })

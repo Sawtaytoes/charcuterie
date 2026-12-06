@@ -18,6 +18,7 @@ import {
   AgentCompositeScope,
   AgentRegistryProvider,
   useAgentEntry,
+  useAgentEntryNode,
 } from "./index.ts"
 
 const recorded = vi.hoisted(() => ({
@@ -88,6 +89,17 @@ beforeEach(() => {
 
 const Probe = ({ label }: { label: string }) => {
   useAgentEntry({
+    component: "Fake",
+    kind: "button",
+    label,
+    ownership: "dom",
+  })
+
+  return createElement("span", null, label)
+}
+
+const NodeProbe = ({ label }: { label: string }) => {
+  useAgentEntryNode({
     component: "Fake",
     kind: "button",
     label,
@@ -200,6 +212,25 @@ test("without a provider, an entry calls only the hooks it needs", async () => {
   expect(
     (await recordRerender((child) => child)).hooks,
   ).toEqual([
+    "useContext",
+    "useRef",
+    "useLayoutEffect",
+    "useLayoutEffect",
+  ])
+})
+
+// An entry that owns places keeps its node on the latest-ref, so
+// without a provider it calls the same hooks as any entry, and runs no
+// effect on a re-render.
+test("without a provider, an entry with a node calls only the hooks an entry does", async () => {
+  const recordedNode = await recordRerender(
+    (child) => child,
+    NodeProbe,
+  )
+
+  expect(recordedNode.runs).toBe(0)
+
+  expect(recordedNode.hooks).toEqual([
     "useContext",
     "useRef",
     "useLayoutEffect",

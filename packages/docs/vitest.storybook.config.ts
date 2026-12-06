@@ -8,6 +8,8 @@ import { storybookTest } from "@storybook/addon-vitest/vitest-plugin"
 import { playwright } from "@vitest/browser-playwright"
 import { defineConfig } from "vitest/config"
 
+import { optimizeDepsInclude } from "./optimizeDeps.storybook.js"
+
 export default defineConfig({
   // Linked pnpm workspaces must share the renderer's React instance.
   resolve: { dedupe: ["react", "react-dom"] },
@@ -16,12 +18,10 @@ export default defineConfig({
       configDir: join(import.meta.dirname, ".storybook"),
     }),
   ],
-  // Pre-bundled, because discovering it mid-run makes Vite reload
-  // the page and every story in flight fails with "Failed to fetch
-  // dynamically imported module" — a real failure that looks
-  // nothing like its cause.
+  // Pre-bundled, and checked in CI against the cache `storybookTest()`
+  // sets for this suite; see the module.
   optimizeDeps: {
-    include: ["@floating-ui/react"],
+    include: [...optimizeDepsInclude],
   },
   test: {
     // Four windows on a shared runner is four times the load; the

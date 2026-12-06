@@ -134,6 +134,22 @@ export type AgentPlaceDescriptor = {
  */
 export type AgentRegionDescriptor = {
   getElement?: () => AgentElement | null
+  /**
+   * The **closed** shadow roots the component made, so a mark inside
+   * one, such as a hidden wrapper around a slot, covers the nodes that
+   * slot renders, and a name built from one leaves out what it hides.
+   * Code outside a closed root cannot find its slots. An open root
+   * needs no entry.
+   *
+   * Each read calls it once, before any other callback, and every
+   * mark, part mark, and name in that read uses what it returns. It
+   * must return the roots **as they are when it is called**, and
+   * **throw when it cannot tell**: a throw withholds every entry under
+   * the region. A stale list is worse than a throw. A root it leaves
+   * out is read as if it were not there, so the nodes its slots hide
+   * read as shown, and the entries under them can be read.
+   */
+  getShadowRoots?: () => readonly ShadowRoot[]
 }
 
 export type AgentRowDescriptor = {
@@ -225,7 +241,13 @@ export type AgentBridgeOptions = {
 
 export type AgentOutputChoice = {
   isDisabled?: true
+  /**
+   * The value spells text the page hid, so `value` is `"[redacted]"`
+   * (`REDACTED`). Choose the choice by its label.
+   */
+  isValueWithheld?: true
   label: string
+  /** `"[redacted]"` when `isValueWithheld`. */
   value: string
 }
 
@@ -242,11 +264,26 @@ export type AgentSnapshotEntry = {
   isDisabled?: true
   /** The entry's name held a secret value or hidden text, so `label` is empty. Use the ref. */
   isNameWithheld?: true
-  /** The place path, whole, held a secret or hidden text, so `place` is left out. */
+  /**
+   * Places below an owner whose value no output shows, such as a secret
+   * `Tabs`, are left out; `place` keeps the ones above, so a step can
+   * still name them. Never set together with `isPlaceWithheld`.
+   */
+  isPlacePartlyWithheld?: true
+  /**
+   * The place path, whole, held a secret or hidden text, so `place` is
+   * left out. A path whose every place sits below an owner whose value
+   * no output shows is withheld the same way. Never set together with
+   * `place`.
+   */
   isPlaceWithheld?: true
   isReadOnly?: true
   isSecret?: true
   isShown?: false
+  /**
+   * `value` is left out: it is a hidden choice, the choice list that
+   * would say so could not be read, or it spells text the page hid.
+   */
   isValueWithheld?: true
   kind: AgentKind
   label: string
@@ -285,7 +322,16 @@ export type AgentQuery = {
 
 export type AgentQueryResult =
   | readonly AgentOutputEntry[]
-  | { error: string }
+  | {
+      error: string
+      /**
+       * When `within` names more than one entry: the ref of each entry
+       * the name fits, every one, in mount order. Refs are the
+       * engine's own text, so they are given even when the message
+       * leaves out page text.
+       */
+      refs?: readonly string[]
+    }
 
 export type AgentBridge = {
   query: (query: AgentQuery) => Promise<AgentQueryResult>

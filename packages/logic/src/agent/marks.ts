@@ -9,6 +9,39 @@
 
 import type { AgentElement } from "./types.ts"
 
+/** Closed shadow roots a component named, so their slots can be found. */
+export type ShadowRoots = readonly ShadowRoot[] | undefined
+
+type ComposedMarks = {
+  /** A mark on an element `element` renders under. */
+  getHasMark: (
+    element: AgentElement,
+    selectors: string,
+    roots: ShadowRoots,
+  ) => boolean
+  /** `element` does not render, or renders under `data-agent-hidden`. */
+  getIsHidden: (
+    element: AgentElement,
+    roots: ShadowRoots,
+  ) => boolean
+  /** `element` is a DOM element, which the composed tree can judge. */
+  getIsDomElement: (element: AgentElement) => boolean
+}
+
+/**
+ * The composed-tree half of a mark check, which `createAgentBridge`
+ * installs, as it installs the name computation: marks are read only
+ * inside a read, which needs a bridge, so a page without one does not
+ * pay for the walk.
+ */
+let composedMarks: ComposedMarks | null = null
+
+export const installComposedMarks = (
+  marks: ComposedMarks,
+) => {
+  composedMarks = marks
+}
+
 /** Every `cc-` token is secret too; see `getIsImplicitlySecret`. */
 const SECRET_AUTOCOMPLETE = new Set([
   "current-password",
@@ -98,20 +131,69 @@ const getClosestAcrossRoots = (
   return null
 }
 
-const readDomMarks = (element: AgentElement): DomMarks => ({
-  isHidden:
-    getClosestAcrossRoots(element, "[data-agent-hidden]") !=
-    null,
+/**
+ * Whether `element` is hidden. For a DOM element, the composed tree's
+ * page check decides, the one names start from too: a hidden wrapper
+ * around the slot an element is assigned to hides it, and an element
+ * that does not render, or sits in a removed frame, is hidden. An `AgentElement`
+ * that is not a DOM element, such as a structural adapter, has no
+ * composed tree; for it, a mark on it or a DOM ancestor, across shadow
+ * hosts and iframes, decides.
+ */
+const getIsMarkedHidden = (
+  element: AgentElement,
+  roots: ShadowRoots,
+) =>
+  composedMarks?.getIsDomElement(element)
+    ? composedMarks.getIsHidden(element, roots)
+    : getClosestAcrossRoots(
+        element,
+        "[data-agent-hidden]",
+      ) != null
+
+/**
+ * An element's marks. Secret marks cover `element` from it or a DOM
+ * ancestor, across shadow hosts and iframes, **or** from an element it
+ * renders under in the composed tree: either path is enough. A closed
+ * root's slots are found through the read's roots.
+ */
+const readDomMarks = (
+  element: AgentElement,
+  roots: ShadowRoots,
+): DomMarks => ({
+  isHidden: getIsMarkedHidden(element, roots),
   isSecret:
     getClosestAcrossRoots(element, "[data-agent-secret]") !=
-      null || getIsImplicitlySecret(element),
+      null ||
+    composedMarks?.getHasMark(
+      element,
+      "[data-agent-secret]",
+      roots,
+    ) === true ||
+    getIsImplicitlySecret(element),
 })
 
-type Sample = { isConnected: unknown; marks: DomMarks }
+type Sample = {
+  isConnected: unknown
+  marks: DomMarks
+  roots: ShadowRoots
+}
+
+/** Anything else a read took from the DOM, with its own check. */
+type OtherSample = {
+  answer: unknown
+  getHasChanged: () => boolean
+}
 
 type PageLog = {
   first: Map<AgentElement, Sample>
+  /** Text a name left out because it was hidden, for this read only. */
+  hiddenTexts: Set<string>
   isInconsistent: boolean
+  /** By source, then by how it was read: a name's text, an attribute. */
+  others: Map<object, Map<unknown, OtherSample>>
+  /** The closed roots the read's regions name, resolved once. */
+  roots: readonly ShadowRoot[]
 }
 
 /** What the running read sampled; `null` outside a read. */
@@ -126,13 +208,52 @@ const getIsConnected = (element: AgentElement): unknown =>
   (element as { isConnected?: unknown }).isConnected
 
 /**
+ * Sets the closed roots for the running read, which every mark and
+ * name in it uses, and each check at its end. The read resolves them
+ * once, before any other callback. Outside a read, it does nothing.
+ */
+export const setReadRoots = (
+  roots: readonly ShadowRoot[],
+) => {
+  if (log) {
+    log.roots = roots
+  }
+}
+
+/**
+ * The running pass, as an identity: the same object for every call in
+ * one pass, and `null` outside a read. A callback whose result two
+ * records share keys it on this, so the pass calls it once.
+ */
+export const getPassToken = (): object | null => log
+
+/** The running read's closed roots; none outside a read. */
+export const getReadRoots = (): readonly ShadowRoot[] =>
+  log?.roots ?? []
+
+/**
+ * Keeps text a name left out because it was hidden, for the rest of
+ * the read. It never leaves the engine: a value that spells it is
+ * withheld. Outside a read, it does nothing.
+ */
+export const noteHiddenText = (text: string) => {
+  log?.hiddenTexts.add(text)
+}
+
+/** The hidden text the running read's names left out so far. */
+export const getHiddenTexts = (): ReadonlySet<string> =>
+  log?.hiddenTexts ?? new Set()
+
+/**
  * Marks an element takes from its DOM ancestors, itself included, and
  * from every shadow host and iframe that holds it. Inside `watchPage`,
  * each sample is logged, so the read can tell whether a mark changed
  * while it ran.
  */
 export const getDomMarks = (element: AgentElement) => {
-  const marks = readDomMarks(element)
+  const roots = getReadRoots()
+
+  const marks = readDomMarks(element, roots)
 
   if (log) {
     const first = log.first.get(element)
@@ -141,6 +262,7 @@ export const getDomMarks = (element: AgentElement) => {
       log.first.set(element, {
         isConnected: getIsConnected(element),
         marks,
+        roots,
       })
     } else if (!getIsSame(first.marks, marks)) {
       log.isInconsistent = true
@@ -148,6 +270,40 @@ export const getDomMarks = (element: AgentElement) => {
   }
 
   return marks
+}
+
+/**
+ * Logs one more thing a read took from the DOM, such as a name or the
+ * text of a node a name was built from, keyed by its source and by
+ * how it was read. A second sample of the same source that answers
+ * differently makes the read inconsistent. `getHasChanged` runs at the
+ * end of the read, from the DOM alone, and says whether the source
+ * reads differently now or left the document. Outside a read, it does
+ * nothing.
+ */
+export const samplePage = (
+  source: object,
+  variant: unknown,
+  answer: unknown,
+  getHasChanged: () => boolean,
+) => {
+  if (!log) {
+    return
+  }
+
+  const byVariant =
+    log.others.get(source) ??
+    new Map<unknown, OtherSample>()
+
+  log.others.set(source, byVariant)
+
+  const first = byVariant.get(variant)
+
+  if (!first) {
+    byVariant.set(variant, { answer, getHasChanged })
+  } else if (!Object.is(first.answer, answer)) {
+    log.isInconsistent = true
+  }
 }
 
 /**
@@ -186,19 +342,35 @@ const observeDocument = () => {
   }
 }
 
+/** A check that throws counts as a change. */
+const getHasChangedSafely = (
+  getHasChanged: () => boolean,
+) => {
+  try {
+    return getHasChanged()
+  } catch {
+    return true
+  }
+}
+
 /** Something the read sampled reads differently now, from the DOM alone. */
 const getHasSampleChanged = (current: PageLog) =>
   current.isInconsistent ||
-  [...current.first].some(([element, sample]) => {
-    try {
-      return (
+  [...current.first].some(([element, sample]) =>
+    getHasChangedSafely(
+      () =>
         getIsConnected(element) !== sample.isConnected ||
-        !getIsSame(sample.marks, readDomMarks(element))
-      )
-    } catch {
-      return true
-    }
-  })
+        !getIsSame(
+          sample.marks,
+          readDomMarks(element, sample.roots),
+        ),
+    ),
+  ) ||
+  [...current.others.values()].some((byVariant) =>
+    [...byVariant.values()].some(({ getHasChanged }) =>
+      getHasChangedSafely(getHasChanged),
+    ),
+  )
 
 /**
  * Runs one read and reports whether the page changed while it ran.
@@ -210,9 +382,10 @@ const getHasSampleChanged = (current: PageLog) =>
  *
  * - In a DOM, any synchronous mutation of the main document, seen by
  *   an observer that exists only during the read.
- * - Everywhere, each element whose marks the read sampled, read again
- *   at the end. This is the only check that sees inside a shadow root
- *   or an iframe's document. A sample that answered differently twice,
+ * - Everywhere, each element whose marks the read sampled, and each
+ *   name and name source `readAgentName` read, read again at the end.
+ *   This is the only check that sees inside a shadow root or an
+ *   iframe's document. A sample that answered differently twice,
  *   answers differently now, left or joined the document, or throws
  *   now counts as changed.
  */
@@ -223,7 +396,10 @@ export const watchPage = <Value>(
 
   const current: PageLog = {
     first: new Map(),
+    hiddenTexts: new Set(),
     isInconsistent: false,
+    others: new Map(),
+    roots: [],
   }
 
   const takeChanges = observeDocument()
