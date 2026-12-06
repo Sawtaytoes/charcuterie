@@ -192,7 +192,9 @@ export const RadioGroup = ({
   const checkedValue =
     selection.selectedValue ?? selection.pendingValue
 
-  useAgentEntry({
+  // Built only inside a provider: outside one, the group makes no
+  // descriptor and no callback.
+  useAgentEntry(() => ({
     component: "RadioGroup",
     // Each item's fields once a read: a getter read twice could
     // answer twice differently.
@@ -222,7 +224,7 @@ export const RadioGroup = ({
         state.selectedValue ?? state.pendingValue,
       )
     },
-  })
+  }))
 
   const chooseOption = useCallback(
     (value: string) => {

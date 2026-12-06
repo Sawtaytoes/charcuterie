@@ -28,12 +28,6 @@ export type AgentName = {
 
 type NameReader = (element: Element) => AgentName
 
-/** Before a bridge exists, nothing can be known, so it counts as hidden. */
-const NO_BRIDGE_NAME: AgentName = Object.freeze({
-  hasHiddenText: true,
-  text: "",
-})
-
 let installed: NameReader | null = null
 
 /** Called by `createAgentBridge`, so every read can name what it reads. */
@@ -60,4 +54,9 @@ export const installNameReader = (reader: NameReader) => {
  */
 export const readAgentName = (
   element: Element,
-): AgentName => installed?.(element) ?? NO_BRIDGE_NAME
+): AgentName =>
+  // Before a bridge exists, nothing can be known, so it counts as
+  // hidden. A new object each call, so no caller can change another's.
+  installed
+    ? installed(element)
+    : { hasHiddenText: true, text: "" }

@@ -1,7 +1,13 @@
-import type { ReactNode } from "react"
+import type {
+  FunctionComponentElement,
+  ProviderProps,
+  ReactNode,
+} from "react"
+import { createElement, useContext } from "react"
 
 import type { AgentElement, AgentNode } from "../types.ts"
-import { usePlaceScope } from "./usePlaceScope.ts"
+import type { AgentScope } from "./AgentScopeContext.ts"
+import { AgentScopeContext } from "./AgentScopeContext.ts"
 
 export type AgentOwnedPlaceScopeProps = {
   children?: ReactNode
@@ -24,9 +30,6 @@ export type AgentOwnedPlaceScopeProps = {
   owner: AgentNode | null
 }
 
-const readLabel = (props: AgentOwnedPlaceScopeProps) =>
-  props.getLabel()
-
 /**
  * A place a control renders and owns: a tab panel, an accordion
  * section. Whether it is shown, and its name, tell the owner's value,
@@ -34,11 +37,24 @@ const readLabel = (props: AgentOwnedPlaceScopeProps) =>
  * privacy would refuse. An owner that is hidden, read-denied, or
  * unreadable takes everything in the place along. Otherwise it is
  * `AgentPlaceScope`.
+ *
+ * Outside a provider it registers nothing, as before. Inside one, it
+ * renders the place the provider brought, so a page with no provider
+ * never loads the place scope's code. Adding or removing a provider
+ * above it remounts its children.
  */
 export const AgentOwnedPlaceScope = (
   props: AgentOwnedPlaceScopeProps,
-) =>
-  usePlaceScope(props, readLabel, {
-    isOwned: true,
-    owner: props.owner,
-  })
+): FunctionComponentElement<
+  ProviderProps<AgentScope | null>
+> => {
+  const scope = useContext(AgentScopeContext)
+
+  return createElement(
+    AgentScopeContext.Provider,
+    { value: scope },
+    scope
+      ? createElement(scope.seam.OwnedPlace, props)
+      : props.children,
+  )
+}

@@ -6,16 +6,16 @@ import {
 } from "@charcuterie/logic"
 import {
   AgentOwnedPlaceScope,
+  requireAgentElement,
+  trackAgentElement,
   useAgentEntryNode,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
 import {
   readRenderedName,
-  requireAgentElement,
   toRenderedChoice,
   toRenderedValue,
-  trackAgentElement,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import type { TabsPanelProps } from "./Tabs.tsx"
@@ -23,6 +23,18 @@ import { TabTrigger } from "./TabTrigger.tsx"
 import type { TabsOrientation } from "./tabItems.ts"
 import { toTabListClass } from "./tabStyles.ts"
 import { useRevealCurrentTab } from "./useRevealCurrentTab.ts"
+
+/** The key on screen, read from the core: what a person sees. */
+const readShownKey = (selection: {
+  getState: () => {
+    pendingValue: string | null
+    selectedValue: string | null
+  }
+}) => {
+  const state = selection.getState()
+
+  return state.selectedValue ?? state.pendingValue
+}
 
 const ORIENTATION_KEYS: Record<
   TabsOrientation,
@@ -191,14 +203,9 @@ export const PanelTabs = ({
     tabElements.current.get(activeValue)?.focus()
   }, [activeValue])
 
-  /** The key on screen, read from the core: what a person sees. */
-  const readShownKey = () => {
-    const state = selection.getState()
-
-    return state.selectedValue ?? state.pendingValue
-  }
-
-  const agentNode = useAgentEntryNode({
+  // Built only inside a provider: outside one, the bar makes no
+  // descriptor and no callback.
+  const agentNode = useAgentEntryNode(() => ({
     component: "Tabs",
     // Each tab's fields once a read: a getter read twice could answer
     // twice differently.
@@ -217,8 +224,11 @@ export const PanelTabs = ({
     // The pending fallback renders; only a key a rendered tab still
     // shows is published.
     read: () =>
-      toRenderedValue(tabElements.current, readShownKey()),
-  })
+      toRenderedValue(
+        tabElements.current,
+        readShownKey(selection),
+      ),
+  }))
 
   const keys = ORIENTATION_KEYS[orientation]
 
@@ -310,9 +320,8 @@ export const PanelTabs = ({
           id={`${baseId}-panel-${index}`}
           key={key}
           ref={
-            agentNode === null
-              ? undefined
-              : trackAgentElement(agentNode, baseId, key)
+            agentNode &&
+            trackAgentElement(agentNode, baseId, key)
           }
           role="tabpanel"
         >
@@ -323,7 +332,9 @@ export const PanelTabs = ({
               getElement={() =>
                 requireAgentElement(agentNode, baseId, key)
               }
-              getIsShown={() => readShownKey() === key}
+              getIsShown={() =>
+                readShownKey(selection) === key
+              }
               getLabel={() =>
                 readRenderedName(tabElements.current, key)
                   .text

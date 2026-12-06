@@ -1,9 +1,25 @@
 import type {
   AgentChoice,
   AgentName,
-  AgentNode,
 } from "@charcuterie/logic/agent/react"
 import { readAgentName } from "@charcuterie/logic/agent/react"
+
+/**
+ * `value`, or a throw when it is missing: a descriptor callback that
+ * needs a part, such as an element or a capture, and cannot find it.
+ * The read records a failure and withholds what depends on it, rather
+ * than guessing. One function and one message for every such part, so
+ * a page that never reads pays for one.
+ */
+export const requireAgentPart = <Value>(
+  value: Value | null | undefined,
+): Value => {
+  if (value === null || value === undefined) {
+    throw new Error("An agent read is missing a part.")
+  }
+
+  return value
+}
 
 /**
  * The name of an element a component rendered, such as a tab, a radio,
@@ -17,101 +33,7 @@ import { readAgentName } from "@charcuterie/logic/agent/react"
  */
 export const readElementName = (
   element: Element | null | undefined,
-): AgentName => {
-  if (!element) {
-    throw new Error("A member has no element to name it.")
-  }
-
-  return readAgentName(element)
-}
-
-/** Each component instance's elements, by its entry's node, then its id. */
-const agentElements = new WeakMap<
-  AgentNode,
-  Map<string, Map<string, Element>>
->()
-
-/**
- * A ref callback that tracks an element under `key` while it is
- * mounted. Passed only inside a provider: outside one, a component
- * passes no ref callback.
- *
- * The elements are kept by the entry's node, which exists only inside
- * a provider, so a page with no provider keeps no map; then by the
- * instance's own id, since a composite's parts share one node. An
- * element is held by its ref, never found by its id: an id another
- * element repeats, or a panel taken out of the page, must not stand in
- * for it. Removing an instance's last element removes its map, and
- * removing a node's last map removes the node's, so a long-lived node,
- * such as a composite's, keeps nothing for instances that are gone.
- */
-export const trackAgentElement =
-  (node: AgentNode, instanceId: string, key: string) =>
-  (element: Element | null) => {
-    if (!element) {
-      return undefined
-    }
-
-    const byInstance =
-      agentElements.get(node) ??
-      new Map<string, Map<string, Element>>()
-
-    agentElements.set(node, byInstance)
-
-    const elements =
-      byInstance.get(instanceId) ??
-      new Map<string, Element>()
-
-    byInstance.set(instanceId, elements)
-
-    elements.set(key, element)
-
-    return () => {
-      // Only this element: another may have taken the key since.
-      if (elements.get(key) !== element) {
-        return
-      }
-
-      elements.delete(key)
-
-      if (
-        elements.size === 0 &&
-        byInstance.get(instanceId) === elements
-      ) {
-        byInstance.delete(instanceId)
-      }
-
-      if (
-        byInstance.size === 0 &&
-        agentElements.get(node) === byInstance
-      ) {
-        agentElements.delete(node)
-      }
-    }
-  }
-
-/**
- * The tracked element under `key`, looked up only: a read never makes
- * a map. One that is missing throws, so the read withholds what
- * depends on it, such as a panel's contents or a section's choice,
- * rather than reading it without its marks.
- */
-export const requireAgentElement = (
-  node: AgentNode,
-  instanceId: string,
-  key: string,
-): Element => {
-  const element = agentElements
-    .get(node)
-    ?.get(instanceId)
-    ?.get(key)
-
-  if (!element) {
-    throw new Error("A tracked element is missing.")
-  }
-
-  return element
-}
+): AgentName => readAgentName(requireAgentPart(element))
 
 /** `readElementName` for a member a component tracks by key. */
 export const readRenderedName = (

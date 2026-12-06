@@ -1,9 +1,12 @@
 import type { AgentNode } from "@charcuterie/logic/agent/react"
-import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
+import {
+  AgentOwnedPlaceScope,
+  readAgentName,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
 
-import { readElementName } from "../agentNames.ts"
+import { requireAgentPart } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import { usePresence } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
@@ -247,18 +250,12 @@ export const AccordionSection = ({
             <AgentOwnedPlaceScope
               // A panel that is gone throws, so its contents are
               // withheld rather than read without its marks.
-              getElement={() => {
-                if (!presenceRef.current) {
-                  throw new Error(
-                    "The section has no panel.",
-                  )
-                }
-
-                return presenceRef.current
-              }}
+              getElement={() =>
+                requireAgentPart(presenceRef.current)
+              }
               getIsShown={agent.getIsShown}
               getLabel={() =>
-                readElementName(agent.readHeader()).text
+                readAgentName(agent.readHeader()).text
               }
               owner={agent.owner}
             >

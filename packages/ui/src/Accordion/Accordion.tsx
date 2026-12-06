@@ -7,20 +7,20 @@ import type {
   AgentName,
   AgentNode,
 } from "@charcuterie/logic/agent/react"
-import { useAgentEntryNode } from "@charcuterie/logic/agent/react"
+import {
+  readAgentName,
+  requireAgentElement,
+  trackAgentElement,
+  useAgentEntryNode,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
 import {
-  readElementName,
-  requireAgentElement,
+  requireAgentPart,
   toRenderedChoice,
-  trackAgentElement,
 } from "../agentNames.ts"
 import { toClassName } from "../toClassName.ts"
 import { AccordionSection } from "./AccordionSection.tsx"
-
-/** A section's props outside a provider: none. */
-const NO_SECTION_AGENT = {}
 
 export type AccordionHeadingLevel = 2 | 3 | 4 | 5 | 6
 
@@ -98,6 +98,45 @@ const toExpandedKeys = (
               : group.pendingKey),
         ].filter((key) => key !== null),
       )
+
+/** The expanded keys, read from the cores: what a person sees. */
+const readExpandedKeys = (
+  isMultiple: boolean,
+  group: {
+    getState: () => Parameters<typeof toExpandedKeys>[1]
+  },
+  picker: {
+    getState: () => Parameters<typeof toExpandedKeys>[2]
+  },
+) =>
+  toExpandedKeys(
+    isMultiple,
+    group.getState(),
+    picker.getState(),
+  )
+
+/**
+ * A section's bridge, with its key taken at render. Made only inside
+ * a provider: outside one, a section gets no extra prop.
+ */
+const toSectionAgent = (
+  owner: AgentNode,
+  baseId: string,
+  key: string,
+  readExpanded: () => ReadonlySet<string>,
+) => ({
+  agent: {
+    getIsShown: () => readExpanded().has(key),
+    owner,
+    readHeader: () =>
+      requireAgentElement(owner, baseId, `header:${key}`),
+    trackHeader: trackAgentElement(
+      owner,
+      baseId,
+      `header:${key}`,
+    ),
+  },
+})
 
 /**
  * Eleven sites in the fleet, and the plan called it "nearly free
@@ -214,115 +253,83 @@ export const Accordion = ({
    */
   const expanded = toExpandedKeys(isMultiple, group, picker)
 
-  /** The expanded keys, read from the cores: what a person sees. */
-  const readExpanded = () =>
-    toExpandedKeys(
-      isMultiple,
-      group.getState(),
-      picker.getState(),
-    )
+  // Built only inside a provider: outside one, the accordion makes no
+  // descriptor, no callback, and no capture.
+  const agentNode = useAgentEntryNode(() => {
+    /**
+     * The sections, captured once a read. A read calls `getElement`
+     * first, once, and then this descriptor's other fields, with no
+     * page callback between, so `getChoices` and `read` share one
+     * capture: two would read each item twice, and a getter could
+     * answer twice differently. A capture that failed fails both. It
+     * belongs to this render's descriptor, so no ref holds it.
+     */
+    let sections: Section[] | null = null
 
-  /**
-   * This accordion's tracked element under `key`. Called only inside
-   * an agent read, so only inside a provider, where the node exists.
-   */
-  const readElement = (key: string) => {
-    if (!agentNode) {
-      throw new Error("The accordion has no entry.")
+    return {
+      component: "Accordion",
+      // The value is the open sections' names, so a name is the value.
+      getChoices: () =>
+        requireAgentPart(sections).map(
+          ({ isDisabled, name }) =>
+            toRenderedChoice({
+              isDisabled,
+              name,
+              value: name.text,
+            }),
+        ),
+      // Each section's name and policy, each item field read once,
+      // and then the accordion's own element. Elements are tracked
+      // only inside a provider, where the node exists.
+      getElement: () => {
+        try {
+          sections = items.map(({ isDisabled, key }) => ({
+            isDisabled: isDisabled === true,
+            key,
+            name: readAgentName(
+              requireAgentElement(
+                agentNode,
+                baseId,
+                `header:${key}`,
+              ),
+            ),
+          }))
+        } catch {
+          sections = null
+        }
+
+        return requireAgentElement(
+          agentNode,
+          baseId,
+          "root",
+        )
+      },
+      kind: isMultiple
+        ? "multiplePicker"
+        : "visibilityGroup",
+      ...(label === undefined ? {} : { label }),
+      ownership: "component",
+      read: () => {
+        const names = new Map(
+          requireAgentPart(sections).map(
+            ({ key, name }) => [key, name.text],
+          ),
+        )
+
+        // In the cores' order, which is mount order, as the kinds
+        // table says: not the order `items` lists them now, which a
+        // keyed reorder changes without a remount.
+        const open = [
+          ...readExpandedKeys(isMultiple, group, picker),
+        ].flatMap((key) => {
+          const name = names.get(key)
+
+          return name === undefined ? [] : [name]
+        })
+
+        return isMultiple ? open : (open[0] ?? null)
+      },
     }
-
-    return requireAgentElement(agentNode, baseId, key)
-  }
-
-  /** Each section's name and policy, each item field read once. */
-  const readSections = (): Section[] =>
-    items.map(({ isDisabled, key }) => ({
-      isDisabled: isDisabled === true,
-      key,
-      name: readElementName(readElement(`header:${key}`)),
-    }))
-
-  /**
-   * The sections, captured once a read. A read calls `getElement`
-   * first, once, and then this descriptor's other fields, with no page
-   * callback between, so `getChoices` and `read` share one capture:
-   * two would read each item twice, and a getter could answer twice
-   * differently. A capture that failed fails both. It belongs to this
-   * render's descriptor, so no ref holds it, and outside a provider
-   * nothing writes it.
-   */
-  let sections: Section[] | null = null
-
-  const readCapturedSections = () => {
-    if (!sections) {
-      throw new Error("The sections could not be read.")
-    }
-
-    return sections
-  }
-
-  const agentNode = useAgentEntryNode({
-    component: "Accordion",
-    // The value is the open sections' names, so a name is the value.
-    getChoices: () =>
-      readCapturedSections().map(({ isDisabled, name }) =>
-        toRenderedChoice({
-          isDisabled,
-          name,
-          value: name.text,
-        }),
-      ),
-    getElement: () => {
-      try {
-        sections = readSections()
-      } catch {
-        sections = null
-      }
-
-      return readElement("root")
-    },
-    kind: isMultiple ? "multiplePicker" : "visibilityGroup",
-    ...(label === undefined ? {} : { label }),
-    ownership: "component",
-    read: () => {
-      const names = new Map(
-        readCapturedSections().map(({ key, name }) => [
-          key,
-          name.text,
-        ]),
-      )
-
-      // In the cores' order, which is mount order, as the kinds
-      // table says: not the order `items` lists them now, which a
-      // keyed reorder changes without a remount.
-      const open = [...readExpanded()].flatMap((key) => {
-        const name = names.get(key)
-
-        return name === undefined ? [] : [name]
-      })
-
-      return isMultiple ? open : (open[0] ?? null)
-    },
-  })
-
-  /**
-   * A section's bridge, with its key taken at render. Made only inside
-   * a provider: outside one, a section gets no extra prop.
-   */
-  const toSectionAgent = (
-    owner: AgentNode,
-    key: string,
-  ) => ({
-    agent: {
-      getIsShown: () => readExpanded().has(key),
-      owner,
-      readHeader: () => readElement(`header:${key}`),
-      trackHeader: trackAgentElement(
-        owner,
-        baseId,
-        `header:${key}`,
-      ),
-    },
   })
 
   // A name needs a role to hang on: a named group of disclosure
@@ -342,9 +349,8 @@ export const Accordion = ({
         className,
       )}
       ref={
-        agentNode === null
-          ? undefined
-          : trackAgentElement(agentNode, baseId, "root")
+        agentNode &&
+        trackAgentElement(agentNode, baseId, "root")
       }
     >
       {items.map((item, index) => (
@@ -355,9 +361,14 @@ export const Accordion = ({
           item={item}
           key={item.key}
           // Outside a provider, a section is no place.
-          {...(agentNode === null
-            ? NO_SECTION_AGENT
-            : toSectionAgent(agentNode, item.key))}
+          {...(agentNode &&
+            toSectionAgent(
+              agentNode,
+              baseId,
+              item.key,
+              () =>
+                readExpandedKeys(isMultiple, group, picker),
+            ))}
           onToggle={
             isMultiple ? picker.toggle : group.toggle
           }

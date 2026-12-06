@@ -3,7 +3,8 @@
  * before the agent bridge, plus the seam's own hooks: one context
  * read, one ref, and two layout effects. No place wrapper, no ref
  * callback, no element map or capture written, and no closure or
- * prop made for each item.
+ * prop made for each item. No component builds its descriptor
+ * either: each passes a function, which only a provider calls.
  *
  * A component's hooks are recorded by name as it calls them: React's
  * own, and each `@charcuterie/logic` hook as one, with its own calls
@@ -11,12 +12,15 @@
  * what `useAgentEntryNode` calls inside, without a provider.
  */
 
+import { AgentRegistryProvider } from "@charcuterie/logic/agent/react"
 import type { ComponentProps, ReactNode } from "react"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
+import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
 import { Tabs } from "./Tabs/Tabs.tsx"
 
 ;(
@@ -25,6 +29,35 @@ import { Tabs } from "./Tabs/Tabs.tsx"
 
 /** How many times a place wrapper rendered. */
 const places = vi.hoisted(() => ({ renders: 0 }))
+
+/**
+ * What each component passed the seam's entry hooks: whether it was a
+ * function, and how many times the seam called one.
+ */
+const descriptors = vi.hoisted(() => ({
+  builds: 0,
+  kinds: [] as string[],
+}))
+
+/** The argument an entry hook got, with each call of a builder counted. */
+const countBuilds = vi.hoisted(
+  () =>
+    <Input,>(input: Input): Input => {
+      descriptors.kinds.push(typeof input)
+
+      if (typeof input !== "function") {
+        return input
+      }
+
+      const build = input as unknown as () => unknown
+
+      return (() => {
+        descriptors.builds += 1
+
+        return build()
+      }) as Input
+    },
+)
 
 /**
  * The hooks called while recording is on, by name, outside a
@@ -197,9 +230,15 @@ vi.mock(
 
     return {
       ...original,
+      useAgentEntry: ((descriptor) =>
+        callLogicHook("useAgentEntry", () =>
+          original.useAgentEntry(countBuilds(descriptor)),
+        )) as typeof original.useAgentEntry,
       useAgentEntryNode: ((descriptor) =>
         callLogicHook("useAgentEntryNode", () =>
-          original.useAgentEntryNode(descriptor),
+          original.useAgentEntryNode(
+            countBuilds(descriptor),
+          ),
         )) as typeof original.useAgentEntryNode,
       AgentOwnedPlaceScope: (
         props: ComponentProps<
@@ -486,4 +525,142 @@ test("without a provider, an accordion calls master's hooks and the seam's, pass
   }
 
   expect(accordion.functionRefs).toEqual([])
+})
+
+/** Renders `element` with no provider, twice, counting descriptor builds. */
+const countDescriptorBuilds = async (
+  render: (count: number) => ReactNode,
+) => {
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  descriptors.builds = 0
+
+  descriptors.kinds = []
+
+  await act(async () => {
+    root.render(render(1))
+  })
+
+  await act(async () => {
+    root.render(render(2))
+  })
+
+  const result = {
+    builds: descriptors.builds,
+    kinds: [...new Set(descriptors.kinds)],
+  }
+
+  await act(async () => {
+    root.unmount()
+  })
+
+  container.remove()
+
+  return result
+}
+
+test("without a provider, no component builds its descriptor or its callbacks", async () => {
+  const subjects: ((count: number) => ReactNode)[] = [
+    (count) => (
+      <Tabs
+        label="Bay 3"
+        tabs={[
+          {
+            content: <p>Settings {count}</p>,
+            key: "settings",
+            label: "Settings",
+          },
+        ]}
+      />
+    ),
+    (count) => (
+      <Accordion
+        items={[
+          {
+            content: <p>Disc {count}</p>,
+            key: "disc",
+            label: "Disc",
+          },
+        ]}
+        label="Job steps"
+      />
+    ),
+    (count) => (
+      <RadioGroup
+        items={[
+          { label: `Fast ${count}`, value: "fast" },
+          { label: "Slow", value: "slow" },
+        ]}
+        label="Speed"
+      />
+    ),
+    (count) => (
+      <SegmentedControl
+        items={[
+          { label: `Day ${count}`, value: "day" },
+          { label: "Week", value: "week" },
+        ]}
+        label="Range"
+      />
+    ),
+  ]
+
+  for (const render of subjects) {
+    const { builds, kinds } =
+      await countDescriptorBuilds(render)
+
+    // Each passed a function, and the seam never called it.
+    expect(kinds).toEqual(["function"])
+
+    expect(builds).toBe(0)
+  }
+})
+
+test("inside a provider, a component builds its descriptor once a render", async () => {
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  descriptors.builds = 0
+
+  const render = (count: number) => (
+    <AgentRegistryProvider>
+      <Accordion
+        items={[
+          {
+            content: <p>Disc {count}</p>,
+            key: "disc",
+            label: "Disc",
+          },
+        ]}
+        label="Job steps"
+      />
+    </AgentRegistryProvider>
+  )
+
+  await act(async () => {
+    root.render(render(1))
+  })
+
+  const afterFirst = descriptors.builds
+
+  await act(async () => {
+    root.render(render(2))
+  })
+
+  expect(afterFirst).toBeGreaterThan(0)
+
+  expect(descriptors.builds).toBeGreaterThan(afterFirst)
+
+  await act(async () => {
+    root.unmount()
+  })
+
+  container.remove()
 })

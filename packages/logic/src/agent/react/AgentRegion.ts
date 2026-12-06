@@ -6,10 +6,8 @@ import {
   useRef,
 } from "react"
 
-import {
-  AgentMarksContext,
-  AgentScopeContext,
-} from "./AgentScopeContext.ts"
+import { AgentMarksContext } from "./AgentMarksContext.ts"
+import { AgentScopeContext } from "./AgentScopeContext.ts"
 import {
   useChildScope,
   useScopeNode,
