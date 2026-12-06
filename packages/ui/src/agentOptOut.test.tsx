@@ -496,6 +496,15 @@ const expectFocusWrites = (
     })),
   )
 
+  // `toEqual` compares DOM nodes with `isEqualNode`, so a clone of the
+  // rendered element would pass it. Each write must hold the rendered
+  // element itself.
+  writes.forEach(({ element }, index) => {
+    const [, key] = expected[index] ?? []
+
+    expect(element).toBe(elements[key ?? ""])
+  })
+
   expect(new Set(writes.map(({ map }) => map)).size).toBe(
     expected.length === 0 ? 0 : 1,
   )
