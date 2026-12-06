@@ -162,6 +162,8 @@ test("a secret that spells a ref leaves an ambiguity message as it was", async (
   expect(spellsRef).toEqual({
     error:
       "That name fits 2 entries: testc2 Save; testc3 Save. Use a ref.",
+
+    refs: ["testc2", "testc3"],
   })
 
   expect(spellsRef).toEqual(

@@ -1,5 +1,5 @@
 import { agentDescriptorKeys } from "../descriptorKeys.ts"
-import { getDomMarks } from "../marks.ts"
+import { getDomMarks, getPassToken } from "../marks.ts"
 import type {
   AgentElement,
   AgentEntryDescriptor,
@@ -178,6 +178,49 @@ const mergeDescriptors = (
     Array.from(parts, capturePart),
   )
 
+type Attempted<Value> =
+  | { isOk: true; value: Value }
+  | { error: unknown; isOk: false }
+
+/**
+ * `read`, called at most once a pass: each later call in the same pass
+ * gives the first one's result, a throw included. Outside a read it
+ * calls `read` every time. A nested composite's anchor is read through
+ * one of these, so the outer composite's capture and the region that
+ * marks the nested composite's places share one call.
+ */
+export const createPassRead = <Value>(
+  read: () => Value,
+) => {
+  const results = new WeakMap<object, Attempted<Value>>()
+
+  return (): Value => {
+    const token = getPassToken()
+
+    if (token === null) {
+      return read()
+    }
+
+    let result = results.get(token)
+
+    if (!result) {
+      try {
+        result = { isOk: true, value: read() }
+      } catch (error) {
+        result = { error, isOk: false }
+      }
+
+      results.set(token, result)
+    }
+
+    if (!result.isOk) {
+      throw result.error
+    }
+
+    return result.value
+  }
+}
+
 /** Fields of a composite whose capture failed: every one throws. */
 const FAILED = Symbol("failed")
 
@@ -204,6 +247,8 @@ const FAILED = Symbol("failed")
 export const createCompositeDescriptor = (
   getOwn: () => AgentEntryDescriptor,
   getParts: () => readonly AgentEntryDescriptor[],
+  /** The anchor; by default, the own descriptor's `getElement`. */
+  readAnchor?: () => AgentElement | null,
 ): AgentEntryDescriptor => {
   let latest: AgentEntryDescriptor | typeof FAILED | null =
     null
@@ -224,12 +269,16 @@ export const createCompositeDescriptor = (
     let anchor: AgentElement | null = null
 
     try {
-      const getAnchor = readField(own, "getElement")
+      if (readAnchor) {
+        anchor = readAnchor() ?? null
+      } else {
+        const getAnchor = readField(own, "getElement")
 
-      anchor =
-        typeof getAnchor === "function"
-          ? ((getAnchor() as AgentElement | null) ?? null)
-          : null
+        anchor =
+          typeof getAnchor === "function"
+            ? ((getAnchor() as AgentElement | null) ?? null)
+            : null
+      }
     } finally {
       // Even when the anchor fails, so the engine still learns the
       // fields of an entry it withholds, such as a secret's value.

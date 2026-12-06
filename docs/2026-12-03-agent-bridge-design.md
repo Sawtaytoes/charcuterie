@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,527 bytes gzip after the fifth review's fixes (1,482 after the fourth, 1,442 after the third, 1,409 after the second, 1,314 after the first, 1,247 before them). The review measured 596 bytes in the seam's registration and place code and none in the name delegate.** Phase 5 includes a size pass | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -270,17 +270,20 @@ type AgentSnapshotEntry = {
   place?: string               // "Notifications > Email", when it disambiguates or is closed
   row?: string                 // the row's label, from its row scope
   value?: unknown              // per kind; "[redacted]" for a secret
-  choices?: readonly { value: string; label: string; isDisabled?: true; confirm?: string }[]  // 10 or fewer
+  choices?: readonly { value: string; label: string; isDisabled?: true; isValueWithheld?: true; confirm?: string }[]  // 10 or fewer; value "[redacted]" when it spells hidden text
   choiceCount?: number         // more than 10; read them with query({ within })
   states?: readonly string[]; next?: readonly string[]   // status only
   min?: number; max?: number; step?: number
   error?: string               // the control's error text; never for a secret
   hasReadFailure?: true        // a descriptor callback threw; its message is never shown
   isNameWithheld?: true        // the name held a secret or hidden text, so label is ""
-  isPlaceWithheld?: true       // the place path, whole, held a secret or hidden text
+  isPlaceWithheld?: true       // the path, whole, held a secret or hidden text, or every place sits
+                               // below an owner whose value is unshown, so place is left out
+  isPlacePartlyWithheld?: true // places below an owner whose value no output shows are left out;
+                               // place keeps the ones above
   description?: string         // the control's description text; never for a secret
   hasError?: true              // a secret field's error, as a fact without its text
-  isValueWithheld?: true       // the current value is a hidden choice
+  isValueWithheld?: true       // the current value is a hidden choice, or spells hidden text
   confirm?: string             // the sentence a person must agree to
   isShown?: false              // in a closed tab or section
   isPending?: true             // an earlier step on it has not completed
@@ -423,7 +426,7 @@ could take over a step aimed at the real Save button.
 Matching is by whole words, and it ignores case and accents. `"Name"` finds "Display name" but
 not "Username". `"Tip"` fits both "Tip" and "Custom tip", so it is ambiguous.
 
-A dev-only check, `expectAgentNamesUnique(bridge)` in `@charcuterie/ui/testing`, fails a story
+A dev-only check, `expectAgentNamesUnique(bridge)` in `@charcuterie/ui/testing/agent`, fails a story
 in which two entries need a ref to tell apart.
 
 **Tests:** shared word prefixes ("Tip" and "Custom tip"), two rows with the same label, a
@@ -887,8 +890,11 @@ no wire verb, so the harness calls the core for them. The adapter lives with the
 
 ### The components and the stories
 
-- **`expectAgentReadable(bridge, { label, kind, actions })`** joins `expectAgentDrivable` in
-  `@charcuterie/ui/testing`.
+- **`expectAgentReadable(bridge, { label, kind, actions })`** ships in
+  `@charcuterie/ui/testing/agent`, apart from `expectAgentDrivable` in
+  `@charcuterie/ui/testing`, which reaches nothing. The agent gates name the bridge's kinds,
+  so their entry reaches `@charcuterie/logic/agent`, and they compare names by asking the
+  bridge.
 - **Accept-and-ignore harnesses** for every caller-owned descriptor: rendered state in phase 5,
   batch outcomes and stop assertions in phase 7 (section 2).
 - **Overlay tests:** two sibling triggers that open one `Dialog`, a context menu in anchor mode
@@ -979,7 +985,10 @@ phase 6, and no transport exists before phase 9.
      `aria-hidden` slot or shadow wrapper. Code outside a closed root cannot reach it, so the
      component must say where its text sits.
    - **Resolve a `Text` source through its parent element.** A `Text` node has no `closest`, so
-     an ancestor check that starts at it skips every ancestor's hidden mark.
+     an ancestor check that starts at it skips every ancestor's hidden mark. A `Text` source
+     assigned to a slot starts its visibility walk at the assigned slot. A closed root gives
+     that slot through the component's root context, and only unslotted text falls back to
+     `parentElement`.
    - **Treat a source that left the document, or that read differently twice in one read, as
      a change**, as the mark log does for elements, so a stale or replaced source can never
      keep its first answer.
@@ -1374,6 +1383,229 @@ Review round 10 of the seam changed these details. None changes a decision.
 29. **Marks cross shadow roots and iframes.** A mark read for an element is carried on past a
     shadow root to its host, and past a same-origin iframe's document to its `<iframe>`, so a
     mark on a host or anything above it covers what is inside.
+
+## What changed when phase 4 was built
+
+Building the component-owned kinds changed these details. None changes a decision.
+
+1. **`readAgentName` reads a name from the DOM**, as "Where a label comes from" describes,
+   and meets "Label resolution (phase 4) must". It walks the composed tree. A source that left
+   the document, or that reads differently now or read differently twice in one read, throws
+   the read away. A node that a shadow root assigns to no slot does not render, so it gives
+   nothing, and neither does a slot's fallback while nodes are assigned to the slot.
+   - **One check decides what is exposed.** Every name source, every entry's marks, and every
+     composite part's marks go through one function, `getIsSourceExposed`. A node is hidden
+     when it is not in its document, when its document has no window or its frame is gone,
+     when it does not render, when an element it renders under has `data-agent-hidden`,
+     `hidden`, `aria-hidden="true"`, `display: none`, or `content-visibility: hidden`, or
+     when its computed `visibility` is not `visible`. A style that cannot be read hides. The
+     check reads attributes and computed styles only, never a stylesheet. A control removed
+     from the page, its frame included, is hidden, so a fresh read leaves its entry out.
+   - **The closed-panel exception applies only at a panel closed with `hidden` or
+     `display: none`.** Hiding on an element the control renders under hides the whole
+     control, not its name, so a field in a closed tab panel keeps its name, and the panel's
+     place says it is not shown. A source under the closed panel gives its text only when
+     nothing between it and the element it shares with the control also hides it: `hidden`,
+     `display: none`, and `data-agent-hidden` there hide it, so a closed panel never shows
+     more than an open one. All of these are read from attributes
+     and computed `display`, with no stylesheet parsed. `content-visibility` hides an
+     element's content, so it is shared only above the control. A source in a different
+     closed panel gives nothing. So no CSS hides the control's own marks.
+   - **`aria-hidden` closes no panel.** It hides content from assistive tech while the
+     content stays on screen, so it is not a closing mechanism: `aria-hidden="true"` on any
+     element a source renders under hides the source, shared with the control or not, and a
+     control under it has a hidden name.
+   - **A frame element is checked on its own.** A frame's document does not inherit its
+     `<iframe>`'s computed style, so each frame element a source renders under must be
+     visible, not `hidden`, and not `display: none`.
+   - **`visibility` always hides a source.** A computed `visibility` of `hidden` or
+     `collapse` withholds a source in any panel, open or closed: a `style`, a rule, and an
+     SVG `visibility` attribute all set it, and a computed value cannot tell which element
+     set it. The cost is a tradeoff the design takes on purpose: **a custom panel that closes
+     with `visibility: hidden` has its DOM-derived names withheld until it opens.** A custom
+     panel should close with `hidden`, as `Tabs` and `Accordion` do. An earlier fix read the
+     page's stylesheets to tell a set `visibility` from an inherited one. It missed SVG's
+     attribute, withheld labels that only inherit, and doubled the time of a 500-entry
+     snapshot, so it was removed.
+   - **Stricter than accessible-name rules, on purpose.** Those rules let an explicitly
+     referenced `aria-labelledby` target name a control while it is hidden. Here, hidden text
+     is private, and the privacy policy wins: it names nothing.
+   - **An entry's marks use the same page check.** For a DOM element, whether it is on the
+     page, rendered, and outside `data-agent-hidden` alone decides whether it is hidden. Only an `AgentElement` that is not a DOM element, such as a
+     structural adapter, falls back to `closest`.
+   - **A control that cannot be named has an empty name.** A control that is not on the page,
+     does not render, or renders under `data-agent-hidden` or `aria-hidden="true"` has a
+     hidden name, so an `aria-labelledby` target outside it cannot make it public. Its sources
+     are still walked, and all of their text joins the hidden set: hiding a name only ever
+     adds to what a value must not spell, and the end of the read checks each source. Its
+     own `aria-label` is a source like any other, so a computed `visibility` that hides the
+     control hides its `aria-label` too. Marks keep their own, looser check: CSS never hides
+     a control's entry, only its name.
+   - **Each read resolves its closed roots once**, before any other callback: every region's
+     `getShadowRoots`. Names, entry marks, part marks, and the checks at the end of the read
+     all use them, so a name and the marks around it see the same tree. See item 11.
+   - The end of a read checks whether each source was shown, as well as its text, so two
+     sources of the same text that swap which one is hidden throw the read away. It also
+     compares each name's hidden text, so a callback that hides more text in a shadow root,
+     which the document's observer cannot see, throws the read away.
+
+   It returns the name's text and `hasHiddenText`,
+   which says hidden text was left out. The end of a read checks both again. It is only for
+   descriptor callbacks, never for display or identity. Until an app creates a bridge, the
+   text is `""` and counts as hidden. It takes no roots of its own: they come from the
+   read.
+2. **The name computation ships with the engine.** The seam exports `readAgentName` as a
+   delegate, and `createAgentBridge` installs the computation. Every read needs a bridge, so
+   names are read wherever a read runs. Before this split, the seam added 2,302 bytes gzip to
+   every `ui` consumer, and after it 1,247 bytes.
+3. **A place can belong to an entry.** `useAgentEntryNode` registers as `useAgentEntry`
+   does and returns the entry's node; `useAgentEntry` still returns `void`, as published.
+   `AgentOwnedPlaceScope` takes the node as `owner`, with `getLabel` for a place named from the DOM.
+   It is a separate component so that `AgentPlaceScopeProps` keeps its published shape:
+   `label` stays a required `string`, and the type is not a union.
+   Whether a `Tabs` panel is shown, and its name, tell the bar's value. So the engine keeps an
+   owned place under its owner's privacy:
+   - An owner that is not kept, because it is hidden, read-denied, or unreadable, takes
+     everything under its places with it, as a hidden region would.
+   - An owner whose value no output shows withholds its places' names. With places above
+     the owner, an entry keeps them in `place` and says `isPlacePartlyWithheld`; with none,
+     it has no `place` and says `isPlaceWithheld`, as in 2.14.0. No entry under them says
+     whether its place is shown. This covers an owner that is secret, whose value is a hidden
+     choice, whose choice list cannot be read, or whose read failed.
+   - An owner is read whole, its fields right after its element, and **all of its callbacks
+     finish before any entry under it calls one**, `getIsDisabled` and the other output
+     callbacks included. Entries are read one at a time, by depth, and output keeps mount
+     order. What needs every entry first, the text guard and the scrubber, applies after.
+   - **Under the default policy, a masked place's label is never read.** Whether it can be
+     read would otherwise decide whether an entry is shown, and a label that fails for one
+     panel and not another would tell which is open. An app's own `canRead` is given the
+     masked names, so it can deny by place. A masked label that fails then drops the entry,
+     failing closed. That policy must not use a label getter whose failure depends on the
+     owner's value.
+   - The places above a masking owner stay in the path, so `Outer area > Same child` still
+     resolves; `isPlacePartlyWithheld` says the rest is withheld. `isPlaceWithheld` keeps its
+     2.14.0 meaning, that `place` is left out, so the two are never set together.
+   - **Ownership carries through a composite.** A part registers no entry of its own, so
+     inside an `AgentCompositeScope` `useAgentEntryNode` returns the composite's node, and a
+     part's places, such as a `Tabs` part's panels, belong to the one entry the composite
+     registers. A composite that is read-denied or hidden takes them along. A composite
+     nested in another registers no entry either, but it registers a **region** for its own
+     anchor, under the outer owner, and its parts' places sit under that region. So an inner
+     anchor that is hidden or secret covers the inner composite's places, and one that is
+     missing withholds them, while the outer entry's privacy, `canRead` included, still
+     covers them all. The node is kept in the composite's existing state, so a composite
+     outside a provider calls no more hooks than in phase 3. A place whose owner cannot be
+     found (`owner={null}` inside a provider) is hidden, with everything in it, rather than
+     left to the enclosing scope.
+   - **Outside a provider, a component does no work for the bridge.** `useAgentEntryNode`
+     keeps the node on the ref the seam already holds, so it adds no hook, and returns `null`.
+     `Tabs` and `Accordion` then call master's hooks and the seam's, and nothing else: no
+     `AgentOwnedPlaceScope`, no ref callback, no element map or capture, and no closure or
+     prop for each item.
+   - **Inside a provider, a component holds each panel and header by its ref**, in a map
+     kept by its entry's node, never found by its id: an element that repeats the id, in the
+     document, a shadow root, or a frame, must not stand in for it, and a panel taken out of
+     the page still holds its marks. A tracked element that is missing throws, so the read
+     withholds what is under it and the choice it names.
+   - **One node per registry, made once.** A render can be thrown away, such as a transition
+     to another registry that suspends. A render only adds the first node for a registry, and
+     never replaces one, so a committed render in the old registry keeps its entry's ref.
+   - **The provider is present from the first render.** A place wrapper renders only inside
+     one, so adding or removing a provider above a component that is already mounted
+     remounts the content its places own, such as a `Tabs` panel or an `Accordion` section.
+4. **A place with no name adds nothing to a path**, such as a tab whose text is all hidden.
+5. **Choices are rendered members.** Each choice of `Tabs`, `SegmentedControl`, `RadioGroup`,
+   and `Accordion` is named by its element's whole name, as a person's tools compute it. A
+   `RadioGroup` choice therefore includes its hint. A member with no element fails the
+   choice list, and the value is withheld.
+   - **A choice whose name is all hidden text is a hidden choice.** Its value is often a key
+     built from the same text, such as a tab keyed `private-record` whose label is hidden. It
+     is left out of the choices, and when it is the value, the value is withheld.
+   - **A value that spells hidden text is withheld.** The hidden text a name leaves out stays
+     inside the engine for the read, joined as the name's text is: a word that inline markup
+     splits, such as `pro<strong>ject</strong>`, is one hidden word. A value, or a choice's
+     value, that holds it, as all of it or as whole words, compared as the bridge folds names,
+     is withheld and marked `isValueWithheld`, and the choice keeps its
+     public label. An entry's withheld value is left out. A choice's reads `"[redacted]"`, so
+     `AgentOutputChoice.value` stays a required `string`, as 2.14.0 published it. A selected tab keyed `partial-key` whose name is `General` plus a hidden
+     `partial-key` shows `General` and no value. Places are not masked for it: a place shows
+     a name, which holds no hidden text.
+   - **A choice with no text at all stays, unnamed.** An agent cannot ask for it by name, and
+     `expectAgentNamesUnique` reports it to the author, apart from every other failure.
+   - Two choices with one name are ambiguous, and `expectAgentNamesUnique` rejects them.
+6. **`Accordion` gains an optional `label`.** Given one, the sections sit in a named
+   `role="group"`, so the bridge label is the accessible name. Without it, the accessibility
+   tree is as it was, the accordion is unnamed, and `expectAgentNamesUnique` reports it.
+   - Its value is the open sections' names, as the kinds table says, in mount order. The
+     cores keep mount order, so a keyed reorder of `items` does not change it. The component
+     keeps using stable keys inside.
+   - **`act` must:** a write that names a section by an ambiguous name fails, and a section
+     whose name is withheld cannot be named.
+7. **A routed `Tabs` registers nothing yet.** Its tabs are links, which phase 5 registers.
+8. **`expectAgentNamesUnique` asks the bridge.** Each entry's name, with its place first, goes
+   through `query`, and the bridge's answer lists every entry the name fits. Of those, only
+   the entries in the entry's own row count, because a step can name the row. So two
+   `Remove` buttons in different rows pass, and `Tip` and `Custom tip` in one row fail.
+9. **Measured cost.** The agent benchmark's settings screen, which uses `Tabs` and
+   `Accordion`, was built with Vite in production mode before and after this phase. Its
+   JavaScript went from 313,930 to 317,206 bytes, and from 98,609 to 99,856 bytes gzip
+   (level 9): +1,247 bytes gzip for an app that renders no provider. The first review's fixes
+   brought it to 317,409 bytes and 99,923 bytes gzip, +1,314 bytes gzip. The second
+   review's engine fixes brought it to 317,552 bytes and 100,000 bytes gzip, +1,391 bytes gzip,
+   and its component fixes to 317,610 bytes and 100,018 bytes gzip, +1,409 bytes gzip. The
+   third review's fixes, which give a composite a node of its own, brought it to 317,697
+   bytes and 100,051 bytes gzip, +1,442 bytes gzip. The fourth review's fixes, which give a
+   nested composite a region and split out `AgentOwnedPlaceScope`, brought it to 317,783
+   bytes and 100,091 bytes gzip, +1,482 bytes gzip. The fifth review's fixes, which split
+   `useAgentEntryNode` from `useAgentEntry` and read a nested anchor once a pass, brought it
+   to 317,807 bytes and 100,136 bytes gzip, +1,527 bytes gzip. The sixth review's fixes,
+   which drop the element maps and the place wrappers outside a provider, brought it to
+   317,818 bytes and 100,118 bytes gzip, +1,509 bytes gzip. The seventh review's fixes, which hold
+   panels and headers by ref again inside a provider and keep one node per registry, brought
+   it to 318,274 bytes and 100,313 bytes gzip, +1,704 bytes gzip. The eighth review's fix,
+   which removes an instance's empty element map, brought it to 318,306 bytes and 100,333
+   bytes gzip, +1,724 bytes gzip. The
+   first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
+   composed-tree walk for marks is installed by the engine, so it is not in that build.
+   Accepted for now. **Phase 5 must** include a size pass on the seam.
+10. **The `ui` browser suites prebundle the seam.** `ui` now imports
+    `@charcuterie/logic/agent/react`, and the agent tests import `@charcuterie/logic/agent`.
+    Each docs suite keeps its `optimizeDeps.include` in its own module, and CI checks the
+    `ui-dom`, `requirements`, and Storybook lists against a cold run's optimizer, exactly: an
+    entry found mid-run fails, and so does a listed entry that was not optimized. A cold run
+    does not optimize the seam for the requirement suites, so their list leaves it out.
+    - **Every entry resolves from `packages/docs`**, the configs' root. Vite skips an entry
+      it cannot resolve there, with "Failed to resolve dependency", and then finds it
+      mid-run. So `packages/docs` lists the runtimes it shares with `ui`, the seam included,
+      as devDependencies at `ui`'s ranges.
+    - **The Storybook check reads the cache `storybookTest()` owns**, at the repo root, with
+      `--metadata-file`. The plugin and the Storybook presets add entries of their own, two
+      under generated names (`setup-file.browser.3` and `setup-file.browser.4`).
+      `optimizeDeps.storybook.js` lists them as `pluginOptimizeDepsInclude`, so they count as
+      declared, and a Storybook upgrade that changes them fails the check.
+    - **One gap remains.** `requirements-responsive` has no scenario yet, so it writes no
+      metadata to check.
+11. **Marks follow the composed tree too.** A mark on a wrapper around the slot an element is
+    assigned to covers the element, and everything its entry owns, and an element no slot
+    renders is hidden. A component with a closed shadow root names it through
+    `AgentRegion`'s `getShadowRoots`, so its slots can be found. The walk ships with the
+    engine and is installed by `createAgentBridge`, as the name computation is.
+    - **The `getShadowRoots` contract.** Each read calls it once, before any other callback.
+      It must return the roots as they are when it is called, and throw when it cannot tell.
+      A throw, or a list that holds anything but a shadow root, withholds every entry under
+      the region. A stale list is the one failure the engine cannot see: a root it leaves out
+      reads as if it were not there, so what its slots hide reads as shown.
+
+**Phase 6 must:** when an item's `agent` field hides a tab or a section, its panel or section
+is a hidden place too. In phase 4, an item is hidden only when all its text is hidden. Its
+place is then unnamed, and withheld when the hidden item is the current value. When it is
+not, an entry in its panel still says the panel is not shown.
+
+**Phase 5 must** add the source rule from "The components and the stories", as an
+acceptance check: every `ui` component that calls a state-kind hook or renders a control
+registers, contributes, or is on an exemption list with a reason. With four components
+registered, the list would hold nearly every other component, so it lands with the phase
+that registers most of them.
 
 ## Sources
 
