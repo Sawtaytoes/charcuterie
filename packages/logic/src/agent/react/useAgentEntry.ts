@@ -3,97 +3,75 @@ import { useContext } from "react"
 import type {
   AgentEntryDescriptor,
   AgentNode,
-  AgentRegistry,
 } from "../types.ts"
-import type { AgentScope } from "./AgentScopeContext.ts"
-import { AgentScopeContext } from "./AgentScopeContext.ts"
-import { createLiveDescriptor } from "./liveDescriptor.ts"
+import {
+  AgentScopeContext,
+  readProvidedSeam,
+} from "./AgentScopeContext.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
 } from "./useSeamEffects.ts"
 
-/** The latest-ref, which also keeps the entry's node in each registry. */
-type EntryRef = ReturnType<
-  typeof useScopedLatestRef<AgentEntryDescriptor>
-> & {
-  nodes?: WeakMap<AgentRegistry, AgentNode>
-}
-
-/** The entry's node in `registry`, made the first time it is asked. */
-const readRegistryNode = (
-  latest: EntryRef,
-  registry: AgentRegistry,
-): AgentNode => {
-  latest.nodes ??= new WeakMap()
-
-  const known = latest.nodes.get(registry)
-
-  if (known) {
-    return known
-  }
-
-  const node = registry.createNode()
-
-  latest.nodes.set(registry, node)
-
-  return node
-}
-
 /**
- * The one registration both entry hooks share: the descriptor read
+ * The one registration every entry hook shares: the descriptor read
  * through a latest-ref, registered in a layout effect, or contributed
  * to an enclosing composite. With `isNodeKept`, the entry has a node
  * identity, made in render so the places it renders can name it, and
- * kept on the latest-ref: no hook of its own, and outside a provider,
- * no work at all. Returns the node.
+ * kept by the provided seam: no hook of its own. Returns the node, or,
+ * inside a composite, the node the composite gives its parts' places.
  *
- * **One node per registry, made once.** A render may be thrown away,
- * such as a transition to another registry that suspends, so a render
- * never replaces a node: it only adds the first node for a registry it
- * has not seen. A committed render in the old registry then finds the
- * node it already registered, and the entry keeps its ref.
+ * With `isBuilt`, `input` is a function that builds the descriptor,
+ * called once a render inside a provider and never outside one. A
+ * descriptor is never called, even one that is a function.
+ *
+ * Outside a provider (`scope` is `null`), it calls a context read, a
+ * ref, and two layout effects, and does nothing else: the work a
+ * provider needs is reached only where a scope exists, so a page with
+ * no provider never loads it.
  */
 const useEntryRegistration = (
-  scope: AgentScope | null,
-  descriptor: AgentEntryDescriptor,
+  input:
+    | AgentEntryDescriptor
+    | (() => AgentEntryDescriptor),
   isNodeKept: boolean,
+  isBuilt: boolean,
 ): AgentNode | null => {
+  const scope = useContext(AgentScopeContext)
+
+  const descriptor = (
+    scope && isBuilt
+      ? (input as () => AgentEntryDescriptor)()
+      : input
+  ) as AgentEntryDescriptor
+
   // Also this component's identity as a composite's part, for its
   // whole life: the ref object never changes, so it costs nothing more.
-  const latest: EntryRef = useScopedLatestRef(
-    scope,
-    descriptor,
-  )
+  // Outside a provider it is never read.
+  const latest = useScopedLatestRef(scope, descriptor)
 
   // A part registers nothing, so it makes no node.
-  const registry =
+  const node =
     isNodeKept && scope && !scope.composite
-      ? scope.registry
+      ? readProvidedSeam().readEntryNode(
+          latest,
+          scope.registry,
+        )
       : null
 
-  const node = registry
-    ? readRegistryNode(latest, registry)
-    : null
+  useSeamLayoutEffect(
+    () =>
+      scope
+        ? readProvidedSeam().registerEntry(
+            scope,
+            latest,
+            node,
+          )
+        : undefined,
+    [scope, latest, node],
+  )
 
-  useSeamLayoutEffect(() => {
-    if (!scope) {
-      return undefined
-    }
-
-    const live = createLiveDescriptor(() => latest.current)
-
-    if (scope.composite) {
-      return scope.composite.contribute(latest, live)
-    }
-
-    return scope.registry.register(live, {
-      ...(node ? { node } : {}),
-      parent: scope.parent,
-    }).release
-  }, [scope, latest, node])
-
-  return node
+  return scope?.composite ? scope.composite.owner : node
 }
 
 /**
@@ -105,6 +83,9 @@ const useEntryRegistration = (
  * while the component stays mounted. The ref is refreshed in the
  * layout phase, so a snapshot taken in an ancestor's layout effect
  * already sees the new props.
+ *
+ * The descriptor is never called, even one that is a function: to
+ * build it only inside a provider, use `useBuiltAgentEntry`.
  *
  * Inside an `AgentCompositeScope`, the descriptor is **contributed**
  * to the composite instead, so one control is one entry. Outside an
@@ -118,9 +99,7 @@ const useEntryRegistration = (
 export const useAgentEntry = (
   descriptor: AgentEntryDescriptor,
 ): void => {
-  const scope = useContext(AgentScopeContext)
-
-  useEntryRegistration(scope, descriptor, false)
+  useEntryRegistration(descriptor, false, false)
 }
 
 /**
@@ -132,13 +111,32 @@ export const useAgentEntry = (
  * belong to the one entry the composite registers. `null` outside a
  * provider, where it calls the same hooks as `useAgentEntry` and does
  * no more work.
+ *
+ * **One node per registry, made once.** A render may be thrown away,
+ * such as a transition to another registry that suspends, so a render
+ * never replaces a node: it only adds the first node for a registry it
+ * has not seen. A committed render in the old registry then finds the
+ * node it already registered, and the entry keeps its ref.
  */
 export const useAgentEntryNode = (
   descriptor: AgentEntryDescriptor,
-): AgentNode | null => {
-  const scope = useContext(AgentScopeContext)
+): AgentNode | null =>
+  useEntryRegistration(descriptor, true, false)
 
-  const node = useEntryRegistration(scope, descriptor, true)
-
-  return scope?.composite ? scope.composite.owner : node
+/**
+ * `useAgentEntry`, with a function that builds the descriptor in
+ * place of the descriptor. Inside a provider, it is called once a
+ * render; outside one, never, so a component that renders outside a
+ * provider builds no descriptor and none of its callbacks.
+ */
+export const useBuiltAgentEntry = (
+  build: () => AgentEntryDescriptor,
+): void => {
+  useEntryRegistration(build, false, true)
 }
+
+/** `useAgentEntryNode`, with a builder: see `useBuiltAgentEntry`. */
+export const useBuiltAgentEntryNode = (
+  build: () => AgentEntryDescriptor,
+): AgentNode | null =>
+  useEntryRegistration(build, true, true)

@@ -261,8 +261,9 @@ test("a button that repeats a section header's id never names the section", asyn
 })
 
 /**
- * Every map that holds an element of `within`, with the map and key
- * that hold it, from here on: `count` says how many are still held.
+ * Every map that holds an element of `within`, or a record holding one
+ * as its `element`, with the map and key that hold it, from here on:
+ * `count` says how many are still held.
  */
 const watchElementMaps = (within: Element) => {
   const { get, set } = Map.prototype
@@ -281,9 +282,15 @@ const watchElementMaps = (within: Element) => {
       key: unknown,
       value: unknown,
     ) {
+      // An element, or the record a tracking keeps it in.
+      const element =
+        value instanceof Element
+          ? value
+          : (value as { element?: unknown } | null)?.element
+
       if (
-        value instanceof Element &&
-        within.contains(value)
+        element instanceof Element &&
+        within.contains(element)
       ) {
         elementMaps.add(this)
       }

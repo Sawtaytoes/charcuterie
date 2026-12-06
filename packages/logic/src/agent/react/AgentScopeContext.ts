@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { createContext } from "react"
 
 import type {
@@ -5,6 +6,7 @@ import type {
   AgentNode,
   AgentRegistry,
 } from "../types.ts"
+import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
 
 /**
  * An enclosing composite: inner entries contribute here instead of
@@ -26,6 +28,81 @@ export type AgentCompositeSink = {
   owner: AgentNode | null
 }
 
+/** An entry's latest-ref: the descriptor its last commit rendered. */
+export type AgentEntryRef = {
+  current: AgentEntryDescriptor
+}
+
+/**
+ * The work the seam does only inside a provider: the place scope, the
+ * node bookkeeping, the registration, and the element tracking.
+ * `AgentRegistryProvider` installs it when it renders, which is before
+ * anything below it reads a scope, so `useAgentEntry`,
+ * `AgentOwnedPlaceScope`, and `trackAgentElement` reach it only where
+ * a scope exists, and a page that renders no provider never loads it,
+ * as it never loads the name computation.
+ */
+export type AgentProvidedSeam = {
+  /** The place `AgentOwnedPlaceScope` renders inside a provider. */
+  OwnedPlace: (
+    props: AgentOwnedPlaceScopeProps,
+  ) => ReactNode
+  /**
+   * The entry's node in `registry`, made the first time it is asked
+   * and never replaced: see `useAgentEntryNode`.
+   */
+  readEntryNode: (
+    latest: AgentEntryRef,
+    registry: AgentRegistry,
+  ) => AgentNode
+  /**
+   * Registers the entry `latest` holds, or contributes it to the
+   * enclosing composite, and returns what releases it.
+   */
+  registerEntry: (
+    scope: AgentScope,
+    latest: AgentEntryRef,
+    node: AgentNode | null,
+  ) => () => void
+  /** See `requireAgentElement`. */
+  requireElement: (
+    node: AgentNode | null,
+    instanceId: string,
+    key: string,
+  ) => Element
+  /**
+   * See `trackAgentElement`. Its callback returns `undefined`, never a
+   * cleanup, so it still fits a ref typed to return a cleanup or
+   * `undefined`, such as `AccordionSection`'s `trackHeader`.
+   */
+  trackElement: (
+    node: AgentNode,
+    instanceId: string,
+    key: string,
+  ) => (element: Element | null) => undefined
+}
+
+let provided: AgentProvidedSeam | null = null
+
+export const installProvidedSeam = (
+  seam: AgentProvidedSeam,
+) => {
+  provided = seam
+}
+
+/**
+ * The installed seam. None means no provider has rendered, which a
+ * scope or a node rules out. Its message is `@charcuterie/ui`'s for
+ * any missing part, so a page that loads both pays for the words once.
+ */
+export const readProvidedSeam = (): AgentProvidedSeam => {
+  if (!provided) {
+    throw new Error("An agent read is missing a part.")
+  }
+
+  return provided
+}
+
 /**
  * Where a component sits for the bridge: the registry, its logical
  * parent (a place, a row, or a region), and an enclosing composite.
@@ -39,23 +116,3 @@ export type AgentScope = {
 
 export const AgentScopeContext =
   createContext<AgentScope | null>(null)
-
-/** The logical marks every `AgentRegion` above a component adds up to. */
-export type AgentScopeMarks = {
-  isHidden: boolean
-  isSecret: boolean
-}
-
-export const NO_MARKS: AgentScopeMarks = {
-  isHidden: false,
-  isSecret: false,
-}
-
-/**
- * The marks of every `AgentRegion` above, apart from the scope so that
- * lifting a mark does not change the scope and re-register the entries
- * below. Only a nested `AgentRegistryProvider` with a new registry
- * reads it, to carry the marks into that registry.
- */
-export const AgentMarksContext =
-  createContext<AgentScopeMarks>(NO_MARKS)

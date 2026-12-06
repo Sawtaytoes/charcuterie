@@ -48,6 +48,16 @@ export {
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
 export {
+  attachAgentElement,
+  findAgentElement,
+} from "./agentElementStore.ts"
+export {
+  requireAgentElement,
+  trackAgentElement,
+} from "./agentElements.ts"
+export {
   useAgentEntry,
   useAgentEntryNode,
+  useBuiltAgentEntry,
+  useBuiltAgentEntryNode,
 } from "./useAgentEntry.ts"
