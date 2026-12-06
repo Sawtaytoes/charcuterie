@@ -396,7 +396,9 @@ const bridge = createAgentBridge(registry)
   component renders, by ref, under its entry's node, and **`requireAgentElement`** reads it
   back in a descriptor callback, or throws. Use them only inside a provider, where
   `useAgentEntryNode` gives a node. The callback returns no cleanup: React 18 and React 19
-  both detach it with a call with `null`, which removes only what that callback attached. A page with no provider loads none of the work behind
+  both detach it with a call with `null`, which removes only what that callback attached.
+  **`attachAgentElement`** and **`findAgentElement`** are the store behind them, which needs
+  no provider: code that tracks elements by hand shares it with the stock controls. A page with no provider loads none of the work behind
   them, nor the live descriptor or the place scope: the provider brings it.
 - **`AgentPlaceScope`** names a region an entry sits in, with `label`.
   **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab

@@ -24,5 +24,6 @@ instead of 1,724, measured on the agent benchmark's settings screen.
   with no entry under it, and hidden text under a descendant with its own `aria-label`.
 - `@charcuterie/ui`: `Tabs`, `Accordion`, `RadioGroup`, and `SegmentedControl` build their agent
   descriptors only inside a provider, and use the seam's element tracking. `src/agentNames.ts`
-  still exports `trackAgentElement` and `requireAgentElement`, unchanged, working with no
-  provider.
+  still exports `trackAgentElement` and `requireAgentElement`, with their 4.32.0 signatures,
+  working with no provider, and sharing one element store with the stock controls through
+  the new `attachAgentElement` and `findAgentElement`.

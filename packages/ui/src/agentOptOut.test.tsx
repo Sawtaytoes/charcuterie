@@ -12,8 +12,10 @@
  * and is listed in `PRE_BRIDGE_BASELINE`: a tab list, a radio group,
  * and a segmented control each track their tabs' or options' elements
  * to move focus. Each item's `trackElement` closure, the ref callback
- * on its element that calls it, and the writes it makes into the one
- * focus map, keyed by the item's key, are that focus tracking. The tab
+ * on its element that calls it, and the exact writes it makes into
+ * the one focus map, each the item's own element under its key, are
+ * that focus tracking. Any other write, of an element or of a record
+ * holding one, fails the bar. The tab
  * list's own ref callback, which keeps the list for revealing the
  * current tab, predates the bridge too. Each is unchanged since
  * `afbd7f6`.
@@ -377,11 +379,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** An element a render wrote into a map or removed from one. */
+/**
+ * A map operation on an element, or on a record holding one as its
+ * `element`, as an attachment store keeps it.
+ */
 type ElementWrite = {
   element: Element
+  isRecord: boolean
   key: unknown
   map: Map<unknown, unknown>
+  operation: "delete" | "set"
+}
+
+/** The element `value` is, or holds as its `element`. */
+const toWrittenElement = (value: unknown) => {
+  if (value instanceof Element) {
+    return { element: value, isRecord: false }
+  }
+
+  const element = (value as { element?: unknown } | null)
+    ?.element
+
+  return element instanceof Element
+    ? { element, isRecord: true }
+    : null
 }
 
 /** Every element a render wrote into a map or removed from one. */
@@ -394,9 +415,12 @@ const watchElementMaps = () => {
     map: Map<unknown, unknown>,
     key: unknown,
     value: unknown,
+    operation: ElementWrite["operation"],
   ) => {
-    if (value instanceof Element) {
-      writes.push({ element: value, key, map })
+    const written = toWrittenElement(value)
+
+    if (written) {
+      writes.push({ ...written, key, map, operation })
     }
   }
 
@@ -406,7 +430,7 @@ const watchElementMaps = () => {
       key: unknown,
       value: unknown,
     ) {
-      note(this, key, value)
+      note(this, key, value, "set")
 
       return set.call(this, key, value)
     },
@@ -414,7 +438,7 @@ const watchElementMaps = () => {
 
   vi.spyOn(Map.prototype, "delete").mockImplementation(
     function (this: Map<unknown, unknown>, key: unknown) {
-      note(this, key, get.call(this, key))
+      note(this, key, get.call(this, key), "delete")
 
       return remove.call(this, key)
     },
@@ -424,35 +448,57 @@ const watchElementMaps = () => {
 }
 
 /**
- * The map writes a component made before the bridge, and no other:
- * its focus tracking, which writes each tab or option, by its key,
- * into one map. `null` for a component that wrote none. Each item's
- * label is its key, capitalized, so a write's element is checked to
- * be the one its key names.
+ * The tabs or options a component rendered, by key: each item's label
+ * is its key, capitalized. A plain object, not a `Map`, whose
+ * constructor would call the watched `set`.
  */
-const expectOnlyFocusWrites = (
+const readFocusElements = (
+  container: Element,
+): Readonly<Record<string, Element>> =>
+  Object.fromEntries(
+    [
+      ...container.querySelectorAll(
+        '[role="tab"], [role="radio"]',
+      ),
+    ].map((element) => [
+      element.textContent?.trim().toLowerCase() ?? "",
+      element,
+    ]),
+  )
+
+/**
+ * Exactly the map operations a component made before the bridge, and
+ * no other: its focus tracking writes each tab or option, by its key,
+ * as the raw element, into one map, in `expected`'s order. `[]` for a
+ * component that wrote none.
+ */
+const expectFocusWrites = (
   writes: readonly ElementWrite[],
-  focus: { keys: readonly string[]; role: string } | null,
+  elements: Readonly<Record<string, Element>>,
+  expected: readonly (readonly [
+    ElementWrite["operation"],
+    string,
+  ])[],
 ) => {
-  if (focus === null) {
-    expect(writes).toEqual([])
+  expect(
+    writes.map(({ element, isRecord, key, operation }) => ({
+      element,
+      isRecord,
+      key,
+      operation,
+    })),
+  ).toEqual(
+    expected.map(([operation, key]) => ({
+      element: elements[key],
+      isRecord: false,
+      key,
+      operation,
+    })),
+  )
 
-    return
-  }
-
-  expect(writes.length).toBeGreaterThan(0)
-
-  expect(new Set(writes.map(({ map }) => map)).size).toBe(1)
-
-  for (const { element, key } of writes) {
-    expect(focus.keys).toContain(key)
-
-    expect(element.getAttribute("role")).toBe(focus.role)
-
-    expect(element.textContent?.toLowerCase()).toContain(
-      String(key),
-    )
-  }
+  expect(new Set(writes.map(({ map }) => map)).size).toBe(
+    expected.length === 0 ? 0 : 1,
+  )
 }
 
 /** Renders with no provider, then renders again, as an app does. */
@@ -483,18 +529,20 @@ const renderTwice = async (
 
   const placeRenders = places.renders
 
+  const elements = readFocusElements(container)
+
   await act(async () => {
     root.unmount()
   })
 
   container.remove()
 
-  return { placeRenders, writes }
+  return { elements, placeRenders, writes }
 }
 
 test("without a provider, tabs write only their pre-bridge focus map, no panel, and render no place", async () => {
-  const { placeRenders, writes } = await renderTwice(
-    (count) => (
+  const { elements, placeRenders, writes } =
+    await renderTwice((count) => (
       <Tabs
         label="Bay 3"
         tabs={[
@@ -510,20 +558,30 @@ test("without a provider, tabs write only their pre-bridge focus map, no panel, 
           },
         ]}
       />
-    ),
-  )
+    ))
 
   expect(placeRenders).toBe(0)
 
-  expectOnlyFocusWrites(writes, {
-    keys: ["settings", "log"],
-    role: "tab",
-  })
+  // Each tab's ref callback is a new closure each render, so React
+  // detaches the old one and attaches the new one, as it did before
+  // the bridge. Every operation is a tab's own element, raw.
+  expectFocusWrites(writes, elements, [
+    ["set", "settings"],
+    ["set", "log"],
+    ["delete", "settings"],
+    ["delete", "log"],
+    ["set", "settings"],
+    ["set", "log"],
+    ["delete", "settings"],
+    ["delete", "log"],
+    ["set", "settings"],
+    ["set", "log"],
+  ])
 })
 
 test("without a provider, an accordion writes no header into a map and renders no place", async () => {
-  const { placeRenders, writes } = await renderTwice(
-    (count) => (
+  const { elements, placeRenders, writes } =
+    await renderTwice((count) => (
       <Accordion
         expandedKeys={["disc"]}
         items={[
@@ -540,12 +598,11 @@ test("without a provider, an accordion writes no header into a map and renders n
         ]}
         label="Job steps"
       />
-    ),
-  )
+    ))
 
   expect(placeRenders).toBe(0)
 
-  expectOnlyFocusWrites(writes, null)
+  expectFocusWrites(writes, elements, [])
 })
 
 /** Renders `element` with no provider, recording hooks and item props. */
@@ -592,13 +649,20 @@ const recordRender = async (element: ReactNode) => {
     return typeof fiber?.ref === "function"
   })
 
+  const elements = readFocusElements(container)
+
   await act(async () => {
     root.unmount()
   })
 
   container.remove()
 
-  return { functionRefs, hooks: [...hooks], itemProps }
+  return {
+    elements,
+    functionRefs,
+    hooks: [...hooks],
+    itemProps,
+  }
 }
 
 /**
@@ -688,11 +752,30 @@ test("without a provider, an accordion calls master's hooks and the seam's, pass
  * order, each from React, `@charcuterie/logic`, or its own module,
  * then the seam's one where it now sits; its items' props before the
  * bridge; the roles of the elements it set a ref callback on before
- * the bridge; and its focus map's writes.
+ * the bridge; and its focus map's exact operations.
  */
+/**
+ * A focus map's exact operations over one render and its unmount, as
+ * the code before the bridge makes them: each item's ref callback is a
+ * new closure each render, so React detaches and attaches it again
+ * when the component renders once more as it settles, then detaches
+ * it on unmount. Every operation is the item's own element, raw.
+ */
+const focusWritesFor = (first: string, second: string) =>
+  [
+    ["set", first],
+    ["set", second],
+    ["delete", first],
+    ["delete", second],
+    ["set", first],
+    ["set", second],
+    ["delete", first],
+    ["delete", second],
+  ] as const
+
 const PRE_BRIDGE_GROUPS = [
   {
-    focus: { keys: ["settings", "log"], role: "tab" },
+    focusWrites: focusWritesFor("settings", "log"),
     hooks: [
       "useUniqueId",
       "useRef",
@@ -736,7 +819,7 @@ const PRE_BRIDGE_GROUPS = [
     ),
   },
   {
-    focus: { keys: ["fast", "slow"], role: "radio" },
+    focusWrites: focusWritesFor("fast", "slow"),
     hooks: [
       "useRef",
       "useRef",
@@ -772,7 +855,7 @@ const PRE_BRIDGE_GROUPS = [
     ),
   },
   {
-    focus: { keys: ["day", "week"], role: "radio" },
+    focusWrites: focusWritesFor("day", "week"),
     hooks: [
       "useRef",
       "useRef",
@@ -809,8 +892,14 @@ const PRE_BRIDGE_GROUPS = [
 ]
 
 test.each(PRE_BRIDGE_GROUPS)(
-  "without a provider, $name calls its pre-bridge hooks and the seam's, passes its pre-bridge item props, sets its pre-bridge ref callbacks, and writes only its pre-bridge focus map",
-  async ({ focus, hooks, itemProps, refRoles, render }) => {
+  "without a provider, $name calls its pre-bridge hooks and the seam's, passes its pre-bridge item props, sets its pre-bridge ref callbacks, and makes exactly its pre-bridge focus map's operations",
+  async ({
+    focusWrites,
+    hooks,
+    itemProps,
+    refRoles,
+    render,
+  }) => {
     const writes = watchElementMaps()
 
     const group = await recordRender(render())
@@ -859,7 +948,7 @@ test.each(PRE_BRIDGE_GROUPS)(
         .sort(),
     ).toEqual(refRoles)
 
-    expectOnlyFocusWrites(writes, focus)
+    expectFocusWrites(writes, group.elements, focusWrites)
   },
 )
 

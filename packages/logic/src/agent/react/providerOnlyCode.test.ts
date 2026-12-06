@@ -119,13 +119,14 @@ test("a component's registration reaches only the lean modules, so a page with n
   ])
 })
 
-test("the provider brings the live descriptor, the node bookkeeping, the place scope, and the element maps", async () => {
+test("the provider brings the live descriptor, the node bookkeeping, the place scope, and the element store", async () => {
   const reached = await collectValueGraph([
     "AgentRegistryProvider.ts",
   ])
 
   for (const file of [
     "descriptorKeys.ts",
+    "react/agentElementStore.ts",
     "react/elementTracking.ts",
     "react/liveDescriptor.ts",
     "react/providedSeam.ts",

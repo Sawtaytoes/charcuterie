@@ -1650,9 +1650,16 @@ decision.
      both detach it with a call with `null`. Each attachment is its own record, and a detach
      removes only its own callback's record, so a stale detach never removes a newer
      attachment, even of the same element.
-   - `ui` still exports both from `src/agentNames.ts`, where 4.32.0 exported them, with
-     4.32.0's own code and exact signatures, so they work with no provider. A fixture checks
-     the signatures for exact equality, and a test runs them in a fresh Node process. The stock components use the seam's,
+   - One attachment store, `attachAgentElement` and `findAgentElement`, holds every tracked
+     element. It is a plain module that needs no provider. The provider's tracking uses it,
+     and so do the two functions `ui` still exports from `src/agentNames.ts`, where 4.32.0
+     exported them, with 4.32.0's exact signatures and ref-callback contract. So the old
+     `requireAgentElement` finds a panel a stock `Tabs` attaches, and the seam finds an
+     element the old `trackAgentElement` attaches, as in 4.32.0. The stock controls reach the
+     store only through a provider, so a bundle with no provider that does not import the
+     old two keeps none of it.
+   - A fixture checks the old two's signatures for exact equality, a test runs them in a fresh
+     Node process, and a test mixes them with a stock `Tabs` and the seam, both ways. The stock components use the seam's,
      so a bundle that never imports the old two keeps none of their code.
 3. **A descriptor can be built only inside a provider.** `useBuiltAgentEntry` and
    `useBuiltAgentEntryNode` take a function that returns the descriptor. A provider calls it

@@ -182,7 +182,9 @@
     "selectTabIndex",
     "selectVisibleKey",
     "toQueryWords",
-    "trackAgentElement"
+    "trackAgentElement",
+    "attachAgentElement",
+    "findAgentElement"
   ],
   "@charcuterie/tokens": [
     "CATEGORICAL_ADJACENT_PAIRS",
