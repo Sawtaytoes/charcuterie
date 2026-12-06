@@ -217,11 +217,13 @@ test("inside a provider, a builder's node owns the place, which names what it ho
   )
 
   // A query names each entry's place.
-  const [card] = await createAgentBridge(registry).query({
+  const found = await createAgentBridge(registry).query({
     within: "Card number",
   })
 
-  expect(card?.place).toBe("Billing")
+  expect(found).toMatchObject([
+    { label: "Card number", place: "Billing" },
+  ])
 
   await view.unmount()
 })
