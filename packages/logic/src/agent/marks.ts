@@ -186,18 +186,27 @@ type OtherSample = {
 }
 
 type PageLog = {
+  /**
+   * The names noted while a callback ran under `captureNames`, so a
+   * place's label can find the page's form of the name it returned.
+   */
+  captured: NotedName[] | null
+  /** Every entry's element the read found: see `noteControlElement`. */
+  controlElements: Set<AgentElement>
   first: Map<AgentElement, Sample>
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
+  /** What a name read now may borrow: see `Borrowing`. */
+  borrowing: Borrowing
   isInconsistent: boolean
+  /** Each control's label parts, by the control's element: see `noteControlParts`. */
+  labels: Map<AgentElement, readonly AgentElement[]>
   /** What the read noted when it named each element: see `noteName`. */
   names: Map<AgentElement, NotedName>
-  /** Each control's parts, by the control's element: see `noteControlParts`. */
+  /** Each control's other parts, by the control's element: see `noteControlParts`. */
   parts: Map<AgentElement, readonly AgentElement[]>
-  /** Elements whose text names no control outside them: see `notePrivateElement`. */
+  /** Elements no borrowed name may come from: see `notePrivateElement`. */
   privateElements: Set<AgentElement>
-  /** What the read expects `privateElements` to hold: see `setPrivateSeed`. */
-  privateSeed: PrivateSeed
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
   /** The closed roots the read's regions name, resolved once. */
@@ -252,44 +261,49 @@ export const noteHiddenText = (text: string) => {
 export const getHiddenTexts = (): ReadonlySet<string> =>
   log?.hiddenTexts ?? new Set()
 
-/** Elements a past read found private; only ever asked whether it has one. */
-export type PrivateSeed = Pick<WeakSet<AgentElement>, "has">
-
-const NO_ELEMENTS: PrivateSeed = new WeakSet()
-
-/**
- * The private elements the read expects, from the last read: a name
- * read before the element it uses is found private sees it as private
- * already. Only a guess: the end of the read builds each name again
- * with the elements the read found, and a guess that was wrong throws
- * the read away, so the next one starts from what this one found.
- * Outside a read, it does nothing.
- */
-export const setPrivateSeed = (seed: PrivateSeed) => {
-  if (log) {
-    log.privateSeed = seed
-  }
+/** The parts of a control's descriptor besides its own element. */
+export type ControlParts = {
+  /**
+   * The label elements the control's component renders for it and
+   * names it by, such as a switch's label: its own name sources.
+   */
+  labels: readonly AgentElement[]
+  /** Its other parts, such as the error and the description `Field` renders. */
+  parts: readonly AgentElement[]
 }
 
 /**
- * The elements a control's descriptor holds besides its own, such as
- * the error and the description `Field` renders. A read that finds the
- * control secret keeps them private with it. Called from the control's
- * `getElement`, which a read calls before any other field. Outside a
- * read, it does nothing.
+ * The elements a control's descriptor holds besides its own. A label
+ * part is the control's own name source, as its `<label>` is; a read
+ * that finds the control secret or hidden keeps its other parts
+ * private with it. Called from the control's `getElement`, which a
+ * read calls before any other field. Outside a read, it does nothing.
  */
 export const noteControlParts = (
   element: AgentElement,
-  parts: readonly AgentElement[],
+  { labels, parts }: ControlParts,
 ) => {
+  log?.labels.set(element, labels)
+
   log?.parts.set(element, parts)
 }
 
 /**
- * Keeps `element`, and the parts its control noted, private for the
- * rest of the read: text inside it names no control outside it. For a
- * secret or hidden entry's element, and a place no output may name.
+ * Notes, for the rest of the read, an entry's element: text inside
+ * it, such as a picker's chosen value, names no other control.
  * Outside a read, it does nothing.
+ */
+export const noteControlElement = (
+  element: AgentElement,
+) => {
+  log?.controlElements.add(element)
+}
+
+/**
+ * Keeps `element`, and the parts its control noted, private for the
+ * rest of the read: a name that borrows text inside it is withheld
+ * whole. For a secret or hidden entry's element, and a place no output
+ * may name. Outside a read, it does nothing.
  */
 export const notePrivateElement = (
   element: AgentElement,
@@ -300,45 +314,135 @@ export const notePrivateElement = (
 
   log.privateElements.add(element)
 
-  for (const part of log.parts.get(element) ?? []) {
+  for (const part of [
+    ...(log.labels.get(element) ?? []),
+    ...(log.parts.get(element) ?? []),
+  ]) {
     log.privateElements.add(part)
   }
 }
 
 /**
- * Whether an element is private in the running read: found so far, or
- * expected from the last read. `isFinal` asks what the read found
- * alone, for the checks at its end. Outside a read, nothing is.
+ * What an `aria-labelledby` target that is not the element's own label
+ * may give a name read now:
+ *
+ * - `full`: a leaf entry's own name (see `withBorrowedNames`). A
+ *   borrowed source under a secret mark, in a private element, or in
+ *   another entry's element withholds the whole name.
+ * - `static`: any other name in a read, such as a choice's or a
+ *   place's, and every name outside a read. Only a secret mark on the
+ *   page withholds it, so it needs nothing the read finds later.
+ * - `none`: an owner's own name (see `withoutBorrowedNames`), which
+ *   borrows nothing.
  */
-export const getPrivateCheck = (): {
-  isFinal: (element: AgentElement) => boolean
-  isNow: (element: AgentElement) => boolean
-} => {
+export type Borrowing = "full" | "none" | "static"
+
+/**
+ * What a name read inside a read may know about the elements around
+ * it. Every set is the read's own, so a check at the end of the read
+ * asks the same sets, which nothing adds to once a leaf is named.
+ */
+export type NameContext = {
+  /** What a borrowed name source may give: see `Borrowing`. */
+  borrowing: Borrowing
+  /** The label elements the element's own component noted for it. */
+  getLabels: (
+    element: AgentElement,
+  ) => readonly AgentElement[]
+  /** Another entry's element. */
+  getIsControl: (element: AgentElement) => boolean
+  /** A secret or hidden entry's element or part, or a masked place. */
+  getIsPrivate: (element: AgentElement) => boolean
+}
+
+const NO_ELEMENTS: readonly AgentElement[] = []
+
+const NEVER = () => false
+
+/**
+ * Outside a read, a name may borrow, and only marks on the page make
+ * a source private: no entry is known.
+ */
+const OUTSIDE_A_READ: NameContext = {
+  borrowing: "static",
+  getIsControl: NEVER,
+  getIsPrivate: NEVER,
+  getLabels: () => NO_ELEMENTS,
+}
+
+/** The running read's name context; see `NameContext`. */
+export const getNameContext = (): NameContext => {
   const current = log
 
   if (!current) {
-    return { isFinal: () => false, isNow: () => false }
+    return OUTSIDE_A_READ
   }
 
-  const found = current.privateElements
+  const { borrowing } = current
 
+  // Only a leaf's own name asks what the read found.
   return {
-    isFinal: (element) => found.has(element),
-    isNow: (element) =>
-      found.has(element) ||
-      current.privateSeed.has(element),
+    borrowing,
+    getIsControl:
+      borrowing === "full"
+        ? (element) => current.controlElements.has(element)
+        : NEVER,
+    getIsPrivate:
+      borrowing === "full"
+        ? (element) => current.privateElements.has(element)
+        : NEVER,
+    getLabels: (element) =>
+      current.labels.get(element) ?? NO_ELEMENTS,
   }
 }
 
-/** The private elements the running read found; none outside a read. */
-export const getPrivateElements =
-  (): ReadonlySet<AgentElement> =>
-    log?.privateElements ?? new Set()
+/** Runs `read` with what a name may borrow set to `borrowing`. */
+const withBorrowing = <Value>(
+  borrowing: Borrowing,
+  read: () => Value,
+): Value => {
+  const current = log
+
+  if (!current) {
+    return read()
+  }
+
+  const outer = current.borrowing
+
+  current.borrowing = borrowing
+
+  try {
+    return read()
+  } finally {
+    current.borrowing = outer
+  }
+}
+
+/**
+ * Runs `read`, a leaf entry's own name callback, with every check on
+ * borrowed name sources (see `Borrowing`). The read calls it only once
+ * it knows every entry, every private element, and every masked place,
+ * so whether a borrowed source is private is decided once.
+ */
+export const withBorrowedNames = <Value>(
+  read: () => Value,
+) => withBorrowing("full", read)
+
+/**
+ * Runs `read`, an owner's own name callback, borrowing nothing: its
+ * name comes from its own label alone, so it needs nothing the read
+ * finds after it.
+ */
+export const withoutBorrowedNames = <Value>(
+  read: () => Value,
+) => withBorrowing("none", read)
 
 /** What the read noted when it named an element. */
 export type NotedName = {
   /** All of its text came from the element's own `<label>` text. */
   isFromLabels: boolean
+  /** It borrowed text from a private element, so it is withheld whole. */
+  isWithheld: boolean
   /** The name as the page gives it, private text included. */
   pageText: string
   /** The name an agent may see. */
@@ -354,11 +458,40 @@ export const noteName = (
   name: NotedName,
 ) => {
   log?.names.set(element, name)
+
+  log?.captured?.push(name)
 }
 
 /** The last name the running read noted for `element`. */
 export const getNotedName = (element: AgentElement) =>
   log?.names.get(element)
+
+/**
+ * Runs `read`, and returns its result with every name noted while it
+ * ran, in order. Outside a read, none are.
+ */
+export const captureNames = <Value>(
+  read: () => Value,
+): { names: readonly NotedName[]; value: Value } => {
+  const current = log
+
+  if (!current) {
+    return { names: [], value: read() }
+  }
+
+  const outer = current.captured
+
+  const names: NotedName[] = []
+
+  current.captured = names
+
+  try {
+    return { names, value: read() }
+  } finally {
+    current.captured = outer
+    outer?.push(...names)
+  }
+}
 
 /**
  * Marks an element takes from its DOM ancestors, itself included, and
@@ -511,14 +644,17 @@ export const watchPage = <Value>(
   const outer = log
 
   const current: PageLog = {
+    captured: null,
+    controlElements: new Set(),
     first: new Map(),
+    borrowing: "static",
     hiddenTexts: new Set(),
     isInconsistent: false,
+    labels: new Map(),
     names: new Map(),
     others: new Map(),
     parts: new Map(),
     privateElements: new Set(),
-    privateSeed: NO_ELEMENTS,
     roots: [],
   }
 

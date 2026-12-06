@@ -1761,35 +1761,53 @@ parts of phase 5. None of it changes a decision.
      the element's accessible name through `readAgentName`, with hidden text removed. A
      `Field`'s `label` names it only while the page shows that label: a label hidden with
      `display: none` names nothing, and a blank one leaves the name to `aria-labelledby`.
-   - **Private text names no control but its own.** A name source under `data-agent-secret`,
-     inside a secret or hidden entry's element or the error and description its control holds,
-     or inside a masked place, gives nothing, as a hidden source gives nothing. A control
-     inside such an element keeps its own text, `aria-label`, `<label>`, and the label
-     element it points at with `aria-labelledby`, as `Slider` and `Switch` name themselves. A
-     target that is, or sits inside, another control or a heading is borrowed text and
-     shares nothing, so a picker's chosen value beside it in a secret region, or a panel's
-     heading in a masked place, names it not at all. A review asked that only the control's
-     own `<label>` and `aria-label` keep their text; that would leave `Slider`, `Switch`, and
-     the pickers of phase 5c unnamed inside a secret region, so the line is drawn at another
-     control or a heading. Plain text the page puts beside a control in the same private
-     element, such as a `<span>` that repeats a value, still names it, as the control's own
-     text does. A field whose
-     `aria-labelledby` points at two picker triggers in a secret region falls to its own
-     `<label>`; a secret field's own error names neither it nor another field. The text joins
-     the hidden set, so a value that spells it is withheld, and the browser's name is
-     unchanged.
-   - **The read finds every private element before it names an entry**, except an owner. It
-     classifies every entry first, in depth order: marks, value, and choices. An owner, an entry
-     with an entry under it, is named and read whole at once, since its callbacks all finish
-     before any entry under it calls one. Masked places come from what pass one found, never
-     from the policy. Only then is each other entry named and read, so a name does not depend
-     on the order entries mount, and a page with forward references is read once. An owner's
-     name that borrows from an element found after it is read again when the read ends, and a
-     name that differs throws the read away; the next read starts from what the last one found.
-   - **`canRead` sees the page's own name**, as rule 11 of phase 2 says: private text left in,
-     hidden text left out, as before this phase. Only output uses the name without private
-     text. So a policy that denies a field by the chosen value it borrows still denies it, and
-     a policy's answer never changes a name it sees.
+   - **A name's sources are its own or borrowed, by element identity.** Its own sources are
+     its own content, its own `aria-label`, its `<label>` elements, and the label elements its
+     component renders for it and passes as a `label` part: `Slider` and `Switch` pass the
+     label they point `aria-labelledby` at, and `Field` passes its `<label>`. An
+     `aria-labelledby` target that is the element, one of those labels, or inside the element
+     is its own too. Every other `aria-labelledby` target is borrowed. Nothing about what an
+     element looks like, such as being a heading or a button, decides it.
+   - **Own text keeps phase 4's rules, and leaves out `data-agent-secret` text.** Hidden text
+     gives nothing. Text under `data-agent-secret` that the control does not render under too
+     gives nothing either, so a control inside a secret region keeps its own name, and a tab
+     labelled `Restricted <span data-agent-secret>Zone</span>` is named `Restricted`. The
+     page's marks alone decide it.
+   - **A borrowed source that is private withholds the whole name.** When any borrowed text
+     sits under `data-agent-secret`, inside a secret or hidden entry's element or one of its
+     tracked parts, inside a masked place, or inside another entry's element, the entry's
+     `label` is `""` and `isNameWithheld` is `true`. No part of the name is filtered, and the
+     name never falls to a later source, such as the field's own `<label>`, that the page does
+     not name it by. Its text joins the hidden set, so a value that spells it is withheld. An
+     element the control renders under counts, so a field and the stock `Card` around it in a
+     secret region, or in a panel of `Tabs` whose value no output shows, are withheld; but an
+     entry the control renders under, such as the `Tabs` that owns its panel, is its place, not
+     another control. A borrowed name that is not private names the control as computed
+     text, which rule 19 checks.
+   - **Only a leaf's own name asks what the read found.** The read classifies every entry
+     first, in depth order: marks, value, and choices. It notes each entry's element, and each
+     secret or hidden entry's element and parts, as it goes. An owner, an entry with an entry
+     under it, is named and read whole at once, since its callbacks all finish before any entry
+     under it calls one; its name comes from its own `label` or `getLabel` and borrows nothing,
+     so it needs nothing found after it, and each of its callbacks runs once a read. Masked
+     places come from what pass one found, never from the policy. Only then is each leaf named,
+     with every check on borrowed text, and read. A choice's or a place's name borrows as in
+     phase 4, and is withheld whole only for a borrowed source under `data-agent-secret`, which
+     the page alone decides. So a name never depends on the order entries mount, and a page
+     with forward references is read once.
+   - **Each source is sampled once for each question.** Whether a source is exposed, whether
+     an own source is secret, and whether a borrowed source is private are logged under
+     separate keys, and a name that may borrow is logged apart from one that may not. A source
+     that one name reads as its own and another borrows, such as a card and the trigger inside
+     it, or a `<label>` inside a heading that its own input points at, gives one answer for
+     each question, so a page that does not change reads whole every time.
+   - **`canRead` sees the page's own names**, as rule 11 of phase 2 says: private text left in,
+     hidden text left out, as before this phase. That holds for an entry's `label`, a withheld
+     one included, and for each place in `place`: a place's label carries both forms, and when
+     it is the text of a name its callback read, such as a tab's, the policy gets that name's
+     page form. Only output uses the forms without private text. So an exact deny on
+     `Restricted Zone` still denies what that tab's panel holds, and a policy's answer never
+     changes a name it sees.
    - **A name from the element's own visible `<label>` text is its author's label**, as
      `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for
      every secret at any length, so a one-character password would blank any computed name
@@ -1847,9 +1865,10 @@ parts of phase 5. None of it changes a decision.
      object gets `current`, and a callback gets the element, then its cleanup or `null`. It
      returns no cleanup, so React 18 logs no warning. Each attachment is its own record, so a
      stale detach never removes a newer one, and a missing element fails closed.
-   - `trackAgentControlPart` takes the returned ref and a part, `description` or `error`, and
-     returns the part's ref callback. A component calls it only when the hook returned a ref,
-     so a page with no provider does no more than test that ref.
+   - `trackAgentControlPart` takes the returned ref and a part, `description`, `error`, or
+     `label`, and returns the part's ref callback. A `label` part is the control's own name
+     source. A component calls it only when the hook returned a ref, so a page with no
+     provider does no more than test that ref.
    - The DOM reader, the ref tracking, and the native kind check live in `controlTracking.ts`,
      which only the provider reaches. `providerOnlyCode.test.ts` pins it.
 3. **The bar holds.** `agentOptOut.test.tsx` checks each control against the code before the
@@ -1869,13 +1888,13 @@ parts of phase 5. None of it changes a decision.
 
    | Screen | Phase 5a (`6048d8b`) | Phase 5b | Over phase 5a |
    | --- | --- | --- | --- |
-   | Settings | 316,437 bytes, 99,623 gzip | 317,172 bytes, 99,936 gzip | +313 gzip |
-   | Controls | 246,862 bytes, 76,868 gzip | 247,826 bytes, 77,290 gzip | +422 gzip |
+   | Settings | 316,437 bytes, 99,623 gzip | 317,193 bytes, 99,940 gzip | +317 gzip |
+   | Controls | 246,862 bytes, 76,868 gzip | 247,923 bytes, 77,324 gzip | +456 gzip |
 
    Each component's part was measured with `node size/measure.ts --source
    size/controls.html`, which builds the library from source, by restoring that component's
-   phase 5a file. From source, the screen is 76,912 gzip bytes before and 77,316 after
-   (+404). The seam hook module's part is what is left of that total, since gzip does not
+   phase 5a file. From source, the screen is 76,912 gzip bytes before and 77,348 after
+   (+436). The seam hook module's part is what is left of that total, since gzip does not
    add exactly. Restoring every `ui` file gives the phase 5a size exactly, so the seam's new
    code costs a page nothing until a component uses it. `Button` cannot be restored alone,
    since `IconButton` and the picker triggers import its new `useButtonElement`; restoring
@@ -1885,19 +1904,20 @@ parts of phase 5. None of it changes a decision.
    | Part | Gzip bytes |
    | --- | --- |
    | The seam hook module, once for every control | 173 |
-   | `Field` | 46 |
+   | `Field` | 47 |
+   | `Slider` | 32 |
    | `TabLink` (a routed `Tabs`) | 30 |
    | `Button` | 28 |
    | `TextLink` | 26 |
    | `Checkbox` | 23 |
    | `ButtonLink` | 23 |
    | `UnstyledLink` | 23 |
-   | `Switch` | 14 |
-   | `Slider` | 10 |
+   | `Switch` | 23 |
    | `IconButton` | 8 |
-   | Total, from source | 404 |
+   | Total, from source | 436 |
 
-   The settings and controls builds have no code from `controlTracking`, and the same
+   `Field`, `Slider`, and `Switch` each pass their label as a `label` part, which is 1, 22,
+   and 9 of their bytes. The settings and controls builds have no code from `controlTracking`, and the same
    controls screen inside a provider has it. The first review's reconstruction of the
    controls screen measured +417 against this branch's first head, and the first draft here
    measured +397; the committed screen is the figure from now on.

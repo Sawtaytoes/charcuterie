@@ -263,6 +263,8 @@ export const CONTROL_TRACKING: Pick<
 
     let error: Element | undefined
 
+    let label: Element | undefined
+
     const requireElement = () => {
       if (!element) {
         throw new Error("An agent read is missing a part.")
@@ -285,19 +287,22 @@ export const CONTROL_TRACKING: Pick<
 
         error = slots?.get("error")?.element
 
+        label = slots?.get("label")?.element
+
         // One that is missing fails closed: the read withholds the
         // entry rather than read it without its marks.
         const own = requireElement()
 
-        // A read that finds the control secret keeps its error and
-        // description private with it, so no name, its own included,
-        // takes their text.
-        noteControlParts(
-          own,
-          [description, error].filter(
+        // Its label element names it as its own label does. A read
+        // that finds the control secret or hidden keeps its error and
+        // description private with it, so a name that borrows their
+        // text is withheld.
+        noteControlParts(own, {
+          labels: label ? [label] : [],
+          parts: [description, error].filter(
             (part) => part !== undefined,
           ),
-        )
+        })
 
         return own
       },

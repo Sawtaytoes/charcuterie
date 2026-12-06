@@ -2,8 +2,8 @@
  * What an agent sees of `Field` under a provider: a native text or
  * number control is one entry, named by its accessible name as the
  * page shows it,
- * with the field's error and description; any other child registers
- * itself or nothing. `Field`'s behavior for a person is Gherkin
+ * with the field's error and description; around any other child, the
+ * field registers nothing. `Field`'s behavior for a person is Gherkin
  * (`field.feature`); this file covers only the bridge's registration.
  */
 
@@ -18,8 +18,12 @@ import {
   renderForAgent,
 } from "../agentBridge.testHelpers.tsx"
 import { Button } from "../Button/Button.tsx"
+import { Card } from "../Card/Card.tsx"
 import { CatalogPicker } from "../CatalogPicker/CatalogPicker.tsx"
 import { Picker } from "../Picker/Picker.tsx"
+import { Slider } from "../Slider/Slider.tsx"
+import { Switch } from "../Switch/Switch.tsx"
+import { Tabs } from "../Tabs/Tabs.tsx"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -405,7 +409,7 @@ const toId = (element: HTMLElement, id: string) => {
   return element.id
 }
 
-test("a name takes no text from a secret region: a field labelled by two picker triggers there falls to its own label, while a trigger in plain sight still names a field", async () => {
+test("a name that borrows from a secret region is withheld whole: a field labelled by two picker triggers there has no name, while a trigger in plain sight still names a field", async () => {
   const page = await renderForAgent(
     <>
       <AgentRegion isSecret>
@@ -490,11 +494,14 @@ test("a name takes no text from a secret region: a field labelled by two picker 
 
   const bridge = page.bridge()
 
-  const labels = readEntries(bridge).map(
-    ({ label }) => label,
-  )
+  const entries = readEntries(bridge)
 
-  expect(labels[0]).toBe("Details")
+  const labels = entries.map(({ label }) => label)
+
+  // Withheld whole: never the field's own label in its place.
+  expect(labels[0]).toBe("")
+
+  expect(entries[0]?.isNameWithheld).toBe(true)
 
   // The plain trigger's choice is no secret, so it names the field.
   expect(labels[1]).toMatch(/^Size: Large 0042/)
@@ -513,7 +520,7 @@ test("a name takes no text from a secret region: a field labelled by two picker 
   await page.unmount()
 })
 
-test("a secret field's error and description name nothing: not the field itself, and not another field that points at them", async () => {
+test("a name that borrows a secret field's error or description is withheld whole: the field's own, and another field's", async () => {
   const page = await renderForAgent(
     <>
       <Field label="Other notes">
@@ -557,13 +564,16 @@ test("a secret field's error and description name nothing: not the field itself,
   const bridge = page.bridge()
 
   expect(
-    readEntries(bridge).map(({ isSecret, label }) => [
-      label,
-      isSecret === true,
-    ]),
+    readEntries(bridge).map(
+      ({ isNameWithheld, isSecret, label }) => [
+        label,
+        isSecret === true,
+        isNameWithheld === true,
+      ],
+    ),
   ).toEqual([
-    ["Other notes", false],
-    ["Access code", true],
+    ["", false, true],
+    ["", true, true],
   ])
 
   expect(
@@ -616,7 +626,7 @@ test("a one-character secret, typed and then cleared, never blanks a field its v
   await page.unmount()
 })
 
-test("inside a secret region, a field labelled by a picker trigger beside it is named by its own label, never the chosen value", async () => {
+test("inside a secret region, a field labelled by a picker trigger beside it is withheld whole, never named by the chosen value or its own label", async () => {
   const page = await renderForAgent(
     <>
       <Picker
@@ -661,7 +671,7 @@ test("inside a secret region, a field labelled by a picker trigger beside it is 
       label,
       isSecret === true,
     ]),
-  ).toEqual([["Details", true]])
+  ).toEqual([["", true]])
 
   expect(
     await readEveryOutput(bridge, [
@@ -670,6 +680,240 @@ test("inside a secret region, a field labelled by a picker trigger beside it is 
       "Harbor",
     ]),
   ).not.toMatch(/7731|Harbor/)
+
+  await page.unmount()
+})
+
+test("a field labelled by a stock card around a picker in a secret region is withheld whole, and one labelled by the card and its trigger too, on every read", async () => {
+  const page = await renderForAgent(
+    <AgentRegion isSecret>
+      <Card heading="Shipping" id="shipping-card">
+        <Picker
+          label="Region"
+          onChange={() => undefined}
+          options={[
+            { label: "Harbor Atlas 7731", value: "atlas" },
+            { label: "Beta", value: "beta" },
+          ]}
+          value="atlas"
+        />
+        <Field label="Details">
+          <input defaultValue="note" />
+        </Field>
+        <Field label="Overlap">
+          <input defaultValue="note" />
+        </Field>
+      </Card>
+    </AgentRegion>,
+  )
+
+  const [details, overlap] =
+    page.canvas.getAllByRole("textbox")
+
+  if (!details || !overlap) {
+    throw new Error("The fields rendered no inputs")
+  }
+
+  details.setAttribute("aria-labelledby", "shipping-card")
+
+  overlap.setAttribute(
+    "aria-labelledby",
+    [
+      "shipping-card",
+      toId(
+        page.canvas.getByRole("button", {
+          name: "Region: Harbor Atlas 7731",
+        }),
+        "shipping-trigger",
+      ),
+    ].join(" "),
+  )
+
+  const bridge = page.bridge()
+
+  const readNames = () =>
+    readEntries(bridge).map(
+      ({ isNameWithheld, isSecret, label }) => [
+        label,
+        isSecret === true,
+        isNameWithheld === true,
+      ],
+    )
+
+  // A page that does not change reads whole every time.
+  for (let index = 0; index < 3; index += 1) {
+    expect(readNames()).toEqual([
+      ["", true, true],
+      ["", true, true],
+    ])
+  }
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Details",
+      "Overlap",
+      "Shipping",
+      "Region",
+      "Harbor",
+    ]),
+  ).not.toMatch(/7731|Harbor|Shipping/)
+
+  await page.unmount()
+})
+
+test("a field labelled by a stock card in a panel of tabs whose value no output shows is withheld whole", async () => {
+  const page = await renderForAgent(
+    <Tabs
+      activeKey="private-record"
+      label="Folders"
+      tabs={[
+        {
+          content: <p>Open items</p>,
+          key: "open",
+          label: "Open",
+        },
+        {
+          content: (
+            <Card heading="Record 6020" id="record-card">
+              <Field label="Notes">
+                <input defaultValue="note" />
+              </Field>
+            </Card>
+          ),
+          key: "private-record",
+          label: (
+            <span data-agent-hidden>private-record</span>
+          ),
+        },
+      ]}
+    />,
+  )
+
+  page.canvas
+    .getByRole("textbox")
+    .setAttribute("aria-labelledby", "record-card")
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge)
+      .filter(({ component }) => component === "Field")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([["", true]])
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Folders",
+      "Notes",
+      "Record",
+    ]),
+  ).not.toMatch(/6020|private-record/)
+
+  await page.unmount()
+})
+
+test("canRead sees a tab's whole name as the place, and an exact deny on it leaves out what its panel holds, while output shows the name without its secret text", async () => {
+  const page = await renderForAgent(
+    <Tabs
+      label="Areas"
+      tabs={[
+        {
+          content: (
+            <Field label="Gate code">
+              <input defaultValue="open" />
+            </Field>
+          ),
+          key: "restricted",
+          label: (
+            <>
+              Restricted <span data-agent-secret>Zone</span>
+            </>
+          ),
+        },
+      ]}
+    />,
+  )
+
+  const places: string[] = []
+
+  const denied = page.bridge({
+    canRead: ({ place }) => {
+      places.push(place)
+
+      return place !== "Restricted Zone"
+    },
+  })
+
+  expect(
+    readEntries(denied).map(({ label }) => label),
+  ).toEqual(["Areas"])
+
+  expect(places).toContain("Restricted Zone")
+
+  expect(places).not.toContain("Restricted")
+
+  expect(
+    await page.bridge().query({ within: "Gate code" }),
+  ).toMatchObject([
+    { label: "Gate code", place: "Restricted" },
+  ])
+
+  expect(
+    await readEveryOutput(page.bridge(), [
+      "Areas",
+      "Gate code",
+      "Restricted",
+    ]),
+  ).not.toMatch(/Zone/)
+
+  await page.unmount()
+})
+
+test("a slider and a switch keep the names their own labels give them, inside a secret region too, and a plain aria-labelledby still names a field", async () => {
+  const page = await renderForAgent(
+    <>
+      <AgentRegion isSecret>
+        <Slider
+          label="Volume"
+          onChange={() => undefined}
+          value={4}
+        />
+        <Switch label="Mute" />
+      </AgentRegion>
+      <Slider
+        label="Balance"
+        onChange={() => undefined}
+        value={2}
+      />
+      <Switch label="Loop" />
+      <span id="plain-name">Search terms</span>
+      <Field label="">
+        <input
+          aria-labelledby="plain-name"
+          defaultValue="atlas"
+        />
+      </Field>
+    </>,
+  )
+
+  expect(
+    readEntries(page.bridge()).map(
+      ({ isNameWithheld, isSecret, label }) => [
+        label,
+        isSecret === true,
+        isNameWithheld === true,
+      ],
+    ),
+  ).toEqual([
+    ["Volume", true, false],
+    ["Mute", true, false],
+    ["Balance", false, false],
+    ["Loop", false, false],
+    ["Search terms", false, false],
+  ])
 
   await page.unmount()
 })

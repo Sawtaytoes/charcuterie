@@ -1,5 +1,8 @@
 import { useUniqueId } from "@charcuterie/logic"
-import { useAgentControl } from "@charcuterie/logic/agent/react"
+import {
+  trackAgentControlPart,
+  useAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { ReactNode } from "react"
 import { useState } from "react"
@@ -100,8 +103,9 @@ const TEXT_SIZE_CLASS: Record<ControlSize, string> = {
  *
  * Under `AgentRegistryProvider`, the switch is one `checkbox` entry,
  * owned by the DOM: its value is the button's `aria-checked`, and its
- * name is its label, with hidden text removed. `isReadOnly` offers no
- * verbs. Outside a provider, none of this runs.
+ * name is its label, with hidden text removed. The label is its own
+ * label part, so a secret region around the switch keeps its name.
+ * `isReadOnly` offers no verbs. Outside a provider, none of this runs.
  */
 export const Switch = ({
   className,
@@ -115,6 +119,13 @@ export const Switch = ({
   const [isOn, setIsOn] = useState(isChecked)
 
   const labelId = useUniqueId()
+
+  // Outside a provider, `undefined`: no ref, and no part.
+  const agentRef = useAgentControl<HTMLButtonElement>(
+    undefined,
+    "Switch",
+    "checkbox",
+  )
 
   return (
     <span
@@ -171,11 +182,7 @@ export const Switch = ({
 
           onChange?.(isNextOn)
         }}
-        ref={useAgentControl(
-          undefined,
-          "Switch",
-          "checkbox",
-        )}
+        ref={agentRef}
         role="switch"
         type="button"
       >
@@ -190,7 +197,16 @@ export const Switch = ({
         />
       </button>
 
-      <span id={labelId}>{label}</span>
+      {/* The switch's own label, by identity: never borrowed text. */}
+      <span
+        id={labelId}
+        ref={
+          agentRef &&
+          trackAgentControlPart(agentRef, "label")
+        }
+      >
+        {label}
+      </span>
     </span>
   )
 }

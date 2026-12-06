@@ -24,13 +24,18 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
 - `@charcuterie/logic/agent/react`: new `useAgentControl`, `useBuiltAgentControl`, and
   `useNativeAgentControl` register a control whose element holds its value, and return the ref
   to put on it; a `null` kind registers nothing. `trackAgentControlPart` holds a control's
-  description or error element. The code that reads the element arrives with the provider, so a
+  description, error, or label element; `AgentControlPart` adds `label`, the label a component
+  renders for its control, which `Slider`, `Switch`, and `Field` pass. The code that reads the element arrives with the provider, so a
   page without one loads none of it.
-- `@charcuterie/logic/agent`: a name takes no text from an element under `data-agent-secret`, a
-  secret or hidden entry's element and its control's error and description, or a masked place;
-  it falls to its next source. A control inside one keeps its own text and labels, but not
-  text it borrows through `aria-labelledby` from another control or a heading. The read finds these elements before it names any
-  entry but an owner, so a page is read once whatever order it mounts in. `canRead` still sees
-  the page's own name. A name that is all the element's own visible `<label>` text counts as its
-  author's label, so a short secret typed elsewhere no longer blanks it. A `readAgentMark`
-  answer, such as `inert`, is checked again when the read ends.
+- `@charcuterie/logic/agent`: a name's sources are its own or borrowed, by element identity.
+  Its own content, `aria-label`, `<label>` elements, and label parts are its own, and keep
+  phase 4's rules, leaving out text under `data-agent-secret`. Every other `aria-labelledby`
+  target is borrowed. When a leaf entry's name borrows text from under `data-agent-secret`, a
+  secret or hidden entry's element or parts, a masked place, or another entry's element, the
+  whole name is withheld: `label` is `""` and `isNameWithheld` is `true`. An owner's name
+  borrows nothing, so each of its callbacks runs once a read, and a page is read once whatever
+  order it mounts in. Each source's exposure and privacy are sampled under separate keys, so
+  overlapping sources no longer fail a read. `canRead` sees the page's own names, for the
+  entry's `label` and for each place. A name that is all the element's own visible `<label>`
+  text counts as its author's label, so a short secret typed elsewhere no longer blanks it. A
+  `readAgentMark` answer, such as `inert`, is checked again when the read ends.

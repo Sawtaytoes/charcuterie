@@ -1232,6 +1232,44 @@ const LabelledProbe = ({
   )
 }
 
+/**
+ * A slider-like control and the label beside it that it points
+ * `aria-labelledby` at, passed as its label part unless
+ * `isLabelPassed` is `false`.
+ */
+const PartSlider = ({
+  id,
+  isLabelPassed = true,
+  label,
+}: {
+  id: string
+  isLabelPassed?: boolean
+  label: string
+}) => {
+  const ref = useAgentControl(undefined, "Fake", "number")
+
+  return createElement(
+    "div",
+    null,
+    createElement(
+      "span",
+      {
+        id: `${id}-label`,
+        ref: isLabelPassed
+          ? trackAgentControlPart(ref, "label")
+          : undefined,
+      },
+      label,
+    ),
+    createElement("div", {
+      "aria-labelledby": `${id}-label`,
+      "aria-valuenow": "4",
+      ref,
+      role: "slider",
+    }),
+  )
+}
+
 /** A secret owner and the place it owns, whose panel holds text. */
 const SecretOwner = ({
   children,
@@ -1266,7 +1304,7 @@ const SecretOwner = ({
   )
 }
 
-test("a name takes no text from a secret region, a secret control's error or description, or a masked place, and falls to its next source, while text in plain sight still names it", async () => {
+test("a name that borrows text from a secret region, a secret control's error or description, or a masked place is withheld whole, while text in plain sight still names it", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -1320,18 +1358,22 @@ test("a name takes no text from a secret region, a secret control's error or des
 
   const bridge = createAgentBridge(registry)
 
-  // Each private source names nothing, so each control falls to its
-  // own `<label>`. The plain one keeps the text it points at.
+  // Each name that borrows private text is withheld whole: it never
+  // falls to a source the page does not name it by. The plain one
+  // keeps the text it points at.
   expect(
     readEntries(registry)
       .filter((entry) => entry.component === "Fake")
-      .map(({ label }) => label),
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
   ).toEqual([
-    "Before label",
-    "Access code",
-    "Region label",
-    "Masked label",
-    "Shown 3141",
+    ["", true],
+    ["", true],
+    ["", true],
+    ["", true],
+    ["Shown 3141", false],
   ])
 
   // The browser still names each from its references.
@@ -1365,8 +1407,7 @@ test("a name takes no text from a secret region, a secret control's error or des
   // The plain control's text does: the check can see a leak.
   expect(outputs).toMatch(/Shown 3141/)
 
-  // Each read after the first starts from what the last one found,
-  // and is kept at once.
+  // Repeated reads of a page that does not change agree.
   expect(bridge.snapshot()).toEqual(bridge.snapshot())
 
   await page.unmount()
@@ -1441,7 +1482,7 @@ test("inert set on a host inside a shadow root after its control was read throws
   outer.remove()
 })
 
-test("text a control borrows through aria-labelledby from another control or a heading in its own secret region or masked place names it not at all, while its own label, text, and label element still do", async () => {
+test("a name that borrows through aria-labelledby from its own secret region or masked place is withheld whole, while its own label, its own text, and a label part still name it", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -1470,20 +1511,16 @@ test("text a control borrows through aria-labelledby from another control or a h
           tag: "button",
           text: "Own text in the region",
         }),
-        // A slider names itself by its own label element.
-        createElement(
-          "span",
-          { id: "region-slider-label" },
-          "Region slider",
-        ),
-        createElement(Control, {
-          kind: "number",
-          props: {
-            "aria-labelledby": "region-slider-label",
-            "aria-valuenow": "4",
-            role: "slider",
-          },
-          tag: "div",
+        // A slider names itself by the label part its component
+        // passes; one that only points at a label beside it borrows.
+        createElement(PartSlider, {
+          id: "region-slider",
+          label: "Region slider",
+        }),
+        createElement(PartSlider, {
+          id: "bare-slider",
+          isLabelPassed: false,
+          label: "Bare slider",
         }),
       ),
       createElement(
@@ -1499,19 +1536,9 @@ test("text a control borrows through aria-labelledby from another control or a h
           label: "Panel field",
           labelledBy: "heading",
         }),
-        createElement(
-          "span",
-          { id: "panel-slider-label" },
-          "Panel slider",
-        ),
-        createElement(Control, {
-          kind: "number",
-          props: {
-            "aria-labelledby": "panel-slider-label",
-            "aria-valuenow": "4",
-            role: "slider",
-          },
-          tag: "div",
+        createElement(PartSlider, {
+          id: "panel-slider",
+          label: "Panel slider",
         }),
       ),
     ),
@@ -1528,10 +1555,11 @@ test("text a control borrows through aria-labelledby from another control or a h
         isSecret === true,
       ]),
   ).toEqual([
-    ["Region field", true],
+    ["", true],
     ["Own text in the region", true],
     ["Region slider", true],
-    ["Panel field", false],
+    ["", true],
+    ["", false],
     ["Panel slider", false],
   ])
 
@@ -1550,7 +1578,9 @@ test("text a control borrows through aria-labelledby from another control or a h
     )),
   ])
 
-  expect(outputs).not.toMatch(/7731|6020|Harbor|Heading/)
+  expect(outputs).not.toMatch(
+    /7731|6020|Harbor|Heading|Bare slider/,
+  )
 
   await page.unmount()
 })
@@ -1616,7 +1646,7 @@ test("canRead decides from the page's own name, private text included, and repea
       )
       .filter((entry) => entry.component === "Fake")
       .map(({ label }) => label),
-  ).toEqual(["Masked fallback", "Plain label"])
+  ).toEqual(["", "Plain label"])
 
   // The policy saw the page's names, not the fallbacks.
   expect(seen).toContain("Vault 7731")
@@ -1624,6 +1654,8 @@ test("canRead decides from the page's own name, private text included, and repea
   expect(seen).toContain("Panel 2718")
 
   expect(seen).not.toContain("Denied fallback")
+
+  expect(seen).not.toContain("Masked fallback")
 
   // The denied field's value reaches no output.
   expect(JSON.stringify(first)).not.toMatch(/7731|2718/)
@@ -1635,7 +1667,7 @@ test("canRead decides from the page's own name, private text included, and repea
   await page.unmount()
 })
 
-test("a secret name source a callback registers during a read is known when the read runs again, so the first answer is whole", async () => {
+test("a secret name source a callback registers during a read withholds the name when the read runs again, and the first answer is whole", async () => {
   const registry = createAgentRegistry({
     generation: "test",
   })
@@ -1699,7 +1731,7 @@ test("a secret name source a callback registers during a read is known when the 
           entry.ref !== "more",
       )
       .map(({ label }) => label),
-  ).toEqual(["Notes", "Vault"])
+  ).toEqual(["", "Vault"])
 
   const answer = await bridge.query({ text: "Notes" })
 
@@ -1770,4 +1802,205 @@ test("text a descendant's aria-label adds to a control's own label is checked fo
   ).not.toMatch(/Code q/)
 
   await page.unmount()
+})
+
+test("a source a name both borrows and owns, or reads twice, gives the same answer each time, so a page that does not change reads whole every time", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(
+      AgentRegion,
+      { isSecret: true },
+      // A card, and the picker trigger inside it, both named.
+      createElement(
+        "section",
+        { id: "overlap-card" },
+        createElement("h3", null, "Shipping"),
+        createElement(
+          "button",
+          { id: "overlap-trigger", type: "button" },
+          "Harbor Atlas 7731",
+        ),
+      ),
+      createElement(LabelledProbe, {
+        id: "overlap",
+        label: "Overlap label",
+        labelledBy: "overlap-card overlap-trigger",
+      }),
+      // A field's own `<label>` inside a heading, which it also
+      // points `aria-labelledby` at.
+      createElement(
+        "h3",
+        null,
+        createElement(
+          "label",
+          { htmlFor: "in-heading", id: "in-heading-label" },
+          "Heading name",
+        ),
+      ),
+      createElement(Control, {
+        kind: "text",
+        props: {
+          "aria-labelledby": "in-heading-label",
+          defaultValue: "",
+          id: "in-heading",
+        },
+        tag: "input",
+      }),
+    ),
+    registry,
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  const first = bridge.snapshot()
+
+  expect(
+    first
+      .filter(
+        (entry): entry is AgentSnapshotEntry =>
+          entry.ref !== "more" && "component" in entry,
+      )
+      .map(({ label }) => label),
+  ).toEqual(["", "Heading name"])
+
+  for (let index = 0; index < 3; index += 1) {
+    expect(bridge.snapshot()).toEqual(first)
+  }
+
+  const answer = await createAgentBridge(registry).query({
+    text: "Heading name",
+  })
+
+  expect(answer).not.toHaveProperty("error")
+
+  expect(JSON.stringify([first, answer])).not.toMatch(
+    /7731|Harbor|Shipping/,
+  )
+
+  await page.unmount()
+})
+
+test("an owner's name borrows nothing, so a private source registered after it runs each of its callbacks once, and the first snapshot and query are whole", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const ownerElement = document.createElement("div")
+
+  ownerElement.setAttribute("aria-label", "Shipping")
+
+  ownerElement.setAttribute(
+    "aria-labelledby",
+    "late-owner-source",
+  )
+
+  const vault = document.createElement("span")
+
+  vault.id = "late-owner-source"
+
+  vault.textContent = "Vault 7731"
+
+  document.body.append(ownerElement, vault)
+
+  const calls = {
+    canRead: 0,
+    getLabel: 0,
+    read: 0,
+  }
+
+  const owner = registry.createNode()
+
+  // The entry under it, which makes it an owner, then the owner, and
+  // the secret entry whose element the owner points at last.
+  registry.register(
+    {
+      component: "Fake",
+      kind: "text",
+      label: "Carrier",
+      ownership: "dom",
+      read: () => "Post",
+    },
+    { parent: owner },
+  )
+
+  registry.register(
+    {
+      component: "Owner",
+      getElement: () => ownerElement,
+      getLabel: () => {
+        calls.getLabel += 1
+
+        return readAgentName(ownerElement).text
+      },
+      kind: "text",
+      ownership: "dom",
+      read: () => {
+        calls.read += 1
+
+        return "Ground"
+      },
+    },
+    { node: owner },
+  )
+
+  registry.register({
+    component: "Vault",
+    getElement: () => vault,
+    isSecret: true,
+    kind: "text",
+    label: "Vault",
+    ownership: "dom",
+    read: () => "",
+  })
+
+  const createBridge = () =>
+    createAgentBridge(registry, {
+      canRead: ({ component }) => {
+        if (component === "Owner") {
+          calls.canRead += 1
+        }
+
+        return true
+      },
+    })
+
+  const snapshot = createBridge().snapshot()
+
+  expect(calls).toEqual({
+    canRead: 1,
+    getLabel: 1,
+    read: 1,
+  })
+
+  expect(
+    snapshot
+      .filter(
+        (entry): entry is AgentSnapshotEntry =>
+          entry.ref !== "more" && "component" in entry,
+      )
+      .map(({ label }) => label),
+  ).toEqual(["Carrier", "Shipping", "Vault"])
+
+  const answer = await createBridge().query({
+    text: "Carrier",
+  })
+
+  expect(answer).not.toHaveProperty("error")
+
+  expect(calls).toEqual({
+    canRead: 2,
+    getLabel: 2,
+    read: 2,
+  })
+
+  expect(JSON.stringify([snapshot, answer])).not.toMatch(
+    /7731/,
+  )
+
+  ownerElement.remove()
+
+  vault.remove()
 })

@@ -52,16 +52,17 @@
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
 import { agentDescriptorKeys } from "./descriptorKeys.ts"
-import type { PrivateSeed } from "./marks.ts"
 import {
+  captureNames,
   getDomMarks,
   getHiddenTexts,
   getNotedName,
-  getPrivateElements,
+  noteControlElement,
   notePrivateElement,
-  setPrivateSeed,
   setReadRoots,
   watchPage,
+  withBorrowedNames,
+  withoutBorrowedNames,
 } from "./marks.ts"
 import { noteHiddenFragments } from "./names.ts"
 import type {
@@ -131,17 +132,10 @@ export type ProjectionState = {
   secretHistory: Set<string>
   /** The same, for each secret entry: its own name must not hold them. */
   secretHistoryByNode: WeakMap<AgentNode, Set<string>>
-  /**
-   * The elements the last pass found private, which the next pass
-   * expects: see `setPrivateSeed`. Kept from every pass, kept or not,
-   * so a pass thrown away for a wrong guess teaches the next one.
-   */
-  privateSeed: PrivateSeed
 }
 
 export const createProjectionState =
   (): ProjectionState => ({
-    privateSeed: new WeakSet(),
     secretHistory: new Set(),
     secretHistoryByNode: new WeakMap(),
   })
@@ -283,8 +277,8 @@ type PassReader = {
   getMarks: (
     record: AgentNodeRecord,
   ) => ReturnType<typeof getDomMarks> | null
-  /** A place's label, as the page gave it, trimmed. */
-  getPlaceLabel: (record: AgentNodeRecord) => string
+  /** A place's label, trimmed, in both forms: see `PlaceLabel`. */
+  getPlaceLabel: (record: AgentNodeRecord) => PlaceLabel
   /**
    * Keeps the hidden text inside a node's element, once a pass, with
    * no page callback but the `getElement` the pass reads anyway. An
@@ -298,11 +292,48 @@ type PassReader = {
    * read gives nothing, as for `noteHiddenFragments`.
    */
   notePrivate: (record: AgentNodeRecord) => void
+  /**
+   * Notes an entry's element for the rest of the pass: text inside it
+   * names no other control. An element that cannot be read gives
+   * nothing: the entry is withheld for that already.
+   */
+  noteControl: (record: AgentNodeRecord) => void
   getRow: (record: AgentNodeRecord) => RowRead
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
 
 type RowRead = { rowKey: string; rowLabel?: string }
+
+/**
+ * A place's label: `text`, as its callback returned it, which output
+ * shows, and `page`, the name as the page gives it, private text
+ * included, which only `canRead` sees. A label that is the text of a
+ * name the callback read, such as a tab's, takes that name's page form;
+ * any other label is its own page form.
+ */
+type PlaceLabel = { page: string; text: string }
+
+const NO_PLACE_LABEL: PlaceLabel = { page: "", text: "" }
+
+/** A place's label, and the page form of the name it is, if any. */
+const readPlaceLabel = (
+  record: AgentNodeRecord,
+): PlaceLabel => {
+  if (record.type !== "place") {
+    return NO_PLACE_LABEL
+  }
+
+  const { names, value: text } = captureNames(() =>
+    String(record.descriptor.label).trim(),
+  )
+
+  // The last name read that the label is.
+  const named = [...names]
+    .reverse()
+    .find((name) => name.text === text)
+
+  return { page: named ? named.pageText : text, text }
+}
 
 /**
  * Every field of a descriptor but `getElement`, which the pass has
@@ -360,7 +391,7 @@ const createPassReader = (
 
   const placeLabels = new Map<
     AgentNodeRecord,
-    Attempt<string>
+    Attempt<PlaceLabel>
   >()
 
   const rows = new Map<AgentNodeRecord, Attempt<RowRead>>()
@@ -457,9 +488,7 @@ const createPassReader = (
       }),
     getPlaceLabel: (record) =>
       readOnce(placeLabels, record, () =>
-        record.type === "place"
-          ? String(record.descriptor.label).trim()
-          : "",
+        readPlaceLabel(record),
       ),
     noteHiddenFragments: (record) => {
       try {
@@ -476,6 +505,17 @@ const createPassReader = (
 
         if (element) {
           notePrivateElement(element)
+        }
+      } catch {
+        // Nothing to keep: see `PassReader`.
+      }
+    },
+    noteControl: (record) => {
+      try {
+        const element = getElement(record)
+
+        if (element) {
+          noteControlElement(element)
         }
       } catch {
         // Nothing to keep: see `PassReader`.
@@ -844,6 +884,10 @@ const classifyEntry = (
   // nothing runs between its element and its fields.
   const descriptor = pass.getView(record)
 
+  // Text inside an entry's element, such as a picker's chosen value,
+  // names no other control.
+  pass.noteControl(record)
+
   const marks = readMarks(record, pass)
 
   // Marks that cannot be read are treated as both: dropped, and
@@ -852,9 +896,9 @@ const classifyEntry = (
 
   const isSecret = !marks.isOk || marks.value.isSecret
 
-  // Before its name and any other entry's after it: a name that takes
-  // text from a secret entry's element or its parts, such as its
-  // error, takes none. One whose marks failed keeps its own element.
+  // Before any leaf's name: a name that borrows text from a secret or
+  // hidden entry's element or its parts, such as its error, is
+  // withheld. One whose marks failed keeps its own element.
   for (const one of marks.isOk
     ? marks.value.privateNodes
     : [record]) {
@@ -916,18 +960,21 @@ const classifyEntry = (
 }
 
 /**
- * An entry's name, read once every element its name may not take
- * text from is known, or, for an owner, right after it is classified:
- * see `readPass`. A hidden entry's name is hidden text a computed name
- * must not quote.
+ * An entry's name: a leaf's once every entry, private element, and
+ * masked place is known, so it may borrow; an owner's right after it
+ * is classified, borrowing nothing (see `readPass`). A hidden entry's
+ * name is hidden text a computed name must not quote.
  */
 const nameEntry = (
   entry: Unnamed,
   pass: PassReader,
   hiddenPhrases: Set<string>,
+  isLeaf: boolean,
 ): Classified => {
-  const name = readName(pass.getView(entry.record), () =>
-    pass.getElement(entry.record),
+  const name = readName(
+    pass.getView(entry.record),
+    () => pass.getElement(entry.record),
+    isLeaf,
   )
 
   if (entry.isHidden && name.isOk) {
@@ -968,8 +1015,13 @@ const toValueFacts = ({
 type NameRead = {
   isComputed: boolean
   /**
+   * The name borrowed text from a private element, so no output shows
+   * any of it: see `names.ts`.
+   */
+  isWithheld: boolean
+  /**
    * The name as the page gives it, for `canRead` alone: the same, but
-   * with text the read keeps private (see `notePrivateElement`) in it.
+   * with private text in it.
    */
   pageText: string
   text: string
@@ -978,6 +1030,7 @@ type NameRead = {
 const readName = (
   descriptor: AgentEntryDescriptor,
   getOwnElement: () => AgentElement | null,
+  isLeaf: boolean,
 ) =>
   attempt((): NameRead => {
     const label = descriptor.label?.trim()
@@ -985,12 +1038,19 @@ const readName = (
     if (label) {
       return {
         isComputed: false,
+        isWithheld: false,
         pageText: label,
         text: label,
       }
     }
 
-    const text = (descriptor.getLabel?.() ?? "").trim()
+    // A leaf's name borrows with every check; an owner's borrows
+    // nothing: see `Borrowing`.
+    const text = (
+      (isLeaf ? withBorrowedNames : withoutBorrowedNames)(
+        () => descriptor.getLabel?.(),
+      ) ?? ""
+    ).trim()
 
     const element = getOwnElement()
 
@@ -1008,6 +1068,7 @@ const readName = (
 
     return {
       isComputed: !(isOwnName && noted.isFromLabels),
+      isWithheld: isOwnName && noted.isWithheld,
       pageText: isOwnName ? noted.pageText : text,
       text,
     }
@@ -1081,7 +1142,7 @@ type Draft = ValueFacts & {
   record: EntryRecord
   row: RowRead | undefined
   /** The places above any masking owner, unscrubbed, from the top down. */
-  shownPlaces: readonly string[]
+  shownPlaces: readonly PlaceLabel[]
   transitions: Attempt<
     ReturnType<typeof copyTransitions> | undefined
   >
@@ -1167,25 +1228,32 @@ const readEntry = (
     .slice(0, Math.max(0, maskedBelow))
     .some((one) => one.type === "place")
 
-  // The page's own names, unscrubbed, from the top down. A place with
-  // no name, such as a tab whose text is all hidden, adds nothing to
-  // the path. A masked place's name is read only for an app's own
-  // policy: under the default one, whether its label can be read must
-  // not decide whether the entry is shown, since a label that fails
-  // for one panel and not another would tell which is open.
+  // The places' labels, unscrubbed, in both forms, from the top down.
+  // A masked place's name is read only for an app's own policy: under
+  // the default one, whether its label can be read must not decide
+  // whether the entry is shown, since a label that fails for one panel
+  // and not another would tell which is open.
   const readPlaces = (isMasked: boolean) =>
     attempt(() =>
       ancestry
         .flatMap((one, index) =>
           one.type === "place" &&
           index < maskedBelow === isMasked
-            ? [pass.getPlaceLabel(one)].filter(
-                (label) => label !== "",
-              )
+            ? [pass.getPlaceLabel(one)]
             : [],
         )
         .reverse(),
     )
+
+  // A place with no name, such as a tab whose text is all hidden, adds
+  // nothing to the path.
+  const toPath = (
+    places: readonly PlaceLabel[],
+    form: keyof PlaceLabel,
+  ) =>
+    places
+      .map((place) => place[form])
+      .filter((label) => label !== "")
 
   const shownPlaces = readPlaces(false)
 
@@ -1219,11 +1287,12 @@ const readEntry = (
     // The page's own name: a name with private text left out would let
     // a secret region elsewhere change what the policy sees.
     label: name.value.pageText,
-    // Masked places sit below the shown ones.
-    place: [
-      ...shownPlaces.value,
-      ...maskedPlaces.value,
-    ].join(" > "),
+    // The page's own place names, so a secret elsewhere cannot change
+    // them either. Masked places sit below the shown ones.
+    place: toPath(
+      [...shownPlaces.value, ...maskedPlaces.value],
+      "page",
+    ).join(" > "),
     ref: record.ref,
     ...(row.value?.rowLabel
       ? { row: row.value.rowLabel }
@@ -1395,6 +1464,7 @@ const finishEntry = (
   const plainName = toPlainText(name.text)
 
   const isNameWithheld =
+    name.isWithheld ||
     (isSecret &&
       ownSecrets.some((secret) =>
         plainName.includes(toPlainText(secret)),
@@ -1403,7 +1473,11 @@ const finishEntry = (
 
   // Each name was safe alone; the path is checked whole. The places
   // above a masking owner stay, so a step can still name them.
-  const place = draft.shownPlaces.map(scrub).join(" > ")
+  const place = draft.shownPlaces
+    .map(({ text }) => text)
+    .filter((text) => text !== "")
+    .map(scrub)
+    .join(" > ")
 
   const isPlaceUnsafe =
     place !== "" && guard.isUnsafe(place)
@@ -1536,8 +1610,6 @@ const readPass = (
     ),
   )
 
-  setPrivateSeed(state.privateSeed)
-
   const pass = createPassReader(rootReads)
 
   const history = stageHistory(state)
@@ -1560,7 +1632,8 @@ const readPass = (
 
   // An owner, an entry with an entry under it, is read whole, its
   // name and its policy included, before any entry under it calls a
-  // callback.
+  // callback. Its name borrows nothing, so it needs nothing the pass
+  // finds after it.
   const ownerRecords = new Set(
     records.flatMap((record) =>
       getAncestry(record)
@@ -1591,9 +1664,10 @@ const readPass = (
     }
   }
 
-  // Pass one for every entry, in depth order, before any name but an
-  // owner's: every element a name may not take text from is known
-  // before the names that could. An owner is named and read at once.
+  // Pass one for every entry, in depth order, before any leaf's name:
+  // every entry, and every element a borrowed name may not come from,
+  // is known before a name that could borrow. An owner is named and
+  // read at once.
   const classified = new Map<EntryRecord, Unnamed>()
 
   const unnamed: Unnamed[] = []
@@ -1609,7 +1683,7 @@ const readPass = (
     classified.set(record, entry)
 
     if (ownerRecords.has(record)) {
-      read(nameEntry(entry, pass, hiddenPhrases))
+      read(nameEntry(entry, pass, hiddenPhrases, false))
     } else {
       unnamed.push(entry)
     }
@@ -1644,12 +1718,10 @@ const readPass = (
     }
   }
 
-  // Every other entry's name, then pass two, in depth order. An
-  // owner's name was read before the elements found after it; the end
-  // of the pass reads it again, and throws the pass away if it differs,
-  // so the next pass starts from what this one found.
+  // Every leaf's name, which may borrow, then pass two, in depth
+  // order. Nothing after this adds an entry or a private element.
   for (const entry of unnamed) {
-    read(nameEntry(entry, pass, hiddenPhrases))
+    read(nameEntry(entry, pass, hiddenPhrases, true))
   }
 
   const scrub = createScrubber(history.secretHistory)
@@ -1683,7 +1755,6 @@ const readPass = (
     commit: history.commit,
     entries,
     guard,
-    privateElements: getPrivateElements(),
   }
 }
 
@@ -1726,12 +1797,9 @@ export const selectReadableEntries = (
   isPassRunning = true
 
   try {
-    const {
-      hasPageChanged,
-      value: { privateElements, ...value },
-    } = watchPage(() => readPass(nodes, canRead, state))
-
-    state.privateSeed = new WeakSet(privateElements)
+    const { hasPageChanged, value } = watchPage(() =>
+      readPass(nodes, canRead, state),
+    )
 
     return { ...value, hasPageChanged }
   } finally {

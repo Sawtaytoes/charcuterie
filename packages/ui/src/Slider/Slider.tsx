@@ -1,5 +1,8 @@
 import { useUniqueId } from "@charcuterie/logic"
-import { useAgentControl } from "@charcuterie/logic/agent/react"
+import {
+  trackAgentControlPart,
+  useAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type { IntentName } from "@charcuterie/tokens"
 import type {
   ComponentPropsWithRef,
@@ -126,8 +129,10 @@ export type SliderProps = Omit<
  * Under `AgentRegistryProvider`, the track is one `number` entry,
  * owned by the DOM: its value is `aria-valuenow`, its range is
  * `aria-valuemin`, `aria-valuemax`, and `step`, and its name is its
- * label, with hidden text removed. Outside a provider, none of this
- * runs, and the track keeps its own ref, as before.
+ * label, with hidden text removed. The label is its own label part, so
+ * a secret region around the slider keeps its name. Outside a
+ * provider, none of this runs, and the track keeps its own ref, as
+ * before.
  */
 export const Slider = ({
   className,
@@ -285,6 +290,20 @@ export const Slider = ({
     clampToRange(shown, min, max),
   )
 
+  // Outside a provider, the track's own ref object, and no part.
+  const agentRef = useAgentControl(
+    trackRef,
+    "Slider",
+    "number",
+    step,
+  )
+
+  // The slider's own label, by identity: never borrowed text.
+  const labelRef =
+    agentRef === trackRef
+      ? undefined
+      : trackAgentControlPart(agentRef, "label")
+
   return (
     <div
       {...divProps}
@@ -308,11 +327,12 @@ export const Slider = ({
             <span
               className="text-content-secondary"
               id={labelId}
+              ref={labelRef}
             >
               {label}
             </span>
           ) : (
-            <VisuallyHidden id={labelId}>
+            <VisuallyHidden id={labelId} ref={labelRef}>
               {label}
             </VisuallyHidden>
           )}
@@ -324,7 +344,7 @@ export const Slider = ({
           ) : null}
         </div>
       ) : (
-        <VisuallyHidden id={labelId}>
+        <VisuallyHidden id={labelId} ref={labelRef}>
           {label}
         </VisuallyHidden>
       )}
@@ -370,12 +390,7 @@ export const Slider = ({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        ref={useAgentControl(
-          trackRef,
-          "Slider",
-          "number",
-          step,
-        )}
+        ref={agentRef}
         role="slider"
         tabIndex={isDisabled ? -1 : 0}
       >

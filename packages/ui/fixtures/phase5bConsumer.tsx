@@ -51,7 +51,10 @@ export const areControlTypesExact: [
     >
   >,
   IsExact<AgentNativeControlKind, "number" | "text">,
-  IsExact<AgentControlPart, "description" | "error">,
+  IsExact<
+    AgentControlPart,
+    "description" | "error" | "label"
+  >,
   IsExact<
     AgentControl,
     {

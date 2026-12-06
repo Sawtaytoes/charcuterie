@@ -28,8 +28,15 @@ export type AgentNativeControlKind = Extract<
   "number" | "text"
 >
 
-/** A control's element parts, other than the control itself. */
-export type AgentControlPart = "description" | "error"
+/**
+ * A control's element parts, other than the control itself. A `label`
+ * is the element the component renders as the control's own label and
+ * points `aria-labelledby` at, such as a switch's label beside it.
+ */
+export type AgentControlPart =
+  | "description"
+  | "error"
+  | "label"
 
 /** What `useBuiltAgentControl`'s builder returns. */
 export type AgentControl = {
@@ -212,7 +219,10 @@ export const useNativeAgentControl = <
  * holds its error, from the ref `useAgentControl` returned. The entry
  * reads the part's text, with hidden text removed, as its
  * `description` or its `error`; a secret entry reports only whether
- * it has an error.
+ * it has an error. A `label` part is the control's own name source:
+ * text the control takes from it through `aria-labelledby` is its own
+ * label, never borrowed text, which an agent's read withholds whole
+ * when it is private (see `names.ts`).
  *
  * `undefined` for any other ref, such as the caller's own ref that the
  * hook returns outside a provider, so a part tracks nothing there.

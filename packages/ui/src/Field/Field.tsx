@@ -196,11 +196,12 @@ export type FieldProps = ForwardedControlProps &
  * read from the page with hidden text removed, so a `label` names it
  * only while the page shows that label. Its
  * error and description are the text of the elements this component
- * renders for them. A password field, or a secret `autocomplete`, is
- * secret, so it reports that it has an error and never the error's
- * text. Around any other child, such as a `Picker`, which registers
- * itself, a `Field` registers nothing. Outside a provider, none of
- * this runs.
+ * renders for them, and its `<label>` is the control's own label. A
+ * password field, or a secret `autocomplete`, is secret, so it reports
+ * that it has an error and never the error's text. Around any other
+ * child, such as a `Picker`, a `Field` registers nothing, and a
+ * `Picker` does not register itself yet either. Outside a provider,
+ * none of this runs.
  */
 export const Field = ({
   children,
@@ -287,6 +288,12 @@ export const Field = ({
       <label
         className="font-medium text-content-primary text-sm"
         htmlFor={controlId}
+        // The control's own label, by identity: text it takes from
+        // here through `aria-labelledby` is never borrowed text.
+        ref={
+          agentRef &&
+          trackAgentControlPart(agentRef, "label")
+        }
         /**
          * `htmlFor` names the control for every **labelable**
          * element — `<input>`, `<textarea>`, `<select>`, `<button>`
