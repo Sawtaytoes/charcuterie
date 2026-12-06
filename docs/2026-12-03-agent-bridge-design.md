@@ -337,14 +337,20 @@ bridge.
 1. **A string label prop**, when the component has one: `Tabs`' `label`, `Picker`'s `label`,
    `Dialog`'s and `Popover`'s `heading`, a `Menu`'s anchor-mode `label`, and a `Field`'s label
    when it is a string.
-2. **Otherwise, the element's accessible name**, computed by a narrow function that covers the
-   ways Charcuterie names things: `aria-labelledby`, then `aria-label`, then the `<label>` that
-   points at or wraps the control, then the text of a button or link. **Hidden text is removed
-   before the name is built**: an `aria-labelledby` target inside `data-agent-hidden`,
-   `aria-hidden="true"`, or a `hidden` element contributes nothing. A name that becomes empty
-   leaves the entry unnamed, and the dev check reports it. Phase 5b narrows this to the
-   element's own sources: an `aria-labelledby` target outside the element withholds the whole
-   name (see "What changed when phase 5b was built").
+2. **Otherwise, the element's name from its own sources**, computed by a narrow function that
+   covers the ways Charcuterie names things. Its own sources, decided by element identity, are
+   its own content, its own `aria-label`, an `alt` inside it, the `<label>` elements that point
+   at it or wrap it, and the label parts its component tracks for it, such as `Field`'s
+   `<label>` or `Slider`'s and `Switch`'s label. In order, the first that gives text wins: an
+   `aria-labelledby` whose every target is one of those own sources, then `aria-label`, then
+   its `<label>` elements and label parts, then its own content. Any other `aria-labelledby`
+   target is borrowed, and withholds the whole name: it never falls to a later source. An own
+   source outside the element that sits under a mark, or in a masked place, the element is not
+   under withholds it too. **Hidden text is removed before the name is built**, and so is
+   text under `data-agent-secret` the element does not render under. A name that becomes
+   empty leaves the entry unnamed, and the dev check reports it. `canRead` alone sees the
+   page's own name, every source included. "What changed when phase 5b was built" has the
+   whole rule.
 
 A `Picker`'s accessible name holds its current value (`"Region: Europe"`), because WCAG 2.5.3
 wants the visible text in the name. An agent should address the stable `"Region"`. The
@@ -1782,18 +1788,46 @@ parts of phase 5. None of it changes a decision.
      `""` with `isNameWithheld`, a choice is a hidden choice, a place has no label and sets
      `isPlaceWithheld` or `isPlacePartlyWithheld`, and a description or an error is left out.
      The name never falls to a later source, such as the control's own `aria-label` or
-     `<label>`. All of the borrowed text joins the hidden set, so a value that spells it is
-     withheld. No part of it is filtered, and whether it is private is never asked: it is
+     `<label>`. No part of it is filtered, and whether it is private is never asked: it is
      simply not used. So no string depends on what the read finds later, or on the order
      entries mount. Another control's read of an element, such as a composite's choice named
-     by a slider, sees none of that slider's label parts, so it is withheld too.
-   - **Own sources still respect boundaries.** When an own source outside the element, its
-     `<label>` or a tracked part, sits under `data-agent-secret` or `data-agent-hidden`, or
-     inside a masked place, that the element is not under too, the whole string is withheld
-     the same way. A caller's `trackAgentControlPart(ref, "label")` is held to the same rule.
-     Masked places are the places under an entry whose value no output shows, or a hidden
-     one. The read notes them as soon as that entry is read, and owners are read first, so
-     they are known before any entry under them is read.
+     by a slider, sees none of that slider's label parts, so it is withheld too. Only the
+     private text in it joins the hidden set (see "Private text is withheld everywhere"
+     below): a withheld heading `Email` blanks nothing else that says `Email`.
+   - **Own sources still respect marks.** When an own source outside the element, its
+     `<label>` or a tracked part, sits under `data-agent-secret` or `data-agent-hidden` that the
+     element is not under too, the whole string is withheld the same way. A caller's
+     `trackAgentControlPart(ref, "label")` is held to the same rule.
+   - **Own sources in a masked place are withheld at the end of the pass.** Masked places are
+     the places under an entry whose value no output shows, or a hidden one. A string whose
+     own source outside its control sits in one is withheld as a borrowed one is. The read
+     does not decide this while it reads a name, since a later owner can mask a place that
+     holds a `<label for>` of an earlier control, such as a stock tab. Each name, description,
+     error, choice name, and place label notes which elements outside its control its own
+     sources sit in, and final projection withholds it once every owner has run and every
+     masked place is known. `canRead` sees the page form, which never depends on masks, so a
+     late mask changes no policy answer and causes no second pass.
+   - **A tracked description or error is read relative to its control.** Its marks are judged
+     from the registered control, as a label part's are, never from the part itself: a part
+     under `data-agent-secret` or `data-agent-hidden` that the control is not under gives
+     nothing, and marked text inside a part is left out of it, as it is for a name. This holds
+     for parts outside the control and for marked spans inside it.
+   - **Descriptions and errors come only from tracked parts**, by element identity. The
+     `aria-describedby` attribute is not read for output: an external id in it contributes
+     nothing and withholds nothing, so a `Field` whose `aria-describedby` lists its own
+     description and error and an id elsewhere still shows its own description and error, and
+     never the text that id points at. `aria-labelledby` or `aria-describedby` on a tracked part
+     is not followed either.
+   - **Private text is withheld everywhere.** Each read keeps the private text it left out:
+     text under `data-agent-secret` or `data-agent-hidden`, other hidden text, and all of the
+     text of a secret entry's tracked description and error, which the engine keeps from the
+     part elements without calling `getDescription` or `getError`. At final projection, a
+     value, a choice's value, a choice's label, a description, an error, or a place label that
+     spells any of it, as whole words or as all of it, is withheld: a value or choice value
+     with `isValueWithheld`, a choice as a hidden choice, a description or error left out with
+     `hasError` kept, and a place label as one withheld. Plain text a name declined to borrow
+     is not private and joins nothing. A secret entry's value stays with the scrubber and rule
+     19, which already replace it in every output string.
    - **Own text inside the element keeps phase 4's rules.** Hidden text gives nothing. Text
      under `data-agent-secret` inside the element that the element does not render under too
      gives nothing either, and joins the hidden set: a control inside a secret region keeps its
@@ -1802,7 +1836,11 @@ parts of phase 5. None of it changes a decision.
    - **`canRead` sees the page's own names**, as rule 11 of phase 2 says, for owners and leaves
      alike: every source, borrowed text and private text included, hidden text left out. The
      page form and the own-source form of a name come from the same callback call, so a name
-     the callback read that is withheld gives `canRead` its page form, and an owner whose
+     the callback read that is withheld gives `canRead` its page form, and so does one whose
+     every word is private and that shows as `""`, such as a `Button` whose text is all under
+     `data-agent-secret`. Each source the page form read is checked again at the end of the
+     read, as the output form's are, so a fallback `aria-label` that a later callback changes
+     inside a shadow root throws the pass away, and an owner whose
      `aria-labelledby` points at `Restricted Owner` is denied by a policy on that name even
      though its own `aria-label` says something else. A place's label carries both forms in the
      same way. So an exact deny on `Restricted Zone` still denies what that tab's panel holds.
@@ -1813,9 +1851,12 @@ parts of phase 5. None of it changes a decision.
      control named from outside, such as a `Menu` named by its trigger, makes that element its
      own tracked part. Phase 6's policy work may let an app opt in to borrowing.
    - **The read stays one pass.** Each callback runs once a read, an owner's all finish before
-     any entry under it calls one, and each name and each source is sampled under its own key,
-     so a page that does not change reads whole every time. A control's own name, read with
-     its label parts, is sampled apart from another control's read of the same element.
+     any entry under it calls one, and each name and each source is sampled under its own key.
+     Nothing sampled depends on a masked place, since masks are applied at final projection.
+     So a page that does not change while it is read reads whole, in one pass, every time; a
+     page whose DOM or callbacks change during the read is read again once, and then fails
+     closed. A control's own name, read with its label parts, is sampled apart from another
+     control's read of the same element.
    - **A name from the element's own visible `<label>` text is its author's label**, as
      `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for
      every secret at any length, so a one-character password would blank any computed name

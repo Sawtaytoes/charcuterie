@@ -38,10 +38,16 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   Markup that named a control only through an external `aria-labelledby`, which phase 4 read,
   no longer gives the agent a name; the agent uses the ref and the place. An own `<label>` or
   part outside the control under `data-agent-secret` or `data-agent-hidden`, or inside a
-  masked place, that the control is not under too, withholds the string the same way. Text
-  inside the element keeps phase 4's rules, leaving out text under `data-agent-secret`.
-  `canRead` still sees the page's full names, borrowed text included, for owners and leaves,
-  for the entry's `label` and for each place. Each callback runs once a read, whatever order a
-  page mounts in. A name that is all the element's own visible `<label>` text counts as its
+  masked place, that the control is not under too, withholds the string the same way; masks
+  are applied at final projection, so a place a later owner masks never makes a read retry.
+  A tracked description or error is judged from its control, so a part marked secret, or
+  marked text inside one, is left out. Text inside the element keeps phase 4's rules, leaving
+  out text under `data-agent-secret`. Private text a read leaves out, and all of a secret
+  entry's description and error, is withheld wherever else it is spelled: in a value, a
+  choice's value or label, a description, an error, or a place label. Plain text a name
+  declined to borrow blanks nothing. `aria-describedby` is not read for output.
+  `canRead` still sees the page's full names, borrowed and private text included, for owners
+  and leaves, for the entry's `label` and for each place, even when the output form is empty.
+  Each callback runs once a read, whatever order a page mounts in. A name that is all the element's own visible `<label>` text counts as its
   author's label, so a short secret typed elsewhere no longer blanks it. A `readAgentMark`
   answer, such as `inert`, is checked again when the read ends.

@@ -6,11 +6,13 @@
  * design), so a stock component that needed one would lose its name.
  */
 
+import type { AgentReadContext } from "@charcuterie/logic/agent"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
 import {
   readEntries,
+  readEveryOutput,
   renderForAgent,
 } from "./agentBridge.testHelpers.tsx"
 import { Button } from "./Button/Button.tsx"
@@ -198,6 +200,303 @@ test("every stock component names itself, its choices, and its places from its o
       "isPlacePartlyWithheld",
     )
   }
+
+  await page.unmount()
+})
+
+test("canRead sees a stock name or place whose every word is private, while the output shows none of it", async () => {
+  const page = await renderForAgent(
+    <>
+      <Button>
+        <span data-agent-secret="">Restricted Button</span>
+      </Button>
+      <Tabs
+        label="Zones"
+        tabs={[
+          {
+            content: (
+              <Field label="Zone field">
+                <input defaultValue="" />
+              </Field>
+            ),
+            key: "zone",
+            label: (
+              <span data-agent-secret="">
+                Restricted Zone
+              </span>
+            ),
+          },
+          {
+            content: <p>Open lines</p>,
+            key: "open",
+            label: "Open",
+          },
+        ]}
+      />
+      <Button>Allowed</Button>
+    </>,
+  )
+
+  const seen: [string, string][] = []
+
+  const canRead = ({
+    component,
+    label,
+    place,
+  }: AgentReadContext) => {
+    seen.push([
+      component,
+      place ? `${label} @ ${place}` : label,
+    ])
+
+    return (
+      label !== "Restricted Button" &&
+      place !== "Restricted Zone"
+    )
+  }
+
+  const entries = readEntries(page.bridge({ canRead }))
+
+  // The policy got the page's names, not the empty output forms.
+  expect(seen).toEqual(
+    expect.arrayContaining([
+      ["Button", "Restricted Button"],
+      ["Field", "Zone field @ Restricted Zone"],
+    ]),
+  )
+
+  expect(
+    entries.map(({ component, label }) => [
+      component,
+      label,
+    ]),
+  ).toEqual([
+    ["Tabs", "Zones"],
+    ["Button", "Allowed"],
+  ])
+
+  // Without a policy, both stay, and no output holds the private words.
+  const open = page.bridge()
+
+  expect(
+    readEntries(open).map(({ component }) => component),
+  ).toEqual(["Button", "Field", "Tabs", "Button"])
+
+  expect(
+    await readEveryOutput(open, ["Zones", "Zone field"]),
+  ).not.toMatch(/Restricted/)
+
+  await page.unmount()
+})
+
+test("a stock choice label that spells a secret field's error is withheld", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field error="Code 5150 expired" label="Access code">
+        <input defaultValue="" type="password" />
+      </Field>
+      <SegmentedControl
+        items={[
+          { label: "List", value: "list" },
+          { label: "Code 5150 expired", value: "echo" },
+        ]}
+        label="View"
+        selectedValue="list"
+      />
+      <Field
+        description="Code 5150 expired"
+        error="Code 5150 expired"
+        label="Echo"
+      >
+        <input defaultValue="" />
+      </Field>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  const entries = readEntries(bridge)
+
+  expect(
+    entries
+      .find((entry) => entry.label === "View")
+      ?.choices?.map((choice) => choice.label),
+  ).toEqual(["List"])
+
+  const echo = entries.find(
+    (entry) => entry.label === "Echo",
+  )
+
+  expect(echo).toBeDefined()
+
+  expect(echo).not.toHaveProperty("description")
+
+  expect(echo).not.toHaveProperty("error")
+
+  expect(
+    await readEveryOutput(bridge, ["View", "Echo"]),
+  ).not.toMatch(/5150/)
+
+  await page.unmount()
+})
+
+test("a label in a later masked panel that names an earlier stock tab withholds that tab, and the page reads the same every time", async () => {
+  const later = (tabId: string) => (
+    <Tabs
+      label="Vault tabs"
+      tabs={[
+        {
+          content: (
+            // The later tab bar's value is a hidden choice, so this
+            // panel is masked only once that bar is read.
+            <label htmlFor={tabId}>Extra 4545</label>
+          ),
+          key: "vault",
+          label: <span data-agent-hidden="">Vault</span>,
+        },
+        {
+          content: <p>Other</p>,
+          key: "other",
+          label: "Other",
+        },
+      ]}
+    />
+  )
+
+  const earlier = (
+    <Tabs
+      label="Bay"
+      tabs={[
+        {
+          content: <p>Settings lines</p>,
+          key: "settings",
+          label: "Settings",
+        },
+        {
+          content: <p>Log lines</p>,
+          key: "log",
+          label: "Log",
+        },
+      ]}
+    />
+  )
+
+  const page = await renderForAgent(
+    <>
+      {earlier}
+      {later("none")}
+    </>,
+  )
+
+  const tabId =
+    page.container.querySelector('[role="tab"]')?.id ?? ""
+
+  expect(tabId).not.toBe("")
+
+  await page.rerender(
+    <>
+      {earlier}
+      {later(tabId)}
+    </>,
+  )
+
+  let policyCalls = 0
+
+  const bridge = page.bridge({
+    canRead: () => {
+      policyCalls += 1
+
+      return true
+    },
+  })
+
+  const reads = [
+    bridge.snapshot(),
+    bridge.snapshot(),
+    bridge.snapshot(),
+  ]
+
+  // Each read made one pass: one policy call per entry.
+  expect(policyCalls).toBe(3 * 2)
+
+  expect(JSON.stringify(reads[1])).toBe(
+    JSON.stringify(reads[0]),
+  )
+
+  expect(JSON.stringify(reads[2])).toBe(
+    JSON.stringify(reads[0]),
+  )
+
+  const entries = readEntries(bridge)
+
+  expect(
+    entries.map(({ component, label }) => [
+      component,
+      label,
+    ]),
+  ).toEqual([
+    ["Tabs", "Bay"],
+    ["Tabs", "Vault tabs"],
+  ])
+
+  // The tab its label in the masked panel names is withheld, and so
+  // is the value it is.
+  expect(
+    entries
+      .find((entry) => entry.label === "Bay")
+      ?.choices?.map((choice) => choice.label),
+  ).toEqual(["Log"])
+
+  const found = await bridge.query({ within: "Bay" })
+
+  expect(Array.isArray(found)).toBe(true)
+
+  expect(
+    await readEveryOutput(bridge, ["Bay", "Vault tabs"]),
+  ).not.toMatch(/4545|Settings/)
+
+  await page.unmount()
+})
+
+test("a stock field's own description and error stay, and text an outside aria-describedby id points at never appears", async () => {
+  const page = await renderForAgent(
+    <>
+      <p id="external-note">External 3030</p>
+      {/* The rest props are the control's, and `aria-describedby` is
+          merged with the field's own ids. */}
+      <Field
+        aria-describedby="external-note"
+        description="Own help"
+        error="Own error"
+        label="Mixed"
+      >
+        <input defaultValue="" />
+      </Field>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  const mixed = readEntries(bridge).find(
+    (entry) => entry.label === "Mixed",
+  )
+
+  expect(mixed).toMatchObject({
+    description: "Own help",
+    error: "Own error",
+  })
+
+  // The control does list all three ids.
+  expect(
+    page.container
+      .querySelector("input")
+      ?.getAttribute("aria-describedby")
+      ?.split(" "),
+  ).toContain("external-note")
+
+  expect(
+    await readEveryOutput(bridge, ["Mixed", "External"]),
+  ).not.toMatch(/External|3030/)
 
   await page.unmount()
 })

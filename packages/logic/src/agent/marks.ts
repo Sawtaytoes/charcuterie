@@ -196,8 +196,8 @@ type PageLog = {
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
   isInconsistent: boolean
-  /** The elements of the masked places found so far: see `noteMaskedPlace`. */
-  maskedPlaces: Set<AgentElement>
+  /** Each tracked control's parts, by its element: see `noteControlParts`. */
+  parts: Map<AgentElement, readonly AgentElement[]>
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
   /** The closed roots the read's regions name, resolved once. */
@@ -253,33 +253,24 @@ export const getHiddenTexts = (): ReadonlySet<string> =>
   log?.hiddenTexts ?? new Set()
 
 /**
- * Notes, for the rest of the read, a masked place's element: a place
- * under an owner whose value no output shows, or a hidden one. An own
- * name source outside a control that sits inside it withholds the
- * control's name whole. The read notes each one right after its owner
- * is read, before any entry under that owner. Outside a read, it does
- * nothing.
+ * Notes, for the rest of the read, the description and error elements
+ * a tracked control's component renders for it, by the control's
+ * element. A read that finds the control secret keeps all of their
+ * text private, with no page callback. Called from the control's
+ * `getElement`. Outside a read, it does nothing.
  */
-export const noteMaskedPlace = (element: AgentElement) => {
-  log?.maskedPlaces.add(element)
-}
-
-const NEVER = () => false
-
-/**
- * Whether an element is a masked place's, as the running read knows
- * it. Bound to the read, so the check at its end asks the same set;
- * outside a read, no element is.
- */
-export const getMaskedPlaceCheck = (): ((
+export const noteControlParts = (
   element: AgentElement,
-) => boolean) => {
-  const current = log
-
-  return current
-    ? (element) => current.maskedPlaces.has(element)
-    : NEVER
+  parts: readonly AgentElement[],
+) => {
+  log?.parts.set(element, parts)
 }
+
+const NO_PARTS: readonly AgentElement[] = []
+
+/** The parts the running read noted for a control's element. */
+export const getControlParts = (element: AgentElement) =>
+  log?.parts.get(element) ?? NO_PARTS
 
 /** What the read noted when it named an element. */
 export type NotedName = {
@@ -289,10 +280,16 @@ export type NotedName = {
   isFromLabels: boolean
   /**
    * It points at a source that is not its own, or an own source outside
-   * it sits in a secret, hidden, or masked region, so it is withheld
-   * whole: see `names.ts`.
+   * it sits under a secret or hidden mark it is not under, so it is
+   * withheld whole: see `names.ts`.
    */
   isWithheld: boolean
+  /**
+   * The elements between each own source outside the element and the
+   * element's own chain. The engine withholds the name's output form
+   * when one is a masked place, once every masked place is known.
+   */
+  maskSources: readonly AgentElement[]
   /** The name as the page gives it, private text included. */
   pageText: string
   /** The name an agent may see. */
@@ -489,8 +486,8 @@ export const watchPage = <Value>(
     first: new Map(),
     hiddenTexts: new Set(),
     isInconsistent: false,
-    maskedPlaces: new Set(),
     others: new Map(),
+    parts: new Map(),
     roots: [],
   }
 

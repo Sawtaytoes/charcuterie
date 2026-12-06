@@ -1,5 +1,6 @@
 import type { Ref } from "react"
 
+import { noteControlParts } from "../marks.ts"
 import {
   readAgentControlText,
   readAgentMark,
@@ -299,7 +300,18 @@ export const CONTROL_TRACKING: Pick<
 
         // One that is missing fails closed: the read withholds the
         // entry rather than read it without its marks.
-        return requireElement()
+        const own = requireElement()
+
+        // A read that finds the control secret keeps all of its
+        // description's and error's text private, never reading it.
+        noteControlParts(
+          own,
+          [description, error].filter(
+            (part) => part !== undefined,
+          ),
+        )
+
+        return own
       },
       getError: () => readPartText(requireElement(), error),
       getHasError: () => error !== undefined,

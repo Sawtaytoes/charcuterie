@@ -55,13 +55,16 @@ import { agentDescriptorKeys } from "./descriptorKeys.ts"
 import type { NotedName } from "./marks.ts"
 import {
   captureNames,
+  getControlParts,
   getDomMarks,
   getHiddenTexts,
-  noteMaskedPlace,
   setReadRoots,
   watchPage,
 } from "./marks.ts"
-import { noteHiddenFragments } from "./names.ts"
+import {
+  noteHiddenFragments,
+  notePrivateFragments,
+} from "./names.ts"
 import type {
   AgentChoice,
   AgentElement,
@@ -284,12 +287,20 @@ type PassReader = {
    */
   noteHiddenFragments: (record: AgentNodeRecord) => void
   /**
-   * Notes a masked place's element for the rest of the pass: an own
-   * name source outside a control that sits inside it withholds the
-   * control's name. An element that cannot be read gives nothing, as
-   * for `noteHiddenFragments`.
+   * Notes a masked place's element for the rest of the pass. Output
+   * whose own sources outside its control sit inside one is withheld
+   * when the pass finishes, once every masked place is known. An
+   * element that cannot be read gives nothing, as for
+   * `noteHiddenFragments`.
    */
   noteMasked: (record: AgentNodeRecord) => void
+  /** Whether an element is a masked place's, as noted so far. */
+  getIsMaskedPlace: (element: AgentElement) => boolean
+  /**
+   * Keeps all of the text of a secret entry's tracked description and
+   * error private, with no page callback: see `notePrivateFragments`.
+   */
+  notePrivateParts: (record: AgentNodeRecord) => void
   getRow: (record: AgentNodeRecord) => RowRead
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
@@ -307,43 +318,59 @@ type RowRead = { rowKey: string; rowLabel?: string }
  */
 type PlaceLabel = {
   isWithheld: boolean
+  /** See `NamedText`. */
+  maskSources: readonly AgentElement[]
   page: string
   text: string
 }
 
 const NO_PLACE_LABEL: PlaceLabel = {
   isWithheld: false,
+  maskSources: [],
   page: "",
   text: "",
 }
 
 /**
+ * What a callback that may read names gave: see `toNamedText`.
+ * `maskSources` are the elements every name it read depends on lying
+ * outside a masked place: see `NotedName` in `marks.ts`.
+ */
+type NamedText = PlaceLabel
+
+/**
  * What a callback that may read names gave: its text, unless a name it
- * read is withheld, and the page form of that text. The last name read
- * decides.
+ * read is withheld, and the page form of that text, from the same call.
+ * The last name read whose text it is decides the page form, an empty
+ * one included: a name whose every word is private shows as `""`, and
+ * the policy still sees the page's name.
  */
 const toNamedText = (
   names: readonly NotedName[],
   text: string,
-) => {
+): NamedText => {
   const read = [...names].reverse()
+
+  const maskSources = names.flatMap(
+    (name) => name.maskSources,
+  )
 
   const withheld = read.find((name) => name.isWithheld)
 
   if (withheld) {
     return {
       isWithheld: true,
+      maskSources,
       page: withheld.pageText,
       text: "",
     }
   }
 
-  const named = read.find(
-    (name) => name.text !== "" && name.text === text,
-  )
+  const named = read.find((name) => name.text === text)
 
   return {
     isWithheld: false,
+    maskSources,
     page: named ? named.pageText : text,
     text,
   }
@@ -417,6 +444,8 @@ const createPassReader = (
   >()
 
   const shown = new Map<AgentNodeRecord, Attempt<boolean>>()
+
+  const maskedPlaces = new Set<AgentElement>()
 
   const placeLabels = new Map<
     AgentNodeRecord,
@@ -533,10 +562,25 @@ const createPassReader = (
         const element = getElement(record)
 
         if (element) {
-          noteMaskedPlace(element)
+          maskedPlaces.add(element)
         }
       } catch {
         // Nothing to keep: see `PassReader`.
+      }
+    },
+    getIsMaskedPlace: (element) =>
+      maskedPlaces.has(element),
+    notePrivateParts: (record) => {
+      try {
+        const element = getElement(record)
+
+        for (const part of element
+          ? getControlParts(element)
+          : []) {
+          notePrivateFragments(part)
+        }
+      } catch {
+        // Nothing to keep: the entry is withheld for that already.
       }
     },
     getRow: (record) =>
@@ -858,6 +902,11 @@ const copyTransitions = (
 type Classified = {
   /** Read once, here; `undefined` when the entry's choices are never read. */
   choices: Attempt<AgentChoice[]> | undefined
+  /**
+   * The names its element and its choices read, so the pass can
+   * withhold a choice whose name depends on a masked place.
+   */
+  choiceNames: readonly NotedName[]
   isHidden: boolean
   isSecret: boolean
   name: Attempt<NameRead>
@@ -883,8 +932,10 @@ const classifyEntry = (
   hiddenPhrases: Set<string>,
 ): Unnamed => {
   // Before any other callback of this entry or its places, so
-  // nothing runs between its element and its fields.
-  const descriptor = pass.getView(record)
+  // nothing runs between its element and its fields. A composite may
+  // name its choices here, as `Accordion` does.
+  const { names: viewNames, value: descriptor } =
+    captureNames(() => pass.getView(record))
 
   const marks = readMarks(record, pass)
 
@@ -904,14 +955,23 @@ const classifyEntry = (
     }
   }
 
+  // A secret's tracked description and error are never read, so all of
+  // their text is private: free text elsewhere that spells it is
+  // withheld.
+  if (isSecret) {
+    pass.notePrivateParts(record)
+  }
+
   // Read once, for every use: a list that changed between two calls
   // could show a choice that one call hid. A secret's are never read.
-  const choices =
-    isHidden || !isSecret
-      ? attempt(() =>
-          copyChoices(descriptor.getChoices?.() ?? []),
-        )
-      : undefined
+  const { names: listNames, value: choices } = captureNames(
+    () =>
+      isHidden || !isSecret
+        ? attempt(() =>
+            copyChoices(descriptor.getChoices?.() ?? []),
+          )
+        : undefined,
+  )
 
   // A secret's choices are never read, and a list that failed may
   // have read only some names, so the names they would read from the
@@ -940,6 +1000,7 @@ const classifyEntry = (
   }
 
   return {
+    choiceNames: [...viewNames, ...listNames],
     choices,
     isHidden,
     isSecret,
@@ -1005,6 +1066,8 @@ type NameRead = {
    * shows any of it: see `names.ts`.
    */
   isWithheld: boolean
+  /** See `NamedText`. */
+  maskSources: readonly AgentElement[]
   /**
    * The name as the page gives it, for `canRead` alone: the same, but
    * with private text in it.
@@ -1024,6 +1087,7 @@ const readName = (
       return {
         isComputed: false,
         isWithheld: false,
+        maskSources: [],
         pageText: label,
         text: label,
       }
@@ -1056,6 +1120,7 @@ const readName = (
         own.isFromLabels
       ),
       isWithheld: named.isWithheld,
+      maskSources: named.maskSources,
       pageText: named.page,
       text: named.text,
     }
@@ -1114,9 +1179,15 @@ type ValueFacts = {
  * guard and the scrubber, which need every entry classified first.
  */
 type Draft = ValueFacts & {
+  /** See `Classified`. */
+  choiceNames: readonly NotedName[]
   choices: readonly AgentChoice[]
   description: Attempt<string | undefined>
+  /** See `NamedText`. */
+  descriptionMasks: readonly AgentElement[]
   errorText: Attempt<string | undefined>
+  /** See `NamedText`. */
+  errorMasks: readonly AgentElement[]
   fixed: Fixed
   hasError: Attempt<boolean>
   hasReadFailure: boolean
@@ -1145,6 +1216,7 @@ type Draft = ValueFacts & {
  */
 const readEntry = (
   {
+    choiceNames,
     choices: classifiedChoices,
     isSecret,
     name,
@@ -1314,14 +1386,20 @@ const readEntry = (
   )
 
   // A secret's error is a fact: `getHasError`, or the presence of
-  // text that is then dropped. Never the text.
-  const errorText = isSecret
-    ? ({ isOk: true, value: undefined } as const)
-    : attempt(
-        () =>
-          String(descriptor.getError?.() ?? "").trim() ||
-          undefined,
-      )
+  // text that is then dropped. Never the text. The names each text
+  // read are kept, so the pass can withhold it once every masked place
+  // is known.
+  const { names: errorNames, value: errorText } =
+    captureNames(() =>
+      isSecret
+        ? ({ isOk: true, value: undefined } as const)
+        : attempt(
+            () =>
+              String(
+                descriptor.getError?.() ?? "",
+              ).trim() || undefined,
+          ),
+    )
 
   // A secret says only `getHasError`. Its `getError` is never called.
   const hasError = isSecret
@@ -1332,14 +1410,17 @@ const readEntry = (
           errorText.isOk && errorText.value !== undefined,
       } as const)
 
-  const description = isSecret
-    ? ({ isOk: true, value: undefined } as const)
-    : attempt(
-        () =>
-          String(
-            descriptor.getDescription?.() ?? "",
-          ).trim() || undefined,
-      )
+  const { names: descriptionNames, value: description } =
+    captureNames(() =>
+      isSecret
+        ? ({ isOk: true, value: undefined } as const)
+        : attempt(
+            () =>
+              String(
+                descriptor.getDescription?.() ?? "",
+              ).trim() || undefined,
+          ),
+    )
 
   const isDisabled = attempt(
     () => descriptor.getIsDisabled?.() === true,
@@ -1375,8 +1456,15 @@ const readEntry = (
   ]
 
   return {
+    choiceNames,
     choices: visible,
     description,
+    descriptionMasks: descriptionNames.flatMap(
+      (one) => one.maskSources,
+    ),
+    errorMasks: errorNames.flatMap(
+      (one) => one.maskSources,
+    ),
     errorText,
     fixed: fixed.value,
     hasError,
@@ -1411,22 +1499,36 @@ const getHasHiddenText = (
 /**
  * Pass three, once every entry is classified and every name read:
  * names, places, and content made safe with the pass's whole text
- * guard and scrubber.
+ * guard and scrubber, and with every masked place known.
  *
- * A value, or a choice's value, that spells hidden text a name left
- * out in this pass is withheld, and the public label stays. A choice
- * keyed `private-record` whose name is `General` plus a hidden
- * `private-record` shows `General` only. This decides nothing about
- * places: what a place shows is a name, which holds no hidden text.
+ * **Masks.** A name, place label, description, error, or choice label
+ * whose own source outside its control sits inside a masked place is
+ * withheld here, not while it is read: a place masked by an owner read
+ * later in the pass then changes nothing an earlier read sampled, and
+ * every callback still runs once.
+ *
+ * **Private echoes.** Each read keeps the private text it left out:
+ * text under `data-agent-secret` or `data-agent-hidden`, and all of a
+ * secret entry's tracked description and error. A value, a choice's
+ * value or label, a description, an error, or a place label that
+ * spells any of it, as whole words or as all of it, is withheld, and
+ * the public name stays. A choice keyed `private-record` whose name is
+ * `General` plus a hidden `private-record` shows `General` only. Plain
+ * text a name declined to borrow is not private, and blanks nothing.
  */
 const finishEntry = (
   draft: Draft,
   {
+    getIsMasked,
     guard,
     hiddenTexts,
     history,
     scrub,
   }: {
+    /** Whether any of these sources sits inside a masked place. */
+    getIsMasked: (
+      sources: readonly AgentElement[],
+    ) => boolean
     guard: TextGuard
     hiddenTexts: readonly string[]
     history: PassHistory
@@ -1434,8 +1536,6 @@ const finishEntry = (
   },
 ): ReadableEntry => {
   const {
-    description,
-    errorText,
     fixed,
     isSecret,
     name,
@@ -1446,27 +1546,92 @@ const finishEntry = (
     value,
   } = draft
 
+  // Free text that depends on a masked place, or spells private text,
+  // is left out. An error's presence stays: `hasError` is a fact.
+  const keepText = (
+    text: Attempt<string | undefined>,
+    masks: readonly AgentElement[],
+  ): Attempt<string | undefined> =>
+    text.isOk &&
+    text.value !== undefined &&
+    (getIsMasked(masks) ||
+      getHasHiddenText(text.value, hiddenTexts))
+      ? { isOk: true, value: undefined }
+      : text
+
+  const description = keepText(
+    draft.description,
+    draft.descriptionMasks,
+  )
+
+  const errorText = keepText(
+    draft.errorText,
+    draft.errorMasks,
+  )
+
   const ownSecrets = [...history.getOwn(record.node)]
 
   const plainName = toPlainText(name.text)
 
   const isNameWithheld =
     name.isWithheld ||
+    getIsMasked(name.maskSources) ||
     (isSecret &&
       ownSecrets.some((secret) =>
         plainName.includes(toPlainText(secret)),
       )) ||
     (name.isComputed && guard.isUnsafeName(name.text))
 
+  // A place label that depends on a masked place, or spells private
+  // text, is withheld as one whose own read withheld it.
+  const shownPlaces = draft.shownPlaces.map((one) =>
+    !one.isWithheld &&
+    one.text !== "" &&
+    (getIsMasked(one.maskSources) ||
+      getHasHiddenText(one.text, hiddenTexts))
+      ? { ...one, isWithheld: true, text: "" }
+      : one,
+  )
+
+  // A choice label that depends on a masked place, or spells private
+  // text, is withheld with its choice, as a hidden choice is: its
+  // value is withheld too when it is selected.
+  const maskedChoiceLabels = new Set(
+    draft.choiceNames
+      .filter(
+        (one) =>
+          one.text !== "" && getIsMasked(one.maskSources),
+      )
+      .map((one) => one.text),
+  )
+
+  const getIsChoiceWithheld = (choice: AgentChoice) =>
+    maskedChoiceLabels.has(choice.label) ||
+    getHasHiddenText(choice.label, hiddenTexts)
+
+  const choices = draft.choices.filter(
+    (choice) => !getIsChoiceWithheld(choice),
+  )
+
+  const hiddenChoiceValues =
+    choices.length === draft.choices.length
+      ? draft.hiddenChoiceValues
+      : new Set([
+          ...draft.hiddenChoiceValues,
+          ...draft.choices
+            .filter(getIsChoiceWithheld)
+            .map((choice) => choice.value),
+        ])
+
   // A place whose label is withheld adds nothing to the path, and the
   // path says so.
-  const isPlaceLabelWithheld = draft.shownPlaces.some(
+  const isPlaceLabelWithheld = shownPlaces.some(
     (one) => one.isWithheld,
   )
 
   // Each name was safe alone; the path is checked whole. The places
   // above a masking owner stay, so a step can still name them.
-  const place = draft.shownPlaces
+  const place = shownPlaces
     .map(({ text }) => text)
     .filter((text) => text !== "")
     .map(scrub)
@@ -1493,7 +1658,7 @@ const finishEntry = (
     )
 
   return {
-    choices: draft.choices.map((choice) => ({
+    choices: choices.map((choice) => ({
       label: scrub(choice.label),
       // The published shape keeps `value` a string: a withheld one
       // reads as `REDACTED`, beside `isValueWithheld`.
@@ -1517,7 +1682,7 @@ const finishEntry = (
     hasHiddenTextInValue,
     hasOpener: fixed.hasOpener,
     hasReadFailure: draft.hasReadFailure,
-    hiddenChoiceValues: draft.hiddenChoiceValues,
+    hiddenChoiceValues,
     isChoiceListUnknown: draft.isChoiceListUnknown,
     isClearable: fixed.isClearable,
     // A state that cannot be read offers no verbs.
@@ -1682,11 +1847,12 @@ const readPass = (
   // read at once. Then each place under an entry whose value no output
   // shows, or a hidden one, is masked: its label is never read under
   // the default policy, so the hidden text it would read, such as a
-  // panel heading's, is kept from the place's element instead, and an
-  // own name source inside it names no control outside it. Noted
-  // before any entry under that entry is read, and decided from pass
-  // one, never from the policy, so what a value must not spell, and
-  // what a name may say, never depends on it.
+  // panel heading's, is kept from the place's element instead. Text
+  // whose own source outside its control sits inside it is withheld
+  // when the pass finishes, once every masked place is known, so a
+  // place masked late changes nothing an earlier read sampled. Decided
+  // from pass one, never from the policy, so what a value must not
+  // spell, and what a name may say, never depends on it.
   const unnamed: Unnamed[] = []
 
   for (const record of byDepth) {
@@ -1728,7 +1894,11 @@ const readPass = (
     hiddenPhrases,
   )
 
+  // Every masked place is known now: a name, or any free text, whose
+  // own source outside its control sits in one is withheld here.
   const finishing = {
+    getIsMasked: (sources: readonly AgentElement[]) =>
+      sources.some(pass.getIsMaskedPlace),
     guard,
     hiddenTexts: [...getHiddenTexts()],
     history,
