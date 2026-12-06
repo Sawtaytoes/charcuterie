@@ -291,6 +291,44 @@ const SectionTabs = () => {
 }
 ```
 
+## useBuiltAgentEntry
+
+Register one control as `useAgentEntry` does, from a function that builds the descriptor. Inside a provider, the function runs once a render. Outside a provider, it never runs, so a component that renders without a provider builds no descriptor and no callbacks. `useAgentEntry` never calls its descriptor, even a descriptor that is a function.
+
+```tsx
+const SaveButton = ({ label }: { label: string }) => {
+  useBuiltAgentEntry(() => ({
+    component: "Button",
+    kind: "button",
+    label,
+    ownership: "dom",
+  }))
+  return <button type="button">{label}</button>
+}
+```
+
+## useBuiltAgentEntryNode
+
+Register one control as `useAgentEntryNode` does, from a function that builds the descriptor, and get its node back. The function runs once a render inside a provider and never outside one. Outside a provider, the node is `null`.
+
+```tsx
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
+
+const SectionTabs = ({ label }: { label: string }) => {
+  const owner = useBuiltAgentEntryNode(() => ({
+    component: "Tabs",
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+  }))
+  return (
+    <AgentOwnedPlaceScope getLabel={() => "Billing"} owner={owner}>
+      <p>Card number</p>
+    </AgentOwnedPlaceScope>
+  )
+}
+```
+
 ## AgentCompositeScope
 
 Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The descriptor's `getElement` is required: it is the composite's anchor, such as its trigger's element, and the whole entry takes the marks around it. A composite whose anchor is missing or `null` is withheld. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.

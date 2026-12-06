@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,724 bytes gzip after its eighth review (1,527 after the fifth, 1,247 before the first). Phase 5a's size pass brought it to 1,018 bytes gzip: 260 in the seam and 758 in the components' own code.** See "What changed when phase 5a was built" | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,724 bytes gzip after its eighth review (1,527 after the fifth, 1,247 before the first). Phase 5a's size pass brought it to 1,014 bytes gzip, after its first review's fixes.** See "What changed when phase 5a was built" | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -1568,7 +1568,7 @@ Building the component-owned kinds changed these details. None changes a decisio
    first review measured 596 bytes in the seam's registration and place code, and none in the name delegate. The
    composed-tree walk for marks is installed by the engine, so it is not in that build.
    Accepted for now. **Phase 5 must** include a size pass on the seam. Phase 5a did: the
-   same build is 316,456 bytes and 99,627 bytes gzip, +1,018 bytes gzip. See "What changed
+   same build is 316,437 bytes and 99,623 bytes gzip, +1,014 bytes gzip. See "What changed
    when phase 5a was built".
 10. **The `ui` browser suites prebundle the seam.** `ui` now imports
     `@charcuterie/logic/agent/react`, and the agent tests import `@charcuterie/logic/agent`.
@@ -1618,27 +1618,46 @@ decision.
 1. **The provider brings its own work.** A page that renders no provider no longer loads the
    live descriptor, the descriptor keys, the node bookkeeping, the owned place scope, the
    marks context, or the element maps.
-   - `AgentRegistryProvider` puts that work on the scope it makes, and every scope below
-     carries it. `useAgentEntry`, `useAgentEntryNode`, and `AgentOwnedPlaceScope` reach it
-     only through a scope. The scope type is internal, so no published type changes.
+   - `AgentRegistryProvider` installs that work, `AgentProvidedSeam`, in one module slot when
+     it renders, which is before anything below it reads a scope, as `createAgentBridge`
+     installs the name computation. `useAgentEntry`, `useAgentEntryNode`, and
+     `AgentOwnedPlaceScope` read the slot only where a scope exists. The scope's shape is
+     unchanged, so every published return type that names it is unchanged too.
    - `AgentOwnedPlaceScope` outside a provider renders its children and registers nothing.
      Inside one, it renders the place the provider brought, so adding or removing a provider
      above it remounts its children. Its published return type is unchanged.
    - `AgentMarksContext` has its own module, since only a region and a provider read it.
    - `providerOnlyCode.test.ts` pins the module graph: what a component's registration
      reaches through value imports is six small modules, and the provider reaches the rest.
+     It reads the source from a fixed list of roots, so it does not see a new import in a
+     `ui` file, and a harmless module split can fail it. A production build is the direct
+     check, and it is not in CI: built with Vite, a page that renders `Tabs`, `Accordion`,
+     `RadioGroup`, and `SegmentedControl` with no provider has no code from
+     `descriptorKeys`, `elementTracking`, `liveDescriptor`, `providedSeam`, `usePlaceScope`,
+     or `useScopeNode`, and the same page inside a provider has code from all six. Run once
+     for the first review's fixes.
 2. **Element tracking moved into the seam.** `trackAgentElement` and `requireAgentElement`
    are new exports of `@charcuterie/logic/agent/react`. They hold an element by ref, under its
    entry's node, its instance's id, and its key, as `ui` did. The provider installs the maps
-   when it renders, which is before anything below it can have a node, as `createAgentBridge`
-   installs the name computation. Without a provider, nothing is installed, and both throw.
-3. **A descriptor can be built only inside a provider.** `useAgentEntry` and
-   `useAgentEntryNode` also take a function that returns the descriptor. A provider calls it
-   once a render; with no provider, nothing calls it. `Tabs`, `Accordion`, `RadioGroup`, and
+   with the rest of its work. Without a provider, nothing is installed, and both throw. A ref
+   callback removes its element on either detach: React 19 calls the cleanup it returns, and
+   React 18 calls it with `null`. `ui` still exports both from `src/agentNames.ts`, where
+   4.32.0 exported them, as the seam's.
+3. **A descriptor can be built only inside a provider.** `useBuiltAgentEntry` and
+   `useBuiltAgentEntryNode` take a function that returns the descriptor. A provider calls it
+   once a render; with no provider, nothing calls it. `useAgentEntry` and `useAgentEntryNode`
+   keep their published signatures and never call their descriptor, even one that is a
+   function with the descriptor's fields. `Tabs`, `Accordion`, `RadioGroup`, and
    `SegmentedControl` pass one, so outside a provider they build no descriptor and no
    callback, as the eighth review asked of `Accordion`. The hooks are unchanged: one context
    read, one ref, and two layout effects. `agentOptOut.test.tsx` checks that each component
    passes a function and that nothing calls it without a provider.
+   - **The bar is no agent work beyond the code before the bridge (`afbd7f6`).** `Tabs`,
+     `RadioGroup`, and `SegmentedControl` track their tabs' or options' elements to move
+     focus, with a closure and a ref callback for each item and a map write, as they did
+     before the bridge. `agentOptOut.test.tsx` lists that focus tracking as its baseline
+     exemptions, and checks each component's hooks, item props, ref callbacks, and map
+     writes against the bar.
 4. **Smaller code in what remains.** One `requireAgentPart` in `ui` throws for every missing
    part, with the same message the seam uses. `readAgentName` returns a new hidden name before
    a bridge exists instead of a frozen shared one. `Accordion` reads its sections inside its
@@ -1658,7 +1677,8 @@ decision.
    | One shared message, no frozen name | | 99,642 | +1,033 |
    | `Accordion` capture read in `getElement` | | 99,635 | +1,026 |
    | Refs and section props left out with `&&` | | 99,628 | +1,019 |
-   | Phase 5a, as merged | 316,456 | 99,627 | **+1,018** |
+   | Phase 5a, first draft | 316,456 | 99,627 | +1,018 |
+   | After the first review's fixes | 316,437 | 99,623 | **+1,014** |
 
    | Part | Phase 4 | Phase 5a |
    | --- | --- | --- |
@@ -1666,6 +1686,9 @@ decision.
    | `ui`'s element maps | 135 | 0 |
    | The components' own code: descriptors, place wiring, `Accordion`'s `label` group | 833 | 758 |
    | Total | 1,724 | 1,018 |
+
+   The parts were measured on the first draft. After the first review's fixes, the total is
+   1,014.
 
    The target was under 1,024 bytes gzip. The rest is the components' own code. Moving more
    of it would need a declarative descriptor that the provider reads, which is a larger API
@@ -1683,6 +1706,18 @@ decision.
    element. It calls no page callback for it but the `getElement` the pass reads anyway, so a
    masked label getter is still never called. A value elsewhere that spells that text is
    withheld. A name read from outside both elements is not covered; this is a backstop too.
+   - Every masked place is read, whether or not an entry is registered under it, so an empty
+     panel's hidden heading counts too.
+   - A descendant with its own `aria-label` or `alt` stands for its content in a name, but not
+     here: the walk goes on below it, so hidden text under a named wrapper counts too.
+8. **The first review's other fixes.**
+   - The entry's node in each registry is kept in a module `WeakMap` keyed by its latest-ref,
+     not on the ref. React's development server renderer seals the objects `useRef` returns,
+     so adding a field threw on a server render inside a provider, as in 2.15.0.
+   - Fixtures pin what 2.15.0 and 4.32.0 published: a scope value built from `composite`,
+     `parent`, and `registry` for each scope's return type, `Parameters<typeof
+     useAgentEntry>[0]["kind"]` for both entry hooks, and the element tracking at `ui`'s source
+     path.
 
 ## Sources
 

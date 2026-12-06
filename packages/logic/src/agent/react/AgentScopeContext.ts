@@ -34,11 +34,13 @@ export type AgentEntryRef = {
 }
 
 /**
- * The work the seam's hooks do only inside a provider. The provider
- * puts it on the scope it makes, and every scope below carries it on,
- * so `useAgentEntry`, `useAgentEntryNode`, and `AgentOwnedPlaceScope`
- * reach it only through a scope: a page that renders no provider never
- * loads the live descriptor, the node bookkeeping, or the place scope.
+ * The work the seam does only inside a provider: the place scope, the
+ * node bookkeeping, the registration, and the element tracking.
+ * `AgentRegistryProvider` installs it when it renders, which is before
+ * anything below it reads a scope, so `useAgentEntry`,
+ * `AgentOwnedPlaceScope`, and `trackAgentElement` reach it only where
+ * a scope exists, and a page that renders no provider never loads it,
+ * as it never loads the name computation.
  */
 export type AgentProvidedSeam = {
   /** The place `AgentOwnedPlaceScope` renders inside a provider. */
@@ -62,6 +64,39 @@ export type AgentProvidedSeam = {
     latest: AgentEntryRef,
     node: AgentNode | null,
   ) => () => void
+  /** See `requireAgentElement`. */
+  requireElement: (
+    node: AgentNode | null,
+    instanceId: string,
+    key: string,
+  ) => Element
+  /** See `trackAgentElement`. */
+  trackElement: (
+    node: AgentNode,
+    instanceId: string,
+    key: string,
+  ) => (element: Element | null) => (() => void) | undefined
+}
+
+let provided: AgentProvidedSeam | null = null
+
+export const installProvidedSeam = (
+  seam: AgentProvidedSeam,
+) => {
+  provided = seam
+}
+
+/**
+ * The installed seam. None means no provider has rendered, which a
+ * scope or a node rules out. Its message is `@charcuterie/ui`'s for
+ * any missing part, so a page that loads both pays for the words once.
+ */
+export const readProvidedSeam = (): AgentProvidedSeam => {
+  if (!provided) {
+    throw new Error("An agent read is missing a part.")
+  }
+
+  return provided
 }
 
 /**
@@ -73,8 +108,6 @@ export type AgentScope = {
   composite: AgentCompositeSink | null
   parent: AgentNode | null
   registry: AgentRegistry
-  /** What only a provider's page pays for. */
-  seam: AgentProvidedSeam
 }
 
 export const AgentScopeContext =

@@ -13,9 +13,10 @@ import {
   NO_MARKS,
 } from "./AgentMarksContext.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
-import { AgentScopeContext } from "./AgentScopeContext.ts"
-import { installElementTracking } from "./agentElements.ts"
-import { ELEMENT_TRACKING } from "./elementTracking.ts"
+import {
+  AgentScopeContext,
+  installProvidedSeam,
+} from "./AgentScopeContext.ts"
 import { PROVIDED_SEAM } from "./providedSeam.ts"
 import { useScopeNode } from "./useScopeNode.ts"
 import { useSeamLayoutEffect } from "./useSeamEffects.ts"
@@ -56,9 +57,9 @@ export const AgentRegistryProvider = ({
   children,
   registry,
 }: AgentRegistryProviderProps) => {
-  // Before anything below can have a node, and only on a page that
-  // renders a provider: see `trackAgentElement`.
-  installElementTracking(ELEMENT_TRACKING)
+  // Before anything below reads a scope, and only on a page that
+  // renders a provider: see `AgentProvidedSeam`.
+  installProvidedSeam(PROVIDED_SEAM)
 
   const outerScope = useContext(AgentScopeContext)
 
@@ -89,7 +90,6 @@ export const AgentRegistryProvider = ({
           composite: null,
           parent: null,
           registry: activeRegistry,
-          seam: PROVIDED_SEAM,
         }
       : null,
   )
@@ -122,9 +122,6 @@ export const AgentRegistryProvider = ({
       composite: null,
       parent: isCarryingMarks ? carrierNode : null,
       registry: activeRegistry,
-      // The work the seam's hooks do inside a provider, which a page
-      // with no provider never loads.
-      seam: PROVIDED_SEAM,
     }),
     [activeRegistry, carrierNode, isCarryingMarks],
   )

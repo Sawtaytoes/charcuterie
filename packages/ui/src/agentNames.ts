@@ -5,6 +5,17 @@ import type {
 import { readAgentName } from "@charcuterie/logic/agent/react"
 
 /**
+ * Kept at this path, where `@charcuterie/ui` 4.32.0 exported them: the
+ * element tracking now lives in the seam, which a provider brings.
+ * Each holds an element by its ref, under the entry's node, the
+ * instance's id, and a key, as before.
+ */
+export {
+  requireAgentElement,
+  trackAgentElement,
+} from "@charcuterie/logic/agent/react"
+
+/**
  * `value`, or a throw when it is missing: a descriptor callback that
  * needs a part, such as an element or a capture, and cannot find it.
  * The read records a failure and withholds what depends on it, rather

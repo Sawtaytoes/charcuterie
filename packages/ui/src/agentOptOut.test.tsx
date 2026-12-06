@@ -1,10 +1,19 @@
 /**
- * Outside a provider, `Tabs` and `Accordion` do the work they did
- * before the agent bridge, plus the seam's own hooks: one context
- * read, one ref, and two layout effects. No place wrapper, no ref
- * callback, no element map or capture written, and no closure or
- * prop made for each item. No component builds its descriptor
- * either: each passes a function, which only a provider calls.
+ * Outside a provider, `Tabs`, `Accordion`, `RadioGroup`, and
+ * `SegmentedControl` do the work they did before the agent bridge
+ * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
+ * and two layout effects. No agent work beyond that: no place
+ * wrapper, no ref callback, no element map or capture written, and no
+ * closure or prop made for each item. No component builds its
+ * descriptor either: each passes a function, which only a provider
+ * calls.
+ *
+ * **Baseline exemptions.** Work that predates the bridge is allowed,
+ * and is listed in `FOCUS_BASELINE`: a tab list, a radio group, and a
+ * segmented control each track their tabs' or options' elements to
+ * move focus. Each option's `trackElement` closure, the ref callback
+ * on its element that calls it, and the map writes it makes are that
+ * focus tracking, unchanged since before the bridge.
  *
  * A component's hooks are recorded by name as it calls them: React's
  * own, and each `@charcuterie/logic` hook as one, with its own calls
@@ -26,6 +35,18 @@ import { Tabs } from "./Tabs/Tabs.tsx"
 ;(
   globalThis as unknown as Record<string, boolean>
 ).IS_REACT_ACT_ENVIRONMENT = true
+
+/**
+ * What predates the agent bridge, so the bar allows it: the focus
+ * tracking of `Tabs`, `RadioGroup`, and `SegmentedControl`. Elements
+ * with these roles are the ones it writes into a map and sets a ref
+ * callback on; `trackElement` is the closure each option is given for
+ * it, made for each item before the bridge too.
+ */
+const FOCUS_BASELINE = {
+  itemClosures: ["trackElement"],
+  roles: ["radio", "tab"],
+}
 
 /** How many times a place wrapper rendered. */
 const places = vi.hoisted(() => ({ renders: 0 }))
@@ -60,31 +81,58 @@ const countBuilds = vi.hoisted(
 )
 
 /**
- * The hooks called while recording is on, by name, outside a
- * section's own render; and each section's props.
+ * The hooks called while recording is on, by name, outside an item's
+ * own render, such as an accordion section's or an option's; and each
+ * item's props.
  */
 const recording = vi.hoisted(() => ({
   /** Inside a logic hook: its own React hooks are its, not the caller's. */
   hookDepth: 0,
   hooks: [] as string[],
   isOn: false,
-  sectionDepth: 0,
-  sectionProps: [] as Record<string, unknown>[],
+  itemDepth: 0,
+  itemProps: [] as Record<string, unknown>[],
 }))
 
 /**
- * Records a hook by name, outside a section's own render and outside
- * a logic hook's own calls.
+ * Records a hook by name, outside an item's own render and outside a
+ * logic hook's own calls.
  */
 const recordHook = vi.hoisted(() => (name: string) => {
   if (
     recording.isOn &&
-    recording.sectionDepth === 0 &&
+    recording.itemDepth === 0 &&
     recording.hookDepth === 0
   ) {
     recording.hooks.push(name)
   }
 })
+
+/**
+ * Renders an item component, its props recorded and its own hooks
+ * left out of its group's.
+ */
+const renderItem = vi.hoisted(
+  () =>
+    <Props extends object>(
+      render: (props: Props) => unknown,
+      props: Props,
+    ) => {
+      if (recording.isOn) {
+        recording.itemProps.push({
+          ...(props as Record<string, unknown>),
+        })
+      }
+
+      recording.itemDepth += 1
+
+      try {
+        return render(props)
+      } finally {
+        recording.itemDepth -= 1
+      }
+    },
+)
 
 /** Calls a logic hook, recorded as one, with its own calls left out. */
 const callLogicHook = vi.hoisted(
@@ -175,6 +223,14 @@ vi.mock("@charcuterie/logic", async (importOriginal) => {
       callLogicHook("useMultiplePicker", () =>
         original.useMultiplePicker(...args),
       )) as typeof original.useMultiplePicker,
+    useRovingFocus: ((...args) =>
+      callLogicHook("useRovingFocus", () =>
+        original.useRovingFocus(...args),
+      )) as typeof original.useRovingFocus,
+    useSinglePicker: ((...args) =>
+      callLogicHook("useSinglePicker", () =>
+        original.useSinglePicker(...args),
+      )) as typeof original.useSinglePicker,
     useUniqueId: (() =>
       callLogicHook("useUniqueId", () =>
         original.useUniqueId(),
@@ -202,19 +258,45 @@ vi.mock(
         props: ComponentProps<
           typeof original.AccordionSection
         >,
-      ) => {
-        if (recording.isOn) {
-          recording.sectionProps.push({ ...props })
-        }
+      ) => renderItem(original.AccordionSection, props),
+    }
+  },
+)
 
-        recording.sectionDepth += 1
+vi.mock(
+  "./RadioGroup/RadioGroupOption.tsx",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("./RadioGroup/RadioGroupOption.tsx")
+      >()
 
-        try {
-          return original.AccordionSection(props)
-        } finally {
-          recording.sectionDepth -= 1
-        }
-      },
+    return {
+      ...original,
+      RadioGroupOption: (
+        props: ComponentProps<
+          typeof original.RadioGroupOption
+        >,
+      ) => renderItem(original.RadioGroupOption, props),
+    }
+  },
+)
+
+vi.mock(
+  "./SegmentedControl/SegmentedOption.tsx",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("./SegmentedControl/SegmentedOption.tsx")
+      >()
+
+    return {
+      ...original,
+      SegmentedOption: (
+        props: ComponentProps<
+          typeof original.SegmentedOption
+        >,
+      ) => renderItem(original.SegmentedOption, props),
     }
   },
 )
@@ -230,16 +312,16 @@ vi.mock(
 
     return {
       ...original,
-      useAgentEntry: ((descriptor) =>
-        callLogicHook("useAgentEntry", () =>
-          original.useAgentEntry(countBuilds(descriptor)),
-        )) as typeof original.useAgentEntry,
-      useAgentEntryNode: ((descriptor) =>
-        callLogicHook("useAgentEntryNode", () =>
-          original.useAgentEntryNode(
-            countBuilds(descriptor),
+      useBuiltAgentEntry: ((build) =>
+        callLogicHook("useBuiltAgentEntry", () =>
+          original.useBuiltAgentEntry(countBuilds(build)),
+        )) as typeof original.useBuiltAgentEntry,
+      useBuiltAgentEntryNode: ((build) =>
+        callLogicHook("useBuiltAgentEntryNode", () =>
+          original.useBuiltAgentEntryNode(
+            countBuilds(build),
           ),
-        )) as typeof original.useAgentEntryNode,
+        )) as typeof original.useBuiltAgentEntryNode,
       AgentOwnedPlaceScope: (
         props: ComponentProps<
           typeof original.AgentOwnedPlaceScope
@@ -262,8 +344,7 @@ afterEach(() => {
 
 /**
  * The elements a render wrote into a map or removed from one, other
- * than tabs: a tab list tracks its tabs to move focus, as it did
- * before the agent bridge.
+ * than the focus tracking's: see `FOCUS_BASELINE`.
  */
 const watchElementMaps = () => {
   const elements: Element[] = []
@@ -273,7 +354,9 @@ const watchElementMaps = () => {
   const note = (value: unknown) => {
     if (
       value instanceof Element &&
-      value.getAttribute("role") !== "tab"
+      !FOCUS_BASELINE.roles.includes(
+        value.getAttribute("role") ?? "",
+      )
     ) {
       elements.push(value)
     }
@@ -392,7 +475,7 @@ test("without a provider, an accordion writes no header into a map and renders n
   expect(elements).toEqual([])
 })
 
-/** Renders `element` with no provider, recording hooks and section props. */
+/** Renders `element` with no provider, recording hooks and item props. */
 const recordRender = async (element: ReactNode) => {
   const container = document.createElement("div")
 
@@ -402,7 +485,7 @@ const recordRender = async (element: ReactNode) => {
 
   recording.hooks = []
 
-  recording.sectionProps = []
+  recording.itemProps = []
 
   recording.isOn = true
 
@@ -414,7 +497,7 @@ const recordRender = async (element: ReactNode) => {
     recording.isOn = false
   }
 
-  const { hooks, sectionProps } = recording
+  const { hooks, itemProps } = recording
 
   // React keeps each element's ref on its fiber.
   const functionRefs = [
@@ -442,7 +525,7 @@ const recordRender = async (element: ReactNode) => {
 
   container.remove()
 
-  return { functionRefs, hooks: [...hooks], sectionProps }
+  return { functionRefs, hooks: [...hooks], itemProps }
 }
 
 /**
@@ -454,7 +537,7 @@ const MASTER_ACCORDION_HOOKS = [
   "useUniqueId",
   "useVisibilityGroup",
   "useMultiplePicker",
-  "useAgentEntryNode",
+  "useBuiltAgentEntryNode",
 ]
 
 /** The props `AccordionSection` took before the bridge. */
@@ -505,16 +588,16 @@ test("without a provider, an accordion calls master's hooks and the seam's, pass
     ).toEqual(expected)
   }
 
-  expect(accordion.sectionProps.length).toBeGreaterThan(0)
+  expect(accordion.itemProps.length).toBeGreaterThan(0)
 
-  for (const props of accordion.sectionProps) {
+  for (const props of accordion.itemProps) {
     expect(Object.keys(props).sort()).toEqual(
       MASTER_SECTION_PROPS,
     )
   }
 
   // No closure made per section: every section shares each callback.
-  const [first, ...rest] = accordion.sectionProps
+  const [first, ...rest] = accordion.itemProps
 
   for (const props of rest) {
     for (const [name, value] of Object.entries(props)) {
@@ -525,6 +608,136 @@ test("without a provider, an accordion calls master's hooks and the seam's, pass
   }
 
   expect(accordion.functionRefs).toEqual([])
+})
+
+/**
+ * A radio group's and a segmented control's hooks before the bridge
+ * (`afbd7f6`), in their order, each from `@charcuterie/logic` or
+ * React, with the seam's one where it now sits. Both called the same.
+ */
+const PRE_BRIDGE_PICKER_HOOKS = {
+  after: ["useCallback", "useEffect", "useEffect"],
+  before: [
+    "useRef",
+    "useRef",
+    "useSinglePicker",
+    "useRovingFocus",
+  ],
+  seam: "useBuiltAgentEntry",
+}
+
+const PICKERS = [
+  {
+    // Each option's props before the bridge.
+    optionProps: [
+      "isChecked",
+      "isReadOnly",
+      "item",
+      "itemShape",
+      "onChoose",
+      "registerFocus",
+      "registerSelection",
+      "size",
+      "tabIndex",
+      "trackElement",
+    ],
+    render: () => (
+      <RadioGroup
+        items={[
+          { label: "Fast", value: "fast" },
+          { label: "Slow", value: "slow" },
+        ]}
+        label="Speed"
+      />
+    ),
+  },
+  {
+    optionProps: [
+      "isChecked",
+      "isFullWidth",
+      "item",
+      "onChoose",
+      "registerFocus",
+      "registerSelection",
+      "size",
+      "tabIndex",
+      "trackElement",
+    ],
+    render: () => (
+      <SegmentedControl
+        items={[
+          { label: "Day", value: "day" },
+          { label: "Week", value: "week" },
+        ]}
+        label="Range"
+      />
+    ),
+  },
+]
+
+test("without a provider, a radio group and a segmented control call their pre-bridge hooks and the seam's, pass their pre-bridge props, and do no agent work beyond them", async () => {
+  const expected = [
+    ...PRE_BRIDGE_PICKER_HOOKS.before,
+    PRE_BRIDGE_PICKER_HOOKS.seam,
+    ...PRE_BRIDGE_PICKER_HOOKS.after,
+  ]
+
+  for (const { optionProps, render } of PICKERS) {
+    const elements = watchElementMaps()
+
+    const picker = await recordRender(render())
+
+    vi.restoreAllMocks()
+
+    // Each render calls exactly those hooks, in order.
+    expect(picker.hooks.length).toBeGreaterThan(0)
+
+    expect(picker.hooks.length % expected.length).toBe(0)
+
+    for (
+      let start = 0;
+      start < picker.hooks.length;
+      start += expected.length
+    ) {
+      expect(
+        picker.hooks.slice(start, start + expected.length),
+      ).toEqual(expected)
+    }
+
+    expect(picker.itemProps.length).toBeGreaterThan(0)
+
+    for (const props of picker.itemProps) {
+      expect(Object.keys(props).sort()).toEqual(optionProps)
+    }
+
+    // No closure made per option, but the focus tracking's.
+    const [first, ...rest] = picker.itemProps
+
+    for (const props of rest) {
+      for (const [name, value] of Object.entries(props)) {
+        if (
+          typeof value === "function" &&
+          !FOCUS_BASELINE.itemClosures.includes(name)
+        ) {
+          expect(value).toBe(first?.[name])
+        }
+      }
+    }
+
+    // A ref callback only on each option, for the focus tracking.
+    expect(picker.functionRefs.length).toBe(2)
+
+    for (const element of picker.functionRefs) {
+      expect(
+        FOCUS_BASELINE.roles.includes(
+          element.getAttribute("role") ?? "",
+        ),
+      ).toBe(true)
+    }
+
+    // No element written into a map but the focus tracking's.
+    expect(elements).toEqual([])
+  }
 })
 
 /** Renders `element` with no provider, twice, counting descriptor builds. */

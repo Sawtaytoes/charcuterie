@@ -237,6 +237,11 @@ type Walk = {
   excluded: Element | null
   /** The element being named, and the read's roots. */
   exposure: Exposure
+  /**
+   * Collecting hidden fragments, not a name: a descendant's own label
+   * does not stop the walk, since the text under it is on the page too.
+   */
+  isEveryFragment?: boolean
   sources: Sources
 }
 
@@ -279,14 +284,24 @@ const readContent = (
         ? "alt"
         : null
 
+  // While collecting fragments, the walk goes on below a label too:
+  // the text under it is on the page.
+  const labelled: Piece[] = []
+
   if (ownLabel) {
     addAttribute(walk.sources, node, ownLabel)
 
-    return giveIfShown(
+    const piece = giveIfShown(
       node,
       ` ${node.getAttribute(ownLabel) ?? ""} `,
       walk,
     )
+
+    if (!walk.isEveryFragment) {
+      return piece
+    }
+
+    labelled.push(piece)
   }
 
   const root = getOwnRoot(node, walk.exposure.roots)
@@ -306,9 +321,12 @@ const readContent = (
       : Array.from((root ?? node).childNodes)
 
   const { hidden, shown } = joinPieces(
-    children.map((child) =>
-      readContent(child, walk, false, depth + 1),
-    ),
+    [
+      ...labelled,
+      ...children.map((child) =>
+        readContent(child, walk, false, depth + 1),
+      ),
+    ],
     "",
   )
 
@@ -684,6 +702,7 @@ export const noteHiddenFragments = (element: unknown) => {
         {
           excluded: null,
           exposure: createExposure(element, roots),
+          isEveryFragment: true,
           sources,
         },
         true,

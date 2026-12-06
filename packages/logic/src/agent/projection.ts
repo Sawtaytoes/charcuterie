@@ -1036,19 +1036,6 @@ const readEntry = (
     .slice(0, Math.max(0, maskedBelow))
     .some((one) => one.type === "place")
 
-  // A masked place's label is never read under the default policy,
-  // so the hidden text it would read, such as a panel heading's, is
-  // kept from the place's element instead. Whatever the policy, so
-  // what a value must not spell never depends on it.
-  for (const one of ancestry.slice(
-    0,
-    Math.max(0, maskedBelow),
-  )) {
-    if (one.type === "place") {
-      pass.noteHiddenFragments(one)
-    }
-  }
-
   // The page's own names, unscrubbed, from the top down. A place with
   // no name, such as a tab whose text is all hidden, adds nothing to
   // the path. A masked place's name is read only for an app's own
@@ -1462,6 +1449,26 @@ const readPass = (
 
     if (draft) {
       drafts.set(record, draft)
+    }
+  }
+
+  // A masked place's label is never read under the default policy,
+  // so the hidden text it would read, such as a panel heading's, is
+  // kept from the place's element instead: every place under an owner
+  // whose value no output shows, with or without an entry under it.
+  // Whatever the policy, so what a value must not spell never depends
+  // on it.
+  for (const record of nodes) {
+    if (
+      record.type === "place" &&
+      getAncestry(record).some((one) => {
+        const owner =
+          one.type === "entry" && drafts.get(one)
+
+        return owner && getIsValueUnshown(owner)
+      })
+    ) {
+      pass.noteHiddenFragments(record)
     }
   }
 

@@ -54,4 +54,6 @@ export {
 export {
   useAgentEntry,
   useAgentEntryNode,
+  useBuiltAgentEntry,
+  useBuiltAgentEntryNode,
 } from "./useAgentEntry.ts"

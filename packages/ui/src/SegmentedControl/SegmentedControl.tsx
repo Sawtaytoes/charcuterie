@@ -3,7 +3,7 @@ import {
   useRovingFocus,
   useSinglePicker,
 } from "@charcuterie/logic"
-import { useAgentEntry } from "@charcuterie/logic/agent/react"
+import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
@@ -144,7 +144,7 @@ export const SegmentedControl = ({
 
   // Built only inside a provider: outside one, the group makes no
   // descriptor and no callback.
-  useAgentEntry(() => ({
+  useBuiltAgentEntry(() => ({
     component: "SegmentedControl",
     // Each item's fields once a read: a getter read twice could
     // answer twice differently.

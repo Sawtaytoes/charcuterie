@@ -387,13 +387,16 @@ const bridge = createAgentBridge(registry)
   and while a Suspense fallback hides it. It reads the descriptor through a latest-ref,
   refreshed in the layout phase, so a prop change never re-registers. It returns
   nothing. **`useAgentEntryNode(descriptor)`** registers the same way and returns the
-  entry's node, for a component that renders places it owns. Either hook also takes a
-  function that returns the descriptor: a provider calls it once a render, and with no
-  provider nothing does, so a component outside one builds no descriptor.
+  entry's node, for a component that renders places it owns. Neither calls its
+  descriptor, even one that is a function. **`useBuiltAgentEntry(build)`** and
+  **`useBuiltAgentEntryNode(build)`** take a function that returns the descriptor: a
+  provider calls it once a render, and with no provider nothing does, so a component
+  outside one builds no descriptor.
 - **`trackAgentElement(node, instanceId, key)`** is a ref callback that holds an element a
   component renders, by ref, under its entry's node, and **`requireAgentElement`** reads it
   back in a descriptor callback, or throws. Use them only inside a provider, where
-  `useAgentEntryNode` gives a node. A page with no provider loads none of the work behind
+  `useAgentEntryNode` gives a node. The element leaves on either detach: the cleanup the
+  callback returns, in React 19, or a call with `null`, in React 18. A page with no provider loads none of the work behind
   them, nor the live descriptor or the place scope: the provider brings it.
 - **`AgentPlaceScope`** names a region an entry sits in, with `label`.
   **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab

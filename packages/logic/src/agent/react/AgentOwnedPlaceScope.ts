@@ -7,7 +7,10 @@ import { createElement, useContext } from "react"
 
 import type { AgentElement, AgentNode } from "../types.ts"
 import type { AgentScope } from "./AgentScopeContext.ts"
-import { AgentScopeContext } from "./AgentScopeContext.ts"
+import {
+  AgentScopeContext,
+  readProvidedSeam,
+} from "./AgentScopeContext.ts"
 
 export type AgentOwnedPlaceScopeProps = {
   children?: ReactNode
@@ -54,7 +57,7 @@ export const AgentOwnedPlaceScope = (
     AgentScopeContext.Provider,
     { value: scope },
     scope
-      ? createElement(scope.seam.OwnedPlace, props)
+      ? createElement(readProvidedSeam().OwnedPlace, props)
       : props.children,
   )
 }

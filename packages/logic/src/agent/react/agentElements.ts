@@ -1,44 +1,5 @@
 import type { AgentNode } from "../types.ts"
-
-/** What tracks a component's elements by ref, inside a provider. */
-export type AgentElementTracking = {
-  require: (
-    node: AgentNode | null,
-    instanceId: string,
-    key: string,
-  ) => Element
-  track: (
-    node: AgentNode,
-    instanceId: string,
-    key: string,
-  ) => (element: Element | null) => (() => void) | undefined
-}
-
-/**
- * Installed by `AgentRegistryProvider` when it renders, which is
- * before anything below it can have a node. So a page with no provider
- * never loads the tracking, as it never loads the name computation.
- */
-let installed: AgentElementTracking | null = null
-
-export const installElementTracking = (
-  tracking: AgentElementTracking,
-) => {
-  installed = tracking
-}
-
-/**
- * The installed tracking; none means no provider has rendered. Its
- * message is `@charcuterie/ui`'s for any missing part, so a page that
- * loads both pays for the words once.
- */
-const readTracking = () => {
-  if (!installed) {
-    throw new Error("An agent read is missing a part.")
-  }
-
-  return installed
-}
+import { readProvidedSeam } from "./AgentScopeContext.ts"
 
 /**
  * A ref callback that tracks an element a component renders, under
@@ -50,14 +11,16 @@ const readTracking = () => {
  * element repeats, in the document, a shadow root, or a frame, or a
  * panel taken out of the page, must not stand in for it. A
  * composite's parts share one node, so each names itself with its own
- * `instanceId`, such as its `useId`. Removing a node's last element
+ * `instanceId`, such as its `useId`. The element leaves when React
+ * detaches it, through the cleanup the callback returns in React 19,
+ * or a call with `null` in React 18. Removing a node's last element
  * removes everything kept for it.
  */
 export const trackAgentElement = (
   node: AgentNode,
   instanceId: string,
   key: string,
-) => readTracking().track(node, instanceId, key)
+) => readProvidedSeam().trackElement(node, instanceId, key)
 
 /**
  * The element `trackAgentElement` holds for `node`, `instanceId`, and
@@ -70,4 +33,5 @@ export const requireAgentElement = (
   node: AgentNode | null,
   instanceId: string,
   key: string,
-): Element => readTracking().require(node, instanceId, key)
+): Element =>
+  readProvidedSeam().requireElement(node, instanceId, key)

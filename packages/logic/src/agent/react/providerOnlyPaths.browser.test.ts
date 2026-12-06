@@ -2,9 +2,11 @@
  * The phase 5a size pass moved the seam's provider work behind the
  * provider. These pin what each moved path still does, in a render:
  *
- * - `useAgentEntry` and `useAgentEntryNode` take a function that
- *   builds the descriptor. A provider calls it once a render; with no
- *   provider, nothing calls it.
+ * - `useBuiltAgentEntry` and `useBuiltAgentEntryNode` take a function
+ *   that builds the descriptor. A provider calls it once a render;
+ *   with no provider, nothing calls it.
+ * - `useAgentEntry` never calls its descriptor, even one that is a
+ *   function with the descriptor's fields.
  * - `AgentOwnedPlaceScope` with no provider renders its children and
  *   registers nothing, and inside one registers its place.
  * - `trackAgentElement` and `requireAgentElement` hold an element by
@@ -34,7 +36,8 @@ import {
   requireAgentElement,
   trackAgentElement,
   useAgentEntry,
-  useAgentEntryNode,
+  useBuiltAgentEntry,
+  useBuiltAgentEntryNode,
 } from "./index.ts"
 
 ;(
@@ -83,7 +86,7 @@ const getEntries = (registry: AgentRegistry) =>
 const builds = { count: 0 }
 
 const BuiltProbe = ({ label }: { label: string }) => {
-  useAgentEntry(() => {
+  useBuiltAgentEntry(() => {
     builds.count += 1
 
     return {
@@ -153,6 +156,53 @@ test("inside a provider, a builder registers the latest render's descriptor, und
   await view.unmount()
 })
 
+/** How many times the callable descriptor below was called. */
+const calls = { count: 0 }
+
+/**
+ * A descriptor that is also a function, such as a handler with the
+ * descriptor's fields assigned to it. Called, it returns nothing.
+ */
+const callableDescriptor = Object.assign(
+  () => {
+    calls.count += 1
+  },
+  {
+    component: "Fake",
+    kind: "button",
+    label: "Callable",
+    ownership: "dom",
+  } as const,
+) satisfies AgentEntryDescriptor
+
+const CallableProbe = () => {
+  useAgentEntry(callableDescriptor)
+
+  return null
+}
+
+test("a descriptor that is a function registers as a descriptor, and is never called", async () => {
+  calls.count = 0
+
+  const registry = createAgentRegistry()
+
+  const view = await render(
+    createElement(
+      AgentRegistryProvider,
+      { registry },
+      createElement(CallableProbe),
+    ),
+  )
+
+  expect(getEntries(registry)).toMatchObject([
+    { label: "Callable" },
+  ])
+
+  expect(calls.count).toBe(0)
+
+  await view.unmount()
+})
+
 const NodeProbe = ({
   onNode,
 }: {
@@ -160,7 +210,7 @@ const NodeProbe = ({
 }) => {
   const panelRef = useRef<HTMLDivElement>(null)
 
-  const node = useAgentEntryNode(() => ({
+  const node = useBuiltAgentEntryNode(() => ({
     component: "Fake",
     getChoices: () => [
       { label: "Billing", value: "billing" },
@@ -238,7 +288,7 @@ const Tracked = ({
   keys: readonly string[]
   onNode: (node: AgentNode | null) => void
 }) => {
-  const node = useAgentEntryNode(() => ({
+  const node = useBuiltAgentEntryNode(() => ({
     component: "Fake",
     kind: "button",
     label: "Tracked",

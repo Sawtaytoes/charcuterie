@@ -4,13 +4,19 @@ import type {
   AgentEntryRef,
   AgentProvidedSeam,
 } from "./AgentScopeContext.ts"
+import { ELEMENT_TRACKING } from "./elementTracking.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
 import { usePlaceScope } from "./usePlaceScope.ts"
 
-/** The latest-ref, which also keeps the entry's node in each registry. */
-type NodeKeepingRef = AgentEntryRef & {
-  nodes?: WeakMap<AgentRegistry, AgentNode>
-}
+/**
+ * Each entry's node in each registry, by its latest-ref. Kept here,
+ * never on the ref: React's development server renderer seals the
+ * objects `useRef` returns, so a field added to one throws.
+ */
+const entryNodes = new WeakMap<
+  AgentEntryRef,
+  WeakMap<AgentRegistry, AgentNode>
+>()
 
 /**
  * The entry's node in `registry`, made the first time it is asked.
@@ -22,20 +28,18 @@ type NodeKeepingRef = AgentEntryRef & {
  * node it already registered, and the entry keeps its ref.
  */
 const readEntryNode = (
-  latest: NodeKeepingRef,
+  latest: AgentEntryRef,
   registry: AgentRegistry,
 ): AgentNode => {
-  latest.nodes ??= new WeakMap()
+  const nodes =
+    entryNodes.get(latest) ??
+    new WeakMap<AgentRegistry, AgentNode>()
 
-  const known = latest.nodes.get(registry)
+  entryNodes.set(latest, nodes)
 
-  if (known) {
-    return known
-  }
+  const node = nodes.get(registry) ?? registry.createNode()
 
-  const node = registry.createNode()
-
-  latest.nodes.set(registry, node)
+  nodes.set(registry, node)
 
   return node
 }
@@ -54,10 +58,11 @@ const AgentOwnedPlace = (
 
 /**
  * The seam's work inside a provider. Only `AgentRegistryProvider`
- * imports it, so a page with no provider never loads it: see
- * `AgentProvidedSeam`.
+ * imports it, and installs it, so a page with no provider never loads
+ * it: see `AgentProvidedSeam`.
  */
 export const PROVIDED_SEAM: AgentProvidedSeam = {
+  ...ELEMENT_TRACKING,
   OwnedPlace: AgentOwnedPlace,
   readEntryNode,
   registerEntry: (scope, latest, node) => {

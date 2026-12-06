@@ -4,63 +4,74 @@ import type {
   AgentEntryDescriptor,
   AgentNode,
 } from "../types.ts"
-import type { AgentScope } from "./AgentScopeContext.ts"
-import { AgentScopeContext } from "./AgentScopeContext.ts"
+import {
+  AgentScopeContext,
+  readProvidedSeam,
+} from "./AgentScopeContext.ts"
 import {
   useScopedLatestRef,
   useSeamLayoutEffect,
 } from "./useSeamEffects.ts"
 
 /**
- * A descriptor, or a function that builds one. A function is called
- * only inside a provider, once a render, so a component that renders
- * outside one builds no descriptor and none of its callbacks.
- */
-type DescriptorInput =
-  | AgentEntryDescriptor
-  | (() => AgentEntryDescriptor)
-
-/**
- * The one registration both entry hooks share: the descriptor read
+ * The one registration every entry hook shares: the descriptor read
  * through a latest-ref, registered in a layout effect, or contributed
  * to an enclosing composite. With `isNodeKept`, the entry has a node
  * identity, made in render so the places it renders can name it, and
- * kept on the latest-ref: no hook of its own. Returns the node.
+ * kept by the provided seam: no hook of its own. Returns the node, or,
+ * inside a composite, the node the composite gives its parts' places.
+ *
+ * With `isBuilt`, `input` is a function that builds the descriptor,
+ * called once a render inside a provider and never outside one. A
+ * descriptor is never called, even one that is a function.
  *
  * Outside a provider (`scope` is `null`), it calls a context read, a
- * ref, and two layout effects, and does nothing else: a function
- * descriptor is never called, and the work a provider needs is
- * reached only through the scope, so a page with no provider never
- * loads it.
+ * ref, and two layout effects, and does nothing else: the work a
+ * provider needs is reached only where a scope exists, so a page with
+ * no provider never loads it.
  */
 const useEntryRegistration = (
-  scope: AgentScope | null,
-  input: DescriptorInput,
+  input:
+    | AgentEntryDescriptor
+    | (() => AgentEntryDescriptor),
   isNodeKept: boolean,
+  isBuilt: boolean,
 ): AgentNode | null => {
-  const descriptor =
-    scope && typeof input === "function" ? input() : input
+  const scope = useContext(AgentScopeContext)
+
+  const descriptor = (
+    scope && isBuilt
+      ? (input as () => AgentEntryDescriptor)()
+      : input
+  ) as AgentEntryDescriptor
 
   // Also this component's identity as a composite's part, for its
   // whole life: the ref object never changes, so it costs nothing more.
   // Outside a provider it is never read.
-  const latest = useScopedLatestRef(
-    scope,
-    descriptor as AgentEntryDescriptor,
-  )
+  const latest = useScopedLatestRef(scope, descriptor)
 
   // A part registers nothing, so it makes no node.
   const node =
     isNodeKept && scope && !scope.composite
-      ? scope.seam.readEntryNode(latest, scope.registry)
+      ? readProvidedSeam().readEntryNode(
+          latest,
+          scope.registry,
+        )
       : null
 
   useSeamLayoutEffect(
-    () => scope?.seam.registerEntry(scope, latest, node),
+    () =>
+      scope
+        ? readProvidedSeam().registerEntry(
+            scope,
+            latest,
+            node,
+          )
+        : undefined,
     [scope, latest, node],
   )
 
-  return node
+  return scope?.composite ? scope.composite.owner : node
 }
 
 /**
@@ -73,9 +84,8 @@ const useEntryRegistration = (
  * layout phase, so a snapshot taken in an ancestor's layout effect
  * already sees the new props.
  *
- * Pass a function that returns the descriptor to build it only inside
- * a provider: it is called once a render there, and never outside
- * one.
+ * The descriptor is never called, even one that is a function: to
+ * build it only inside a provider, use `useBuiltAgentEntry`.
  *
  * Inside an `AgentCompositeScope`, the descriptor is **contributed**
  * to the composite instead, so one control is one entry. Outside an
@@ -87,11 +97,9 @@ const useEntryRegistration = (
  * and returns the entry's node.
  */
 export const useAgentEntry = (
-  descriptor: DescriptorInput,
+  descriptor: AgentEntryDescriptor,
 ): void => {
-  const scope = useContext(AgentScopeContext)
-
-  useEntryRegistration(scope, descriptor, false)
+  useEntryRegistration(descriptor, false, false)
 }
 
 /**
@@ -111,11 +119,24 @@ export const useAgentEntry = (
  * node it already registered, and the entry keeps its ref.
  */
 export const useAgentEntryNode = (
-  descriptor: DescriptorInput,
-): AgentNode | null => {
-  const scope = useContext(AgentScopeContext)
+  descriptor: AgentEntryDescriptor,
+): AgentNode | null =>
+  useEntryRegistration(descriptor, true, false)
 
-  const node = useEntryRegistration(scope, descriptor, true)
-
-  return scope?.composite ? scope.composite.owner : node
+/**
+ * `useAgentEntry`, with a function that builds the descriptor in
+ * place of the descriptor. Inside a provider, it is called once a
+ * render; outside one, never, so a component that renders outside a
+ * provider builds no descriptor and none of its callbacks.
+ */
+export const useBuiltAgentEntry = (
+  build: () => AgentEntryDescriptor,
+): void => {
+  useEntryRegistration(build, false, true)
 }
+
+/** `useAgentEntryNode`, with a builder: see `useBuiltAgentEntry`. */
+export const useBuiltAgentEntryNode = (
+  build: () => AgentEntryDescriptor,
+): AgentNode | null =>
+  useEntryRegistration(build, true, true)

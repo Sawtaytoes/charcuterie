@@ -1777,3 +1777,125 @@ test("a masked place's hidden label text still withholds an independent field's 
 
   expect(labelReads).toBe(0)
 })
+
+test("a masked place with nothing registered under it still withholds an independent field's value that repeats its hidden text, and its label getter is never called", async () => {
+  const container = mount(`
+    <div id="bar" role="tablist"><button>Billing</button></div>
+    <div id="panel">
+      <h3 id="heading">Billing <span data-agent-hidden>empty-panel-token</span></h3>
+    </div>
+    <input id="notes">
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const owner = registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      { label: "Billing", value: "billing" },
+    ],
+    getElement: () => find(container, "#bar"),
+    isSecret: true,
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "billing",
+  })
+
+  let labelReads = 0
+
+  registry.registerPlace(
+    {
+      getElement: () => find(container, "#panel"),
+      get label() {
+        labelReads += 1
+
+        return readAgentName(find(container, "#heading"))
+      },
+    },
+    { parent: owner.node },
+  )
+
+  registry.register({
+    component: "TextField",
+    getElement: () => find(container, "#notes"),
+    kind: "text",
+    label: "Notes",
+    ownership: "dom",
+    read: () => "empty-panel-token",
+  })
+
+  const { output, snapshot } =
+    await readEveryOutput(registry)
+
+  expect(snapshot).toContainEqual(
+    expect.objectContaining({
+      isValueWithheld: true,
+      label: "Notes",
+    }),
+  )
+
+  expect(output).not.toMatch(/empty-panel-token/)
+
+  expect(labelReads).toBe(0)
+})
+
+test("a tab bar whose choice list throws still withholds a value that repeats hidden text under a wrapper with its own aria-label", async () => {
+  const container = mount(`
+    <div id="bar" role="tablist">
+      <div aria-label="Account sections">
+        <button id="tab">General <span data-agent-hidden>wrapped-key</span></button>
+      </div>
+    </div>
+    <input id="notes">
+  `)
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => {
+      throw new Error("no choices")
+    },
+    getElement: () => find(container, "#bar"),
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "general",
+  })
+
+  registry.register({
+    component: "TextField",
+    getElement: () => find(container, "#notes"),
+    kind: "text",
+    label: "Notes",
+    ownership: "dom",
+    read: () => "wrapped-key",
+  })
+
+  const { output, snapshot } =
+    await readEveryOutput(registry)
+
+  expect(snapshot).toContainEqual(
+    expect.objectContaining({
+      isValueWithheld: true,
+      label: "Notes",
+    }),
+  )
+
+  expect(output).not.toMatch(/wrapped-key/)
+})
+
+test("a descendant's own aria-label still stands for its content in a name", () => {
+  const container = mount(`
+    <button id="named"><span aria-label="Shown label">covered text</span></button>
+  `)
+
+  expect(readAgentName(find(container, "#named"))).toBe(
+    "Shown label",
+  )
+})

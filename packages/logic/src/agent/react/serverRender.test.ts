@@ -10,13 +10,17 @@ import { expect, test } from "vitest"
 
 import { createAgentBridge } from "../createAgentBridge.ts"
 import { createAgentRegistry } from "../createAgentRegistry.ts"
+import type { AgentNode } from "../types.ts"
 import {
   AgentCompositeScope,
+  AgentOwnedPlaceScope,
   AgentPlaceScope,
   AgentRegion,
   AgentRegistryProvider,
   AgentRowScope,
   useAgentEntry,
+  useAgentEntryNode,
+  useBuiltAgentEntryNode,
 } from "./index.ts"
 
 const Field = ({ label }: { label: string }) => {
@@ -93,4 +97,48 @@ test("without the provider, the same tree renders, and nothing can register", ()
   expect(renderToString(page)).toContain(
     'aria-label="Name"',
   )
+})
+
+const OWNER = {
+  component: "Tabs",
+  kind: "singlePicker",
+  label: "Sections",
+  ownership: "component",
+} as const
+
+/** A place its owner renders, as `Tabs` renders a panel. */
+const renderOwnedPlace = (owner: AgentNode | null) =>
+  createElement(
+    AgentOwnedPlaceScope,
+    { getLabel: () => "Billing", owner },
+    createElement(Field, { label: "Card number" }),
+  )
+
+const NodeOwner = () =>
+  renderOwnedPlace(useAgentEntryNode(OWNER))
+
+const BuiltNodeOwner = () =>
+  renderOwnedPlace(useBuiltAgentEntryNode(() => OWNER))
+
+// React's development server renderer seals the objects `useRef`
+// returns, so the seam must keep an entry's node off its ref.
+test("inside a provider, the development server renderer renders an entry that keeps a node, and nothing registers", () => {
+  expect(process.env.NODE_ENV).not.toBe("production")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const html = renderToString(
+    createElement(
+      AgentRegistryProvider,
+      { registry },
+      createElement(NodeOwner),
+      createElement(BuiltNodeOwner),
+    ),
+  )
+
+  expect(html).toContain("Card number")
+
+  expect(createAgentBridge(registry).snapshot()).toEqual([])
 })

@@ -11,7 +11,7 @@ import {
   readAgentName,
   requireAgentElement,
   trackAgentElement,
-  useAgentEntryNode,
+  useBuiltAgentEntryNode,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
@@ -255,7 +255,7 @@ export const Accordion = ({
 
   // Built only inside a provider: outside one, the accordion makes no
   // descriptor, no callback, and no capture.
-  const agentNode = useAgentEntryNode(() => {
+  const agentNode = useBuiltAgentEntryNode(() => {
     /**
      * The sections, captured once a read. A read calls `getElement`
      * first, once, and then this descriptor's other fields, with no

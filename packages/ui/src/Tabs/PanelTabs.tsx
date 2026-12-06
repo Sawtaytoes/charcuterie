@@ -8,7 +8,7 @@ import {
   AgentOwnedPlaceScope,
   requireAgentElement,
   trackAgentElement,
-  useAgentEntryNode,
+  useBuiltAgentEntryNode,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
@@ -205,7 +205,7 @@ export const PanelTabs = ({
 
   // Built only inside a provider: outside one, the bar makes no
   // descriptor and no callback.
-  const agentNode = useAgentEntryNode(() => ({
+  const agentNode = useBuiltAgentEntryNode(() => ({
     component: "Tabs",
     // Each tab's fields once a read: a getter read twice could answer
     // twice differently.
