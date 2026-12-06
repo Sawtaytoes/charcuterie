@@ -7,7 +7,8 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
 
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, `Button` and `IconButton` register as
   `button`, `Checkbox` and `Switch` as `checkbox`, `Slider` as `number`, `Field` around a
-  native text or number control as `text` or `number`, by the type its clone renders, and
+  native text or number control as `text` or `number`, by the type its clone renders as the
+  browser reads it (an unknown type is `text`), and
   `TextLink`, `ButtonLink`, `UnstyledLink`, and a routed `Tabs`'s tabs as `link`. Each entry
   reads its element when an agent reads. Its name is the element's accessible name as the page
   shows it, with hidden text removed, so a hidden `Field` label names nothing. A control inside
@@ -25,3 +26,9 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   to put on it; a `null` kind registers nothing. `trackAgentControlPart` holds a control's
   description or error element. The code that reads the element arrives with the provider, so a
   page without one loads none of it.
+- `@charcuterie/logic/agent`: a name takes no text from an element under `data-agent-secret`, a
+  secret or hidden entry's element and its control's error and description, or a masked place,
+  unless the named control renders under that element too; it falls to its next source. A name
+  that comes from the element's own visible `<label>` counts as its author's label, so a short
+  secret typed elsewhere no longer blanks it. A `readAgentMark` answer, such as `inert`, is
+  checked again when the read ends.

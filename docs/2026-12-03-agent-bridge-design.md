@@ -1761,13 +1761,34 @@ parts of phase 5. None of it changes a decision.
      the element's accessible name through `readAgentName`, with hidden text removed. A
      `Field`'s `label` names it only while the page shows that label: a label hidden with
      `display: none` names nothing, and a blank one leaves the name to `aria-labelledby`.
+   - **Private text names no control outside it.** A name source under `data-agent-secret`,
+     inside a secret or hidden entry's element or the error and description its control holds,
+     or inside a masked place, gives nothing to a control that does not render under that
+     element too, as a hidden source gives nothing. A field whose `aria-labelledby` points at
+     two picker triggers in a secret region falls to its own `<label>`; a secret field's own
+     error names neither it nor another field. The text joins the hidden set, so a value that
+     spells it is withheld, and the browser's name is unchanged. The read finds some of these
+     elements only after it read a name, such as a masked place, or a secret field after a
+     field that points at its error. The end of the read builds each name again with every
+     element it found, and a name that differs throws the read away; the next read starts
+     from what the last one found, so a page that does not change is read once.
+   - **A name from the element's own visible `<label>` is its author's label**, as `Field`'s
+     `label` string was before the DOM read it. Rule 19 checks a computed name for every
+     secret at any length, so a one-character password would blank any computed name that
+     holds the character, even after the field is cleared. A label name is not computed, so
+     only a secret long enough to scrub changes it. A name from `aria-labelledby`,
+     `aria-label`, or the element's own text is still checked as rule 19 says.
    - A control is disabled when it matches `:disabled`, has `aria-disabled="true"`, or renders
      under `inert` in the composed tree, a shadow host included. The seam asks the engine
      through `readAgentMark`, which the engine installs, as it installs `readAgentName`; before
-     a bridge exists it fails closed. A control is read only when it is `readOnly` or has
-     `aria-readonly="true"`. The engine then offers no verbs.
-   - `Field`'s kind is the type its clone renders, with the clone's precedence: a `type` key in
-     the field's props wins, even one whose value is `undefined`, which renders a text input.
+     a bridge exists it fails closed. The engine logs each answer with the page's marks, so
+     `inert` that a later callback sets inside a shadow root throws the read away. A control
+     is read only when it is `readOnly` or has `aria-readonly="true"`. The engine then offers
+     no verbs.
+   - `Field`'s kind is the type its clone renders, with the clone's precedence: a `type` the
+     spread copies, an own and enumerable one, wins, even one whose value is `undefined`,
+     which renders a text input. The type is read as the browser reads it: in any case, and a
+     type HTML does not know, `""` included, is `text`.
    - `Field`'s and `Checkbox`'s description, and `Field`'s error, are the text of the elements
      the component renders for them, held by ref. A secret entry reports only whether it has
      an error. A password `<input>`, or a secret `autocomplete` token, is secret, as the engine
@@ -1835,7 +1856,10 @@ parts of phase 5. None of it changes a decision.
    phase 5a file. From source, the screen is 76,912 gzip bytes before and 77,316 after
    (+404). The seam hook module's part is what is left of that total, since gzip does not
    add exactly. Restoring every `ui` file gives the phase 5a size exactly, so the seam's new
-   code costs a page nothing until a component uses it.
+   code costs a page nothing until a component uses it. `Button` cannot be restored alone,
+   since `IconButton` and the picker triggers import its new `useButtonElement`; restoring
+   those files with it gives 36 bytes for `Button` and `IconButton` together, the sum of their
+   rows.
 
    | Part | Gzip bytes |
    | --- | --- |
@@ -1866,9 +1890,13 @@ parts of phase 5. None of it changes a decision.
      then `null`, an unmount emptied the registry, and nothing was logged. A server render
      registered nothing and set no ref.
    - The fixtures pin each changed component's type exactly, at the root and at its source
-     path, and compile against 2.15.0 and 4.32.0, against 2.16.0 and 4.32.1, and against this
-     head. `phase5bConsumer.tsx` pins the new seam exports and `useButtonElement` against
-     this head alone.
+     path, `Picker` and `CatalogPicker` included, and compile against 2.15.0 and 4.32.0,
+     against 2.16.0 and 4.32.1, and against this head. The pickers' emitted declarations are
+     byte for byte those of 4.32.0 and 4.32.1. `phase5bConsumer.tsx` pins the new seam
+     exports and `useButtonElement` against this head alone.
+   - `expectAgentNamesUnique`'s test of a name past the snapshot's limit caps a three-entry
+     snapshot over real queries. It catches the same ambiguity in a few milliseconds, where
+     a page of 102 entries took up to 6 s on CI; the test beside it still reads a real cap.
 
 ## Sources
 

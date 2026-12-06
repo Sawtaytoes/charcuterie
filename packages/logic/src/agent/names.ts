@@ -28,6 +28,21 @@
  * `aria-labelledby` target name a control while hidden; this does not,
  * because hidden text is private.
  *
+ * **Private text names no control outside it.** A source inside an
+ * element under `data-agent-secret`, a secret or hidden entry's
+ * element and the parts its control holds, such as a secret field's
+ * error, or a place no output may name, gives nothing to a control
+ * that does not render under that element too. Its text joins the
+ * hidden set, and a browser's name is unchanged. The read finds some
+ * of these elements only after it read a name, so the end of the read
+ * builds each name again with every one it found; a name that differs
+ * throws the read away, and the next read starts from what this one
+ * found (see `setPrivateSeed` in `marks.ts`).
+ *
+ * **A name from the element's own `<label>` elements says so**, for
+ * the engine to treat as the author's own label: see `getLabelName`
+ * in `marks.ts`.
+ *
  * **A control that cannot be named has an empty name.** A control that
  * is not on the page, does not render, or renders under
  * `data-agent-hidden` or `aria-hidden="true"` has a hidden name: an
@@ -70,6 +85,7 @@ import type {
 } from "./composedTree.ts"
 import {
   createExposure,
+  getComposedChain,
   getIsControlNameable,
   getIsElement,
   getIsNode,
@@ -77,8 +93,10 @@ import {
   getOwnRoot,
 } from "./composedTree.ts"
 import {
+  getPrivateCheck,
   getReadRoots,
   noteHiddenText,
+  noteLabelName,
   samplePage,
 } from "./marks.ts"
 import type { AgentName } from "./nameReader.ts"
@@ -145,6 +163,31 @@ const joinPieces = (
 })
 
 /**
+ * A source inside an element no control outside it may take a name
+ * from: one under `data-agent-secret`, or one the read keeps private,
+ * such as a secret entry's element and its parts, or a masked place
+ * (see `notePrivateElement`). An element the control renders under
+ * too is shared, so a control inside a secret region keeps the names
+ * that region gives it. A chain that cannot be read is private.
+ */
+const getIsSourcePrivate = (
+  source: Node,
+  { controlChain, roots }: Exposure,
+  isPrivate: (element: Element) => boolean,
+) => {
+  try {
+    return getComposedChain(source, roots).elements.some(
+      (element) =>
+        !controlChain.has(element) &&
+        (element.hasAttribute("data-agent-secret") ||
+          isPrivate(element)),
+    )
+  } catch {
+    return true
+  }
+}
+
+/**
  * `text` when its source is shown, and a note when hidden text is
  * lost. Whether the source is shown is logged too, so the end of the
  * read checks it again: two sources of the same text that swap which
@@ -155,15 +198,23 @@ const giveIfShown = (
   text: string,
   walk: Walk,
 ): Piece => {
-  const { exposure } = walk
+  const { checks, exposure } = walk
 
-  const isShown = getIsSourceExposed(source, exposure)
+  const isShown =
+    getIsSourceExposed(source, exposure) &&
+    !getIsSourcePrivate(source, exposure, checks.isNow)
 
   samplePage(
     source,
     exposure.control,
     isShown,
-    () => getIsSourceExposed(source, exposure) !== isShown,
+    () =>
+      (getIsSourceExposed(source, exposure) &&
+        !getIsSourcePrivate(
+          source,
+          exposure,
+          checks.isFinal,
+        )) !== isShown,
   )
 
   if (isShown) {
@@ -232,7 +283,16 @@ const getIsInline = (element: Element) => {
   }
 }
 
+/** Whether an element is private, during the read and at its end. */
+type PrivateCheck = ReturnType<typeof getPrivateCheck>
+
+const NOTHING_PRIVATE: PrivateCheck = {
+  isFinal: () => false,
+  isNow: () => false,
+}
+
 type Walk = {
+  checks: PrivateCheck
   /** Skipped: the named control, inside one of its own labels. */
   excluded: Element | null
   /** The element being named, and the read's roots. */
@@ -357,21 +417,22 @@ const computeName = (
   element: Element,
   roots: ShadowRoots,
   sources: Sources,
-): string => {
-  const text = walkName(element, roots, sources)
+  checks: PrivateCheck,
+): Named => {
+  const named = walkName(element, roots, sources, checks)
 
   if (getIsControlNameable(element, roots)) {
-    return text
+    return named
   }
 
   // The text the name would have shown is hidden too.
-  noteHidden(sources, text)
+  noteHidden(sources, named.text)
 
-  noteEachSource(element, roots, sources)
+  noteEachSource(element, roots, sources, checks)
 
   sources.hasHiddenText = true
 
-  return ""
+  return { isFromLabels: false, text: "" }
 }
 
 /**
@@ -387,8 +448,10 @@ const noteEachSource = (
   element: Element,
   roots: ShadowRoots,
   sources: Sources,
+  checks: PrivateCheck,
 ) => {
   const walk: Walk = {
+    checks,
     excluded: null,
     exposure: createExposure(element, roots),
     sources,
@@ -450,13 +513,21 @@ const noteEachSource = (
   note(readContent(element, walk, true, 0))
 }
 
+/**
+ * A name, and whether its text came from the element's `<label>`
+ * elements alone, which name it as an author's own label does.
+ */
+type Named = { isFromLabels: boolean; text: string }
+
 /** The name built from shown sources, recording every source it read. */
 const walkName = (
   element: Element,
   roots: ShadowRoots,
   sources: Sources,
-): string => {
+  checks: PrivateCheck,
+): Named => {
   const walk: Walk = {
+    checks,
     excluded: null,
     exposure: createExposure(element, roots),
     sources,
@@ -502,7 +573,7 @@ const walkName = (
     )
 
     if (byTarget) {
-      return byTarget
+      return { isFromLabels: false, text: byTarget }
     }
   }
 
@@ -522,7 +593,7 @@ const walkName = (
   )
 
   if (ariaLabel) {
-    return ariaLabel
+    return { isFromLabels: false, text: ariaLabel }
   }
 
   const labels = Array.from(
@@ -551,13 +622,19 @@ const walkName = (
     )
 
     if (byLabel) {
-      return byLabel
+      return { isFromLabels: true, text: byLabel }
     }
   }
 
-  return normalize(
-    takeShown(readContent(element, walk, true, 0), sources),
-  )
+  return {
+    isFromLabels: false,
+    text: normalize(
+      takeShown(
+        readContent(element, walk, true, 0),
+        sources,
+      ),
+    ),
+  }
 }
 
 const getIsConnected = (node: Node) => node.isConnected
@@ -570,22 +647,32 @@ const sampleName = (
   element: Element,
   roots: ShadowRoots,
   name: AgentName,
+  { isFromLabels }: Named,
   sources: Sources,
+  { isFinal }: PrivateCheck,
 ) => {
   const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
 
   // The hidden text is compared too: a callback can hide more text in
   // a shadow root, which the document's observer cannot see, and a
-  // value that spells it must then be withheld.
+  // value that spells it must then be withheld. So is where the name
+  // came from, which decides how the read checks it. At the end, only
+  // the elements the read found private count.
   samplePage(
     element,
     "name",
-    `${name.hasHiddenText}:${name.text}:${hiddenTexts}`,
+    `${isFromLabels}:${name.hasHiddenText}:${name.text}:${hiddenTexts}`,
     () => {
       const again = createSources()
 
+      const named = computeName(element, roots, again, {
+        isFinal,
+        isNow: isFinal,
+      })
+
       return (
-        computeName(element, roots, again) !== name.text ||
+        named.text !== name.text ||
+        named.isFromLabels !== isFromLabels ||
         again.hasHiddenText !== name.hasHiddenText ||
         again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts
       )
@@ -663,14 +750,25 @@ export const readNameFromDom = (
 
   const sources = createSources()
 
-  const text = computeName(element, roots, sources)
+  const checks = getPrivateCheck()
+
+  const named = computeName(element, roots, sources, checks)
 
   const name = {
     hasHiddenText: sources.hasHiddenText,
-    text,
+    text: named.text,
   }
 
-  sampleName(element, roots, name, sources)
+  sampleName(element, roots, name, named, sources, checks)
+
+  // A name from the element's own `<label>` elements is its author's
+  // label: see `getLabelName` in `marks.ts`.
+  noteLabelName(
+    element,
+    named.isFromLabels && named.text !== ""
+      ? named.text
+      : undefined,
+  )
 
   return name
 }
@@ -700,6 +798,9 @@ export const noteHiddenFragments = (element: unknown) => {
       readContent(
         element,
         {
+          // Privacy decides no fragment: hidden text is kept, and
+          // private text is not shown text, so it stays as it is.
+          checks: NOTHING_PRIVATE,
           excluded: null,
           exposure: createExposure(element, roots),
           isEveryFragment: true,

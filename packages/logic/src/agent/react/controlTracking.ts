@@ -1,5 +1,6 @@
 import type { Ref } from "react"
 
+import { noteControlParts } from "../marks.ts"
 import {
   readAgentMark,
   readAgentName,
@@ -212,6 +213,30 @@ const TEXT_INPUT_TYPES = new Set([
   "url",
 ])
 
+/**
+ * Every `<input>` type HTML knows. Any other value, `""` included,
+ * renders a text input, as a missing one does.
+ */
+const INPUT_TYPES = new Set([
+  ...TEXT_INPUT_TYPES,
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "number",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+  "time",
+  "week",
+])
+
 /** A part's text, with hidden text removed, or `undefined`. */
 const readPartText = (part: Element | undefined) =>
   (part && readAgentName(part).text) || undefined
@@ -262,7 +287,19 @@ export const CONTROL_TRACKING: Pick<
 
         // One that is missing fails closed: the read withholds the
         // entry rather than read it without its marks.
-        return requireElement()
+        const own = requireElement()
+
+        // A read that finds the control secret keeps its error and
+        // description private with it, so no name, its own included,
+        // takes their text.
+        noteControlParts(
+          own,
+          [description, error].filter(
+            (part) => part !== undefined,
+          ),
+        )
+
+        return own
       },
       getError: () => readPartText(error),
       getHasError: () => error !== undefined,
@@ -319,14 +356,25 @@ export const CONTROL_TRACKING: Pick<
       return null
     }
 
-    // The clone's precedence: a `type` key in the slot props wins, even
-    // one whose value is `undefined`, which renders a text input.
+    // The clone's precedence: a `type` the spread copies, an own and
+    // enumerable one, wins, even one whose value is `undefined`, which
+    // renders a text input.
     const type =
-      slotProps && "type" in slotProps
+      slotProps &&
+      Object.prototype.propertyIsEnumerable.call(
+        slotProps,
+        "type",
+      )
         ? (slotProps as { type?: unknown }).type
         : (element.props as { type?: unknown } | null)?.type
 
-    const inputType = String(type ?? "text").toLowerCase()
+    // As the browser reads it: any case, and a type HTML does not
+    // know is text.
+    const named = String(type ?? "text").toLowerCase()
+
+    const inputType = INPUT_TYPES.has(named)
+      ? named
+      : "text"
 
     return inputType === "number"
       ? "number"

@@ -18,6 +18,8 @@ import {
   renderForAgent,
 } from "../agentBridge.testHelpers.tsx"
 import { Button } from "../Button/Button.tsx"
+import { CatalogPicker } from "../CatalogPicker/CatalogPicker.tsx"
+import { Picker } from "../Picker/Picker.tsx"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -269,6 +271,23 @@ test("the kind is the type the input renders: the child's own, or the field's wh
       <Field label="Number over text" type="number">
         <input defaultValue="7" />
       </Field>
+      {/* A type HTML does not know, empty included, renders text, and a
+          type in any case is that type. */}
+      <Field label="Empty over number" type="">
+        <input defaultValue="7" type="number" />
+      </Field>
+      <Field label="Invalid over checkbox" type="invalid">
+        <input defaultValue="7" type="checkbox" />
+      </Field>
+      <Field label="Own empty">
+        <input defaultValue="7" type="" />
+      </Field>
+      <Field label="Own invalid">
+        <input defaultValue="7" type="invalid" />
+      </Field>
+      <Field label="Own upper case">
+        <input defaultValue="7" type="NUMBER" />
+      </Field>
     </>,
   )
 
@@ -277,6 +296,11 @@ test("the kind is the type the input renders: the child's own, or the field's wh
   // What React rendered: the field's `type` key wins, even undefined.
   expect([...inputs].map((input) => input.type)).toEqual([
     "number",
+    "text",
+    "text",
+    "number",
+    "text",
+    "text",
     "text",
     "text",
     "number",
@@ -291,6 +315,11 @@ test("the kind is the type the input renders: the child's own, or the field's wh
     ["Undefined over number", "text", "7"],
     ["Undefined over checkbox", "text", ""],
     ["Number over text", "number", 7],
+    ["Empty over number", "text", "7"],
+    ["Invalid over checkbox", "text", "7"],
+    ["Own empty", "text", "7"],
+    ["Own invalid", "text", "7"],
+    ["Own upper case", "number", 7],
   ])
 
   await page.unmount()
@@ -352,6 +381,226 @@ test("a label the page hides does not name the field, and a blank label leaves t
       "Shown caption",
     ]),
   ).not.toMatch(/Hidden caption/)
+
+  await page.unmount()
+})
+
+/** Gives `element` an id, if it has none, and returns it. */
+const toId = (element: HTMLElement, id: string) => {
+  if (!element.id) {
+    element.id = id
+  }
+
+  return element.id
+}
+
+test("a name takes no text from a secret region: a field labelled by two picker triggers there falls to its own label, while a trigger in plain sight still names a field", async () => {
+  const page = await renderForAgent(
+    <>
+      <AgentRegion isSecret>
+        <Picker
+          label="Region"
+          onChange={() => undefined}
+          options={[
+            { label: "Harbor Atlas 7731", value: "atlas" },
+            { label: "Beta", value: "beta" },
+          ]}
+          value="atlas"
+        />
+        <CatalogPicker
+          groups={[{ id: "one", label: "Provider One" }]}
+          items={[
+            {
+              groupId: "one",
+              label: "Quartz Model 4410",
+              value: "quartz",
+            },
+          ]}
+          label="Model"
+          onChange={() => undefined}
+          placeholder="Pick one"
+          value="quartz"
+        />
+      </AgentRegion>
+      <Field label="Details">
+        <input defaultValue="note" />
+      </Field>
+      <Picker
+        label="Size"
+        onChange={() => undefined}
+        options={[{ label: "Large 0042", value: "large" }]}
+        value="large"
+      />
+      <Field label="Fallback size">
+        <input defaultValue="wide" />
+      </Field>
+    </>,
+  )
+
+  const [details, size] =
+    page.canvas.getAllByRole("textbox")
+
+  if (!details || !size) {
+    throw new Error("The fields rendered no inputs")
+  }
+
+  details.setAttribute(
+    "aria-labelledby",
+    [
+      toId(
+        page.canvas.getByRole("button", {
+          name: "Region: Harbor Atlas 7731",
+        }),
+        "region-trigger",
+      ),
+      toId(
+        page.canvas.getByRole("button", {
+          name: /^Model: Quartz Model 4410/,
+        }),
+        "model-trigger",
+      ),
+    ].join(" "),
+  )
+
+  size.setAttribute(
+    "aria-labelledby",
+    toId(
+      page.canvas.getByRole("button", { name: /^Size:/ }),
+      "size-trigger",
+    ),
+  )
+
+  // A person's screen reader names the field by both choices.
+  expect(
+    page.canvas.getByRole("textbox", {
+      name: /Harbor Atlas 7731/,
+    }),
+  ).toBe(details)
+
+  const bridge = page.bridge()
+
+  const labels = readEntries(bridge).map(
+    ({ label }) => label,
+  )
+
+  expect(labels[0]).toBe("Details")
+
+  // The plain trigger's choice is no secret, so it names the field.
+  expect(labels[1]).toMatch(/^Size: Large 0042/)
+
+  const outputs = await readEveryOutput(bridge, [
+    "Details",
+    "Region",
+    "Model",
+    "Size",
+  ])
+
+  expect(outputs).not.toMatch(/7731|4410|Harbor|Quartz/)
+
+  expect(outputs).toMatch(/Large 0042/)
+
+  await page.unmount()
+})
+
+test("a secret field's error and description name nothing: not the field itself, and not another field that points at them", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field label="Other notes">
+        <input defaultValue="note" />
+      </Field>
+      <Field
+        description="Ends in 5150"
+        error="Code 5150 expired"
+        label="Access code"
+      >
+        <input defaultValue="9" type="password" />
+      </Field>
+    </>,
+  )
+
+  const [other, pin] =
+    page.container.querySelectorAll("input")
+
+  const [descriptionId, errorId] = (
+    pin?.getAttribute("aria-describedby") ?? ""
+  ).split(" ")
+
+  if (!other || !pin || !descriptionId || !errorId) {
+    throw new Error("The fields rendered no parts")
+  }
+
+  pin.setAttribute(
+    "aria-labelledby",
+    `${errorId} ${descriptionId}`,
+  )
+
+  other.setAttribute("aria-labelledby", errorId)
+
+  // A person's screen reader names the other field by the error.
+  expect(
+    page.canvas.getByRole("textbox", {
+      name: "Code 5150 expired",
+    }),
+  ).toBe(other)
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge).map(({ isSecret, label }) => [
+      label,
+      isSecret === true,
+    ]),
+  ).toEqual([
+    ["Other notes", false],
+    ["Access code", true],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Other notes",
+      "Access code",
+      "Code",
+    ]),
+  ).not.toMatch(/5150/)
+
+  await page.unmount()
+})
+
+test("a one-character secret, typed and then cleared, never blanks a field its visible label names", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field label="Name">
+        <input defaultValue="Atlas" />
+      </Field>
+      <Field label="PIN">
+        <input defaultValue="" type="password" />
+      </Field>
+    </>,
+  )
+
+  const pin =
+    page.container.querySelector<HTMLInputElement>(
+      'input[type="password"]',
+    )
+
+  if (!pin) {
+    throw new Error("The field rendered no input")
+  }
+
+  const bridge = page.bridge()
+
+  const readLabels = () =>
+    readEntries(bridge).map(({ label }) => label)
+
+  expect(readLabels()).toEqual(["Name", "PIN"])
+
+  pin.value = "a"
+
+  expect(readLabels()).toEqual(["Name", "PIN"])
+
+  pin.value = ""
+
+  expect(readLabels()).toEqual(["Name", "PIN"])
 
   await page.unmount()
 })

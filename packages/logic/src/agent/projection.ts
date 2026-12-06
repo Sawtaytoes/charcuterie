@@ -52,9 +52,14 @@
 
 import type { AgentNodeRecord } from "./createAgentRegistry.ts"
 import { agentDescriptorKeys } from "./descriptorKeys.ts"
+import type { PrivateSeed } from "./marks.ts"
 import {
   getDomMarks,
   getHiddenTexts,
+  getLabelName,
+  getPrivateElements,
+  notePrivateElement,
+  setPrivateSeed,
   setReadRoots,
   watchPage,
 } from "./marks.ts"
@@ -126,10 +131,17 @@ export type ProjectionState = {
   secretHistory: Set<string>
   /** The same, for each secret entry: its own name must not hold them. */
   secretHistoryByNode: WeakMap<AgentNode, Set<string>>
+  /**
+   * The elements the last pass found private, which the next pass
+   * expects: see `setPrivateSeed`. Kept from every pass, kept or not,
+   * so a pass thrown away for a wrong guess teaches the next one.
+   */
+  privateSeed: PrivateSeed
 }
 
 export const createProjectionState =
   (): ProjectionState => ({
+    privateSeed: new WeakSet(),
     secretHistory: new Set(),
     secretHistoryByNode: new WeakMap(),
   })
@@ -280,6 +292,12 @@ type PassReader = {
    * withheld for that already.
    */
   noteHiddenFragments: (record: AgentNodeRecord) => void
+  /**
+   * Keeps a node's element private for the rest of the pass: text
+   * inside it names no control outside it. An element that cannot be
+   * read gives nothing, as for `noteHiddenFragments`.
+   */
+  notePrivate: (record: AgentNodeRecord) => void
   getRow: (record: AgentNodeRecord) => RowRead
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
@@ -452,6 +470,17 @@ const createPassReader = (
         // Nothing to keep: see `PassReader`.
       }
     },
+    notePrivate: (record) => {
+      try {
+        const element = getElement(record)
+
+        if (element) {
+          notePrivateElement(element)
+        }
+      } catch {
+        // Nothing to keep: see `PassReader`.
+      }
+    },
     getRow: (record) =>
       readOnce(rows, record, () => {
         if (record.type !== "row") {
@@ -529,7 +558,23 @@ const readMarks = (record: EntryRecord, pass: PassReader) =>
           domMarks[index]?.isSecret === true,
       )
 
-    return { isHidden, isSecret }
+    // The nodes from the entry up to the highest one that is secret or
+    // hidden: their elements' text names no control outside them.
+    const highest = ancestry.reduce(
+      (found, one, index) =>
+        (index === 0 && isSecret) ||
+        one.marks.isHidden === true ||
+        one.marks.isSecret === true ||
+        domMarks[index]?.isHidden === true ||
+        domMarks[index]?.isSecret === true
+          ? index
+          : found,
+      -1,
+    )
+
+    const privateNodes = ancestry.slice(0, highest + 1)
+
+    return { isHidden, isSecret, privateNodes }
   })
 
 /** The strings a value would show up as in text. */
@@ -804,11 +849,22 @@ const classifyEntry = (
 
   const isSecret = !marks.isOk || marks.value.isSecret
 
+  // Before its name and any other entry's after it: a name that takes
+  // text from a secret entry's element or its parts, such as its
+  // error, takes none. One whose marks failed keeps its own element.
+  for (const one of marks.isOk
+    ? marks.value.privateNodes
+    : [record]) {
+    pass.notePrivate(one)
+  }
+
   const value = attempt(() =>
     toWireValue(descriptor.kind, descriptor.read?.()),
   )
 
-  const name = readName(descriptor)
+  const name = readName(descriptor, () =>
+    pass.getElement(record),
+  )
 
   if (isSecret && value.isOk) {
     for (const text of toSecretStrings(value.value)) {
@@ -870,16 +926,31 @@ type NameRead = {
   text: string
 }
 
-const readName = (descriptor: AgentEntryDescriptor) =>
+const readName = (
+  descriptor: AgentEntryDescriptor,
+  getOwnElement: () => AgentElement | null,
+) =>
   attempt((): NameRead => {
     const label = descriptor.label?.trim()
 
-    return label
-      ? { isComputed: false, text: label }
-      : {
-          isComputed: true,
-          text: (descriptor.getLabel?.() ?? "").trim(),
-        }
+    if (label) {
+      return { isComputed: false, text: label }
+    }
+
+    const text = (descriptor.getLabel?.() ?? "").trim()
+
+    const element = getOwnElement()
+
+    // The name the entry's own element took from its own `<label>`
+    // elements, as the page shows them, is its author's label, as
+    // `label` is: a secret typed elsewhere cannot blank it. Any other
+    // computed name is checked against every secret.
+    const isFromLabels =
+      text !== "" &&
+      element !== null &&
+      getLabelName(element) === text
+
+    return { isComputed: !isFromLabels, text }
   })
 
 /**
@@ -1403,6 +1474,8 @@ const readPass = (
     ),
   )
 
+  setPrivateSeed(state.privateSeed)
+
   const pass = createPassReader(rootReads)
 
   const history = stageHistory(state)
@@ -1457,7 +1530,10 @@ const readPass = (
   // kept from the place's element instead: every place under an owner
   // whose value no output shows, with or without an entry under it.
   // Whatever the policy, so what a value must not spell never depends
-  // on it.
+  // on it. Its text names no control outside it either. A name read
+  // before this saw it as private only if the last pass found it so;
+  // the end of the pass reads each name again, and throws the pass
+  // away if one differs.
   for (const record of nodes) {
     if (
       record.type === "place" &&
@@ -1469,6 +1545,8 @@ const readPass = (
       })
     ) {
       pass.noteHiddenFragments(record)
+
+      pass.notePrivate(record)
     }
   }
 
@@ -1499,7 +1577,12 @@ const readPass = (
     return readable ? [readable] : []
   })
 
-  return { commit: history.commit, entries, guard }
+  return {
+    commit: history.commit,
+    entries,
+    guard,
+    privateElements: getPrivateElements(),
+  }
 }
 
 /** A pass is running, on any registry: see `selectReadableEntries`. */
@@ -1541,9 +1624,12 @@ export const selectReadableEntries = (
   isPassRunning = true
 
   try {
-    const { hasPageChanged, value } = watchPage(() =>
-      readPass(nodes, canRead, state),
-    )
+    const {
+      hasPageChanged,
+      value: { privateElements, ...value },
+    } = watchPage(() => readPass(nodes, canRead, state))
+
+    state.privateSeed = new WeakSet(privateElements)
 
     return { ...value, hasPageChanged }
   } finally {

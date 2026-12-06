@@ -27,6 +27,7 @@ import type { ShadowRoots } from "./marks.ts"
 import {
   getReadRoots,
   installComposedMarks,
+  samplePage,
 } from "./marks.ts"
 import { installMarkReader } from "./nameReader.ts"
 
@@ -422,9 +423,29 @@ const getIsComposedHidden = (
 
 /** Makes mark checks follow the composed tree. Idempotent. */
 export const installComposedTree = () => {
-  installMarkReader((element, selectors) =>
-    getHasComposedMark(element, selectors, getReadRoots()),
-  )
+  // Logged with the page's marks, so a mark a later callback in the
+  // read sets, such as `inert` on a host inside a shadow root, which
+  // the document's observer cannot see, throws the read away.
+  installMarkReader((element, selectors) => {
+    const roots = getReadRoots()
+
+    const hasMark = getHasComposedMark(
+      element,
+      selectors,
+      roots,
+    )
+
+    samplePage(
+      element,
+      `mark:${selectors}`,
+      hasMark,
+      () =>
+        getHasComposedMark(element, selectors, roots) !==
+        hasMark,
+    )
+
+    return hasMark
+  })
 
   installComposedMarks({
     getHasMark: getHasComposedMark,

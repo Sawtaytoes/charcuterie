@@ -10,6 +10,7 @@ import {
   act,
   cloneElement,
   createElement,
+  useRef,
   useState,
 } from "react"
 import { createPortal } from "react-dom"
@@ -27,9 +28,12 @@ import type {
   AgentControlKind,
 } from "./index.ts"
 import {
+  AgentOwnedPlaceScope,
+  AgentRegion,
   AgentRegistryProvider,
   trackAgentControlPart,
   useAgentControl,
+  useAgentEntryNode,
   useBuiltAgentControl,
   useNativeAgentControl,
 } from "./index.ts"
@@ -902,8 +906,20 @@ const Clone = ({
     ),
   })
 
-test("inside a provider, a native control registers by the type its clone renders: a type key in the slot props wins, even an undefined one", async () => {
+test("inside a provider, a native control registers by the type its clone renders: a type key the spread copies wins, even an undefined one, and an unknown type is text", async () => {
   const Fake = () => null
+
+  // A `type` the spread does not copy: inherited, or not enumerable.
+  const inherited: Record<string, unknown> = Object.create({
+    type: "number",
+  })
+
+  const unlisted: Record<string, unknown> = {}
+
+  Object.defineProperty(unlisted, "type", {
+    enumerable: false,
+    value: "number",
+  })
 
   // The tag, its own props, the slot props over them, and the kind.
   const cases: [
@@ -922,7 +938,14 @@ test("inside a provider, a native control registers by the type its clone render
     ["input", { type: "number" }, {}, "number"],
     ["input", { type: "checkbox" }, {}, null],
     ["input", { type: "date" }, {}, null],
-    ["input", { type: "constructor" }, {}, null],
+    // As the browser reads a type: any case, and one HTML does not
+    // know, empty included, is text.
+    ["input", { type: "NUMBER" }, {}, "number"],
+    ["input", { type: "Checkbox" }, {}, null],
+    ["input", { type: "" }, {}, "text"],
+    ["input", { type: "invalid" }, {}, "text"],
+    ["input", { type: "constructor" }, {}, "text"],
+    ["input", { type: " number " }, {}, "text"],
     // A defined type in the slot props wins.
     [
       "input",
@@ -949,6 +972,23 @@ test("inside a provider, a native control registers by the type its clone render
       { type: undefined },
       "text",
     ],
+    ["input", { type: "number" }, { type: "" }, "text"],
+    [
+      "input",
+      { type: "checkbox" },
+      { type: "invalid" },
+      "text",
+    ],
+    [
+      "input",
+      { type: "text" },
+      { type: "NUMBER" },
+      "number",
+    ],
+    // One the spread does not copy loses: the child's own renders.
+    ["input", { type: "text" }, inherited, "text"],
+    ["input", { type: "text" }, unlisted, "text"],
+    ["input", { type: "checkbox" }, inherited, null],
     ["select", {}, {}, null],
     [Fake, {}, {}, null],
   ]
@@ -980,6 +1020,21 @@ test("inside a provider, a native control registers by the type its clone render
     // The kind is the element's: a number entry only on a number
     // input, and a text entry with the value the input shows.
     const input = page.container.querySelector("input")
+
+    if (kind === null && input) {
+      expect(
+        [
+          "email",
+          "number",
+          "password",
+          "search",
+          "tel",
+          "text",
+          "url",
+        ],
+        description,
+      ).not.toContain(input.type)
+    }
 
     if (kind === "number") {
       expect(input?.type, description).toBe("number")
@@ -1120,4 +1175,259 @@ test("inert on a shadow host disables a control inside its shadow root, and a co
   inertHost.remove()
 
   openHost.remove()
+})
+
+/**
+ * A text input named by `aria-labelledby`, with its own `<label>` to
+ * fall back to, and a description and an error with ids.
+ */
+const LabelledProbe = ({
+  id,
+  label,
+  labelledBy,
+  type = "text",
+}: {
+  id: string
+  label: string
+  labelledBy: string
+  type?: string
+}) => {
+  const ref = useAgentControl<HTMLInputElement>(
+    undefined,
+    "Fake",
+    "text",
+  )
+
+  return createElement(
+    "div",
+    null,
+    createElement("label", { htmlFor: id }, label),
+    createElement("input", {
+      "aria-labelledby": labelledBy,
+      defaultValue: "typed",
+      id,
+      ref,
+      type,
+    }),
+    createElement(
+      "p",
+      {
+        id: `${id}-description`,
+        ref: trackAgentControlPart(ref, "description"),
+      },
+      `Ends in 5150 for ${label}`,
+    ),
+    createElement(
+      "p",
+      {
+        id: `${id}-error`,
+        ref: trackAgentControlPart(ref, "error"),
+      },
+      `Code 5150 expired for ${label}`,
+    ),
+  )
+}
+
+/** A secret owner and the place it owns, whose panel holds text. */
+const SecretOwner = () => {
+  const panel = useRef<HTMLDivElement>(null)
+
+  const owner = useAgentEntryNode({
+    component: "Tabs",
+    getChoices: () => [{ label: "One", value: "one" }],
+    isSecret: true,
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "one",
+  })
+
+  return createElement(
+    AgentOwnedPlaceScope,
+    {
+      getElement: () => panel.current,
+      getLabel: () => "One",
+      owner,
+    },
+    createElement(
+      "div",
+      { id: "masked-panel", ref: panel },
+      "Panel 2718",
+    ),
+  )
+}
+
+test("a name takes no text from a secret region, a secret control's error or description, or a masked place, and falls to its next source, while text in plain sight still names it", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      // Before the secret control: its name is read before the read
+      // knows that control is secret.
+      createElement(LabelledProbe, {
+        id: "before",
+        label: "Before label",
+        labelledBy: "pin-error",
+      }),
+      createElement(LabelledProbe, {
+        id: "pin",
+        label: "Access code",
+        labelledBy: "pin-error pin-description",
+        type: "password",
+      }),
+      createElement(
+        AgentRegion,
+        { isSecret: true },
+        createElement(
+          "span",
+          { id: "vault" },
+          "Vault 7731",
+        ),
+      ),
+      createElement(LabelledProbe, {
+        id: "region",
+        label: "Region label",
+        labelledBy: "vault",
+      }),
+      createElement(SecretOwner),
+      createElement(LabelledProbe, {
+        id: "masked",
+        label: "Masked label",
+        labelledBy: "masked-panel",
+      }),
+      createElement("span", { id: "shown" }, "Shown 3141"),
+      createElement(LabelledProbe, {
+        id: "plain",
+        label: "Plain label",
+        labelledBy: "shown",
+      }),
+    ),
+    registry,
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  // Each private source names nothing, so each control falls to its
+  // own `<label>`. The plain one keeps the text it points at.
+  expect(
+    readEntries(registry)
+      .filter((entry) => entry.component === "Fake")
+      .map(({ label }) => label),
+  ).toEqual([
+    "Before label",
+    "Access code",
+    "Region label",
+    "Masked label",
+    "Shown 3141",
+  ])
+
+  // The browser still names each from its references.
+  expect(
+    document
+      .getElementById("before")
+      ?.getAttribute("aria-labelledby"),
+  ).toBe("pin-error")
+
+  const outputs = JSON.stringify([
+    bridge.snapshot(),
+    ...(await Promise.all(
+      [
+        "Before label",
+        "Access code",
+        "Region label",
+        "Masked label",
+        "Vault",
+        "Panel",
+        "Code",
+      ].flatMap((name) => [
+        bridge.query({ text: name }),
+        bridge.query({ within: name }),
+      ]),
+    )),
+  ])
+
+  // The private text, and the secret control's parts, reach no output.
+  expect(outputs).not.toMatch(/7731|2718|for Access code/)
+
+  // The plain control's text does: the check can see a leak.
+  expect(outputs).toMatch(/Shown 3141/)
+
+  // Each read after the first starts from what the last one found,
+  // and is kept at once.
+  expect(bridge.snapshot()).toEqual(bridge.snapshot())
+
+  await page.unmount()
+})
+
+test("inert set on a host inside a shadow root after its control was read throws the read away, so the next read sees it", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const outer = document.createElement("div")
+
+  document.body.append(outer)
+
+  const shadow = outer.attachShadow({ mode: "open" })
+
+  // A host inside the shadow root: the document's observer cannot see
+  // a change to it.
+  const inner = document.createElement("div")
+
+  shadow.append(inner)
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createPortal(
+        createElement(Control, {
+          kind: "button",
+          props: { type: "button" },
+          tag: "button",
+          text: "Inner",
+        }),
+        inner,
+      ),
+      createElement(Control, {
+        kind: "button",
+        props: { type: "button" },
+        tag: "button",
+        text: "Later",
+      }),
+    ),
+    registry,
+  )
+
+  const bridge = createAgentBridge(registry, {
+    canRead: ({ label }) => {
+      // After "Inner" was read whole.
+      if (label === "Later") {
+        inner.inert = true
+      }
+
+      return true
+    },
+  })
+
+  expect(
+    bridge
+      .snapshot()
+      .filter(
+        (entry): entry is AgentSnapshotEntry =>
+          entry.ref !== "more",
+      )
+      .map(({ actions, label }) => [label, actions]),
+  ).toEqual([
+    ["Inner", []],
+    ["Later", ["press"]],
+  ])
+
+  await page.unmount()
+
+  outer.remove()
 })

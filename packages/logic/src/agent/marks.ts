@@ -190,6 +190,14 @@ type PageLog = {
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
   isInconsistent: boolean
+  /** Each element whose name came from its `<label>` elements, and that name. */
+  labelNames: Map<AgentElement, string>
+  /** Each control's parts, by the control's element: see `noteControlParts`. */
+  parts: Map<AgentElement, readonly AgentElement[]>
+  /** Elements whose text names no control outside them: see `notePrivateElement`. */
+  privateElements: Set<AgentElement>
+  /** What the read expects `privateElements` to hold: see `setPrivateSeed`. */
+  privateSeed: PrivateSeed
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
   /** The closed roots the read's regions name, resolved once. */
@@ -243,6 +251,109 @@ export const noteHiddenText = (text: string) => {
 /** The hidden text the running read's names left out so far. */
 export const getHiddenTexts = (): ReadonlySet<string> =>
   log?.hiddenTexts ?? new Set()
+
+/** Elements a past read found private; only ever asked whether it has one. */
+export type PrivateSeed = Pick<WeakSet<AgentElement>, "has">
+
+const NO_ELEMENTS: PrivateSeed = new WeakSet()
+
+/**
+ * The private elements the read expects, from the last read: a name
+ * read before the element it uses is found private sees it as private
+ * already. Only a guess: the end of the read builds each name again
+ * with the elements the read found, and a guess that was wrong throws
+ * the read away, so the next one starts from what this one found.
+ * Outside a read, it does nothing.
+ */
+export const setPrivateSeed = (seed: PrivateSeed) => {
+  if (log) {
+    log.privateSeed = seed
+  }
+}
+
+/**
+ * The elements a control's descriptor holds besides its own, such as
+ * the error and the description `Field` renders. A read that finds the
+ * control secret keeps them private with it. Called from the control's
+ * `getElement`, which a read calls before any other field. Outside a
+ * read, it does nothing.
+ */
+export const noteControlParts = (
+  element: AgentElement,
+  parts: readonly AgentElement[],
+) => {
+  log?.parts.set(element, parts)
+}
+
+/**
+ * Keeps `element`, and the parts its control noted, private for the
+ * rest of the read: text inside it names no control outside it. For a
+ * secret or hidden entry's element, and a place no output may name.
+ * Outside a read, it does nothing.
+ */
+export const notePrivateElement = (
+  element: AgentElement,
+) => {
+  if (!log) {
+    return
+  }
+
+  log.privateElements.add(element)
+
+  for (const part of log.parts.get(element) ?? []) {
+    log.privateElements.add(part)
+  }
+}
+
+/**
+ * Whether an element is private in the running read: found so far, or
+ * expected from the last read. `isFinal` asks what the read found
+ * alone, for the checks at its end. Outside a read, nothing is.
+ */
+export const getPrivateCheck = (): {
+  isFinal: (element: AgentElement) => boolean
+  isNow: (element: AgentElement) => boolean
+} => {
+  const current = log
+
+  if (!current) {
+    return { isFinal: () => false, isNow: () => false }
+  }
+
+  const found = current.privateElements
+
+  return {
+    isFinal: (element) => found.has(element),
+    isNow: (element) =>
+      found.has(element) ||
+      current.privateSeed.has(element),
+  }
+}
+
+/** The private elements the running read found; none outside a read. */
+export const getPrivateElements =
+  (): ReadonlySet<AgentElement> =>
+    log?.privateElements ?? new Set()
+
+/**
+ * Notes, for the rest of the read, the name `element` took from its
+ * `<label>` elements alone, or that it took none. Outside a read, it
+ * does nothing.
+ */
+export const noteLabelName = (
+  element: AgentElement,
+  text: string | undefined,
+) => {
+  if (text === undefined) {
+    log?.labelNames.delete(element)
+  } else {
+    log?.labelNames.set(element, text)
+  }
+}
+
+/** The name `element` last took from its `<label>` elements in this read. */
+export const getLabelName = (element: AgentElement) =>
+  log?.labelNames.get(element)
 
 /**
  * Marks an element takes from its DOM ancestors, itself included, and
@@ -398,7 +509,11 @@ export const watchPage = <Value>(
     first: new Map(),
     hiddenTexts: new Set(),
     isInconsistent: false,
+    labelNames: new Map(),
     others: new Map(),
+    parts: new Map(),
+    privateElements: new Set(),
+    privateSeed: NO_ELEMENTS,
     roots: [],
   }
 

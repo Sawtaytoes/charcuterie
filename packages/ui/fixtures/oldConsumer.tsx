@@ -54,9 +54,11 @@ import type {
   RadioItem,
   ButtonLinkProps as RootButtonLinkProps,
   ButtonProps as RootButtonProps,
+  CatalogPickerProps as RootCatalogPickerProps,
   CheckboxProps as RootCheckboxProps,
   FieldProps as RootFieldProps,
   IconButtonProps as RootIconButtonProps,
+  PickerProps as RootPickerProps,
   SliderProps as RootSliderProps,
   SwitchProps as RootSwitchProps,
   TextLinkProps as RootTextLinkProps,
@@ -75,9 +77,11 @@ import {
   RadioGroup,
   Button as RootButton,
   type ButtonLink as RootButtonLink,
+  type CatalogPicker as RootCatalogPicker,
   type Checkbox as RootCheckbox,
   Field as RootField,
   type IconButton as RootIconButton,
+  type Picker as RootPicker,
   type Slider as RootSlider,
   type Switch as RootSwitch,
   TextLink as RootTextLink,
@@ -96,12 +100,16 @@ import type { ButtonProps as SourceButtonProps } from "@charcuterie/ui/src/Butto
 import { Button as SourceButton } from "@charcuterie/ui/src/Button/Button.tsx"
 import type { ButtonLinkProps as SourceButtonLinkProps } from "@charcuterie/ui/src/ButtonLink/ButtonLink.tsx"
 import { ButtonLink as SourceButtonLink } from "@charcuterie/ui/src/ButtonLink/ButtonLink.tsx"
+import type { CatalogPickerProps as SourceCatalogPickerProps } from "@charcuterie/ui/src/CatalogPicker/CatalogPicker.tsx"
+import { CatalogPicker as SourceCatalogPicker } from "@charcuterie/ui/src/CatalogPicker/CatalogPicker.tsx"
 import type { CheckboxProps as SourceCheckboxProps } from "@charcuterie/ui/src/Checkbox/Checkbox.tsx"
 import { Checkbox as SourceCheckbox } from "@charcuterie/ui/src/Checkbox/Checkbox.tsx"
 import type { FieldProps as SourceFieldProps } from "@charcuterie/ui/src/Field/Field.tsx"
 import { Field as SourceField } from "@charcuterie/ui/src/Field/Field.tsx"
 import type { IconButtonProps as SourceIconButtonProps } from "@charcuterie/ui/src/IconButton/IconButton.tsx"
 import { IconButton as SourceIconButton } from "@charcuterie/ui/src/IconButton/IconButton.tsx"
+import type { PickerProps as SourcePickerProps } from "@charcuterie/ui/src/Picker/Picker.tsx"
+import { Picker as SourcePicker } from "@charcuterie/ui/src/Picker/Picker.tsx"
 import type { RadioGroupProps as SourceRadioGroupProps } from "@charcuterie/ui/src/RadioGroup/RadioGroup.tsx"
 import { RadioGroup as SourceRadioGroup } from "@charcuterie/ui/src/RadioGroup/RadioGroup.tsx"
 import type { UnstyledLinkProps as SourceUnstyledLinkProps } from "@charcuterie/ui/src/RouterLink/UnstyledLink.tsx"
@@ -1244,4 +1252,68 @@ export const HelpLink = ({
   <RootTextLink href="/help" ref={linkRef}>
     Help
   </RootTextLink>
+)
+
+/**
+ * The pickers changed inside only: each trigger renders through
+ * `useButtonElement` now. Each keeps its type, at its path and at the
+ * root, and its `ref`.
+ */
+export const arePickersExact: [
+  IsSameType<
+    typeof SourcePicker,
+    (props: SourcePickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof SourceCatalogPicker,
+    (props: SourceCatalogPickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootPicker,
+    (props: RootPickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootCatalogPicker,
+    (props: RootCatalogPickerProps) => ReactNode
+  >,
+  IsSameType<RootPickerProps, SourcePickerProps>,
+  IsSameType<
+    RootCatalogPickerProps,
+    SourceCatalogPickerProps
+  >,
+  IsSameType<
+    SourcePickerProps["ref"],
+    ComponentProps<"button">["ref"]
+  >,
+  IsSameType<
+    SourceCatalogPickerProps["ref"],
+    ComponentProps<"button">["ref"]
+  >,
+] = [true, true, true, true, true, true, true, true]
+
+/** Both pickers, as a consumer renders them, with a button ref. */
+export const Pickers = ({
+  buttonRef,
+}: {
+  buttonRef: Ref<HTMLButtonElement>
+}): ReactNode => (
+  <>
+    <SourcePicker
+      label="Region"
+      onChange={(value: string) => value}
+      options={[{ label: "North", value: "north" }]}
+      ref={buttonRef}
+      value="north"
+    />
+    <SourceCatalogPicker
+      groups={[{ id: "one", label: "One" }]}
+      items={[
+        { groupId: "one", label: "Item", value: "item" },
+      ]}
+      label="Model"
+      onChange={(value: string | null) => value}
+      ref={buttonRef}
+      value="item"
+    />
+  </>
 )
