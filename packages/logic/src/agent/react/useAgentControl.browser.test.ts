@@ -31,6 +31,7 @@ import {
   AgentOwnedPlaceScope,
   AgentRegion,
   AgentRegistryProvider,
+  readAgentName,
   trackAgentControlPart,
   useAgentControl,
   useAgentEntryNode,
@@ -946,6 +947,9 @@ test("inside a provider, a native control registers by the type its clone render
     ["input", { type: "invalid" }, {}, "text"],
     ["input", { type: "constructor" }, {}, "text"],
     ["input", { type: " number " }, {}, "text"],
+    // HTML folds ASCII letters only: a Kelvin sign is no `k`.
+    ["input", { type: "chec\u212Abox" }, {}, "text"],
+    ["input", { type: "wee\u212A" }, {}, "text"],
     // A defined type in the slot props wins.
     [
       "input",
@@ -1229,7 +1233,11 @@ const LabelledProbe = ({
 }
 
 /** A secret owner and the place it owns, whose panel holds text. */
-const SecretOwner = () => {
+const SecretOwner = ({
+  children,
+}: {
+  children?: ReactNode
+}) => {
   const panel = useRef<HTMLDivElement>(null)
 
   const owner = useAgentEntryNode({
@@ -1253,6 +1261,7 @@ const SecretOwner = () => {
       "div",
       { id: "masked-panel", ref: panel },
       "Panel 2718",
+      children,
     ),
   )
 }
@@ -1430,4 +1439,335 @@ test("inert set on a host inside a shadow root after its control was read throws
   await page.unmount()
 
   outer.remove()
+})
+
+test("text a control borrows through aria-labelledby from another control or a heading in its own secret region or masked place names it not at all, while its own label, text, and label element still do", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createElement(
+        AgentRegion,
+        { isSecret: true },
+        // A picker's trigger beside the field, saying its choice.
+        createElement(
+          "button",
+          { id: "chosen", type: "button" },
+          "Harbor Atlas 7731",
+        ),
+        createElement(LabelledProbe, {
+          id: "in-region",
+          label: "Region field",
+          labelledBy: "chosen",
+        }),
+        createElement(Control, {
+          kind: "button",
+          props: { type: "button" },
+          tag: "button",
+          text: "Own text in the region",
+        }),
+        // A slider names itself by its own label element.
+        createElement(
+          "span",
+          { id: "region-slider-label" },
+          "Region slider",
+        ),
+        createElement(Control, {
+          kind: "number",
+          props: {
+            "aria-labelledby": "region-slider-label",
+            "aria-valuenow": "4",
+            role: "slider",
+          },
+          tag: "div",
+        }),
+      ),
+      createElement(
+        SecretOwner,
+        null,
+        createElement(
+          "h3",
+          { id: "heading" },
+          "Heading 6020",
+        ),
+        createElement(LabelledProbe, {
+          id: "in-panel",
+          label: "Panel field",
+          labelledBy: "heading",
+        }),
+        createElement(
+          "span",
+          { id: "panel-slider-label" },
+          "Panel slider",
+        ),
+        createElement(Control, {
+          kind: "number",
+          props: {
+            "aria-labelledby": "panel-slider-label",
+            "aria-valuenow": "4",
+            role: "slider",
+          },
+          tag: "div",
+        }),
+      ),
+    ),
+    registry,
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  expect(
+    readEntries(registry)
+      .filter((entry) => entry.component === "Fake")
+      .map(({ isSecret, label }) => [
+        label,
+        isSecret === true,
+      ]),
+  ).toEqual([
+    ["Region field", true],
+    ["Own text in the region", true],
+    ["Region slider", true],
+    ["Panel field", false],
+    ["Panel slider", false],
+  ])
+
+  const outputs = JSON.stringify([
+    bridge.snapshot(),
+    ...(await Promise.all(
+      [
+        "Harbor",
+        "Heading",
+        "Region field",
+        "Panel field",
+      ].flatMap((name) => [
+        bridge.query({ text: name }),
+        bridge.query({ within: name }),
+      ]),
+    )),
+  ])
+
+  expect(outputs).not.toMatch(/7731|6020|Harbor|Heading/)
+
+  await page.unmount()
+})
+
+test("canRead decides from the page's own name, private text included, and repeated reads of a page that does not change agree", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createElement(
+        AgentRegion,
+        { isSecret: true },
+        createElement(
+          "span",
+          { id: "vault" },
+          "Vault 7731",
+        ),
+      ),
+      createElement(LabelledProbe, {
+        id: "denied",
+        label: "Denied fallback",
+        labelledBy: "vault",
+      }),
+      createElement(SecretOwner),
+      createElement(LabelledProbe, {
+        id: "masked",
+        label: "Masked fallback",
+        labelledBy: "masked-panel",
+      }),
+      createElement(LabelledProbe, {
+        id: "plain",
+        label: "Plain label",
+        labelledBy: "plain",
+      }),
+    ),
+    registry,
+  )
+
+  const seen: string[] = []
+
+  const bridge = createAgentBridge(registry, {
+    canRead: ({ label }) => {
+      seen.push(label)
+
+      // An exact-name policy, on the names the page gives, and one
+      // that refuses the owner: neither may change what the other
+      // reads.
+      return label !== "Vault 7731" && label !== "Sections"
+    },
+  })
+
+  const first = bridge.snapshot()
+
+  expect(
+    first
+      .filter(
+        (entry): entry is AgentSnapshotEntry =>
+          entry.ref !== "more" && "component" in entry,
+      )
+      .filter((entry) => entry.component === "Fake")
+      .map(({ label }) => label),
+  ).toEqual(["Masked fallback", "Plain label"])
+
+  // The policy saw the page's names, not the fallbacks.
+  expect(seen).toContain("Vault 7731")
+
+  expect(seen).toContain("Panel 2718")
+
+  expect(seen).not.toContain("Denied fallback")
+
+  // The denied field's value reaches no output.
+  expect(JSON.stringify(first)).not.toMatch(/7731|2718/)
+
+  for (let index = 0; index < 3; index += 1) {
+    expect(bridge.snapshot()).toEqual(first)
+  }
+
+  await page.unmount()
+})
+
+test("a secret name source a callback registers during a read is known when the read runs again, so the first answer is whole", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const vault = document.createElement("span")
+
+  vault.id = "late-vault"
+
+  vault.textContent = "Vault 7731"
+
+  const label = document.createElement("label")
+
+  label.htmlFor = "late-field"
+
+  label.textContent = "Notes"
+
+  const input = document.createElement("input")
+
+  input.id = "late-field"
+
+  input.setAttribute("aria-labelledby", "late-vault")
+
+  document.body.append(vault, label, input)
+
+  let isRegistered = false
+
+  registry.register({
+    component: "Fake",
+    getElement: () => input,
+    getLabel: () => readAgentName(input).text,
+    kind: "text",
+    ownership: "dom",
+    read: () => {
+      // Once: the read sees the registry change, and runs again.
+      if (!isRegistered) {
+        isRegistered = true
+
+        registry.register({
+          component: "Vault",
+          getElement: () => vault,
+          isSecret: true,
+          kind: "text",
+          label: "Vault",
+          ownership: "dom",
+          read: () => "",
+        })
+      }
+
+      return input.value
+    },
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  const snapshot = bridge.snapshot()
+
+  expect(
+    snapshot
+      .filter(
+        (entry): entry is AgentSnapshotEntry =>
+          entry.ref !== "more",
+      )
+      .map(({ label }) => label),
+  ).toEqual(["Notes", "Vault"])
+
+  const answer = await bridge.query({ text: "Notes" })
+
+  expect(answer).not.toHaveProperty("error")
+
+  expect(JSON.stringify([snapshot, answer])).not.toMatch(
+    /7731/,
+  )
+
+  vault.remove()
+
+  label.remove()
+
+  input.remove()
+})
+
+test("text a descendant's aria-label adds to a control's own label is checked for every secret, while the label's own text is not", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createElement(Control, {
+        kind: "text",
+        props: {
+          "aria-label": "PIN",
+          defaultValue: "q",
+          type: "password",
+        },
+        tag: "input",
+      }),
+      createElement(
+        "label",
+        { htmlFor: "echo" },
+        "Code ",
+        createElement("span", { "aria-label": "q" }),
+      ),
+      createElement(Control, {
+        kind: "text",
+        props: { defaultValue: "", id: "echo" },
+        tag: "input",
+      }),
+      createElement(
+        "label",
+        { htmlFor: "plain-q" },
+        "Quiet",
+      ),
+      createElement(Control, {
+        kind: "text",
+        props: { defaultValue: "", id: "plain-q" },
+        tag: "input",
+      }),
+    ),
+    registry,
+  )
+
+  // The secret is one character: the descendant's text is withheld
+  // with it, and the label's own text stays.
+  expect(
+    readEntries(registry).map(({ label }) => label),
+  ).toEqual(["PIN", "", "Quiet"])
+
+  expect(
+    JSON.stringify(createAgentBridge(registry).snapshot()),
+  ).not.toMatch(/Code q/)
+
+  await page.unmount()
 })

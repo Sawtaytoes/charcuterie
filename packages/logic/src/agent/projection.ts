@@ -56,7 +56,7 @@ import type { PrivateSeed } from "./marks.ts"
 import {
   getDomMarks,
   getHiddenTexts,
-  getLabelName,
+  getNotedName,
   getPrivateElements,
   notePrivateElement,
   setPrivateSeed,
@@ -823,6 +823,9 @@ type Classified = {
   value: Attempt<unknown>
 }
 
+/** An entry classified, before its name is read: see `readPass`. */
+type Unnamed = Omit<Classified, "name">
+
 /**
  * Pass one, for one entry: whether it is hidden or secret, and the text
  * no output may hold. Every entry is classified, hidden ones too, and
@@ -836,7 +839,7 @@ const classifyEntry = (
   history: PassHistory,
   pass: PassReader,
   hiddenPhrases: Set<string>,
-): Classified => {
+): Unnamed => {
   // Before any other callback of this entry or its places, so
   // nothing runs between its element and its fields.
   const descriptor = pass.getView(record)
@@ -860,10 +863,6 @@ const classifyEntry = (
 
   const value = attempt(() =>
     toWireValue(descriptor.kind, descriptor.read?.()),
-  )
-
-  const name = readName(descriptor, () =>
-    pass.getElement(record),
   )
 
   if (isSecret && value.isOk) {
@@ -907,22 +906,72 @@ const classifyEntry = (
     }
   }
 
-  if (isHidden && name.isOk && name.value.text) {
-    hiddenPhrases.add(name.value.text)
-  }
-
   return {
     choices,
     isHidden,
     isSecret,
-    name,
     record,
+    value,
+  }
+}
+
+/**
+ * An entry's name, read once every element its name may not take
+ * text from is known, or, for an owner, right after it is classified:
+ * see `readPass`. A hidden entry's name is hidden text a computed name
+ * must not quote.
+ */
+const nameEntry = (
+  entry: Unnamed,
+  pass: PassReader,
+  hiddenPhrases: Set<string>,
+): Classified => {
+  const name = readName(pass.getView(entry.record), () =>
+    pass.getElement(entry.record),
+  )
+
+  if (entry.isHidden && name.isOk) {
+    for (const text of [
+      name.value.text,
+      name.value.pageText,
+    ]) {
+      if (text) {
+        hiddenPhrases.add(text)
+      }
+    }
+  }
+
+  return { ...entry, name }
+}
+
+/** What decides whether an output may show an entry's value, from pass one. */
+const toValueFacts = ({
+  choices: classifiedChoices,
+  isSecret,
+  value,
+}: Unnamed): ValueFacts => {
+  const choices =
+    isSecret || classifiedChoices === undefined
+      ? ({ isOk: true, value: [] } as const)
+      : classifiedChoices
+
+  return {
+    hiddenChoiceValues: splitChoices(
+      choices.isOk ? choices.value : [],
+    ).hiddenValues,
+    isChoiceListUnknown: !choices.isOk,
+    isSecret,
     value,
   }
 }
 
 type NameRead = {
   isComputed: boolean
+  /**
+   * The name as the page gives it, for `canRead` alone: the same, but
+   * with text the read keeps private (see `notePrivateElement`) in it.
+   */
+  pageText: string
   text: string
 }
 
@@ -934,23 +983,34 @@ const readName = (
     const label = descriptor.label?.trim()
 
     if (label) {
-      return { isComputed: false, text: label }
+      return {
+        isComputed: false,
+        pageText: label,
+        text: label,
+      }
     }
 
     const text = (descriptor.getLabel?.() ?? "").trim()
 
     const element = getOwnElement()
 
-    // The name the entry's own element took from its own `<label>`
-    // elements, as the page shows them, is its author's label, as
-    // `label` is: a secret typed elsewhere cannot blank it. Any other
-    // computed name is checked against every secret.
-    const isFromLabels =
-      text !== "" &&
-      element !== null &&
-      getLabelName(element) === text
+    // What the read noted when it named the entry's own element, when
+    // that is the name given: a name the element took from its own
+    // `<label>` text is its author's label, as `label` is, so a
+    // secret typed elsewhere cannot blank it; any other computed name
+    // is checked against every secret. And the name as the page gives
+    // it, which `canRead` decides from.
+    const noted =
+      element === null ? undefined : getNotedName(element)
 
-    return { isComputed: !isFromLabels, text }
+    const isOwnName =
+      noted !== undefined && noted.text === text
+
+    return {
+      isComputed: !(isOwnName && noted.isFromLabels),
+      pageText: isOwnName ? noted.pageText : text,
+      text,
+    }
   })
 
 /**
@@ -1029,9 +1089,9 @@ type Draft = ValueFacts & {
 
 /**
  * Pass two, for one entry pass one did not hide: places, rows, policy,
- * and content, each read once. It runs right after the entry's pass
- * one, in depth order, so an owner's callbacks all finish before any
- * callback of an entry under it starts. It decides whether the entry
+ * and content, each read once. It runs in depth order, an owner's
+ * right after its pass one, so an owner's callbacks all finish before
+ * any callback of an entry under it starts. It decides whether the entry
  * is kept, which needs no text guard: `canRead` sees the page's own
  * names, and an owned entry sees what became of its owner.
  */
@@ -1156,7 +1216,9 @@ const readEntry = (
   const policyContext: AgentReadContext = {
     component: fixed.value.component,
     kind: fixed.value.kind,
-    label: name.value.text,
+    // The page's own name: a name with private text left out would let
+    // a secret region elsewhere change what the policy sees.
+    label: name.value.pageText,
     // Masked places sit below the shown ones.
     place: [
       ...shownPlaces.value,
@@ -1496,22 +1558,26 @@ const readPass = (
     )
     .map(({ record }) => record)
 
-  // Pass one, then pass two, one entry at a time in depth order: an
-  // owner's callbacks all finish before any of an entry under it.
+  // An owner, an entry with an entry under it, is read whole, its
+  // name and its policy included, before any entry under it calls a
+  // callback.
+  const ownerRecords = new Set(
+    records.flatMap((record) =>
+      getAncestry(record)
+        .slice(1)
+        .filter(
+          (one): one is EntryRecord => one.type === "entry",
+        ),
+    ),
+  )
+
   const hiddenPhrases = new Set<string>()
 
   const drafts = new Map<EntryRecord, Draft>()
 
-  for (const record of byDepth) {
-    const entry = classifyEntry(
-      record,
-      history,
-      pass,
-      hiddenPhrases,
-    )
-
+  const read = (entry: Classified) => {
     if (entry.isHidden) {
-      continue
+      return
     }
 
     const draft = readEntry(entry, {
@@ -1521,33 +1587,69 @@ const readPass = (
     })
 
     if (draft) {
-      drafts.set(record, draft)
+      drafts.set(entry.record, draft)
+    }
+  }
+
+  // Pass one for every entry, in depth order, before any name but an
+  // owner's: every element a name may not take text from is known
+  // before the names that could. An owner is named and read at once.
+  const classified = new Map<EntryRecord, Unnamed>()
+
+  const unnamed: Unnamed[] = []
+
+  for (const record of byDepth) {
+    const entry = classifyEntry(
+      record,
+      history,
+      pass,
+      hiddenPhrases,
+    )
+
+    classified.set(record, entry)
+
+    if (ownerRecords.has(record)) {
+      read(nameEntry(entry, pass, hiddenPhrases))
+    } else {
+      unnamed.push(entry)
     }
   }
 
   // A masked place's label is never read under the default policy,
   // so the hidden text it would read, such as a panel heading's, is
   // kept from the place's element instead: every place under an owner
-  // whose value no output shows, with or without an entry under it.
-  // Whatever the policy, so what a value must not spell never depends
-  // on it. Its text names no control outside it either. A name read
-  // before this saw it as private only if the last pass found it so;
-  // the end of the pass reads each name again, and throws the pass
-  // away if one differs.
+  // whose value no output shows, or a hidden one, with or without an
+  // entry under it. Its text names no control outside it either.
+  // Decided from pass one, never from the policy, so what a value must
+  // not spell, and what a name may say, never depends on it.
   for (const record of nodes) {
     if (
       record.type === "place" &&
       getAncestry(record).some((one) => {
         const owner =
-          one.type === "entry" && drafts.get(one)
+          one.type === "entry"
+            ? classified.get(one)
+            : undefined
 
-        return owner && getIsValueUnshown(owner)
+        return (
+          owner !== undefined &&
+          (owner.isHidden ||
+            getIsValueUnshown(toValueFacts(owner)))
+        )
       })
     ) {
       pass.noteHiddenFragments(record)
 
       pass.notePrivate(record)
     }
+  }
+
+  // Every other entry's name, then pass two, in depth order. An
+  // owner's name was read before the elements found after it; the end
+  // of the pass reads it again, and throws the pass away if it differs,
+  // so the next pass starts from what this one found.
+  for (const entry of unnamed) {
+    read(nameEntry(entry, pass, hiddenPhrases))
   }
 
   const scrub = createScrubber(history.secretHistory)

@@ -181,10 +181,14 @@ export const useBuiltAgentControl = <
  * `ref`.
  *
  * The type is the one the clone renders: `slotProps.type` whenever
- * `slotProps` has a `type` key, even one whose value is `undefined`,
- * and otherwise the element's own. Both are plain values, so outside a
- * provider the hook builds nothing, and the code that tells the kinds
- * apart arrives with the provider.
+ * `slotProps` has an **own, enumerable** `type` key, the one a spread
+ * copies, even one whose value is `undefined`, which renders a text
+ * input; otherwise the element's own. An inherited or non-enumerable
+ * `type` is not copied, so the element's own wins. The type is read
+ * as the browser reads it: ASCII letters in any case, and a type HTML
+ * does not know, `""` included, is text. Both are plain values, so
+ * outside a provider the hook builds nothing, and the code that tells
+ * the kinds apart arrives with the provider.
  */
 export const useNativeAgentControl = <
   ControlElement extends Element,

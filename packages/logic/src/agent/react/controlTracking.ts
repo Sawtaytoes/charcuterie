@@ -368,9 +368,13 @@ export const CONTROL_TRACKING: Pick<
         ? (slotProps as { type?: unknown }).type
         : (element.props as { type?: unknown } | null)?.type
 
-    // As the browser reads it: any case, and a type HTML does not
-    // know is text.
-    const named = String(type ?? "text").toLowerCase()
+    // As the browser reads it: ASCII letters in any case, as HTML
+    // folds an enumerated attribute, and a type HTML does not know is
+    // text. `toLowerCase` would fold a Kelvin sign into `k`.
+    const named = String(type ?? "text").replace(
+      /[A-Z]/g,
+      (letter) => letter.toLowerCase(),
+    )
 
     const inputType = INPUT_TYPES.has(named)
       ? named

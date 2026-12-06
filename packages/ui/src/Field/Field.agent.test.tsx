@@ -288,6 +288,13 @@ test("the kind is the type the input renders: the child's own, or the field's wh
       <Field label="Own upper case">
         <input defaultValue="7" type="NUMBER" />
       </Field>
+      {/* HTML folds ASCII letters only: a Kelvin sign is no `k`. */}
+      <Field label="Kelvin checkbox">
+        <input defaultValue="7" type={"chec\u212Abox"} />
+      </Field>
+      <Field label="Kelvin week">
+        <input defaultValue="7" type={"wee\u212A"} />
+      </Field>
     </>,
   )
 
@@ -304,6 +311,8 @@ test("the kind is the type the input renders: the child's own, or the field's wh
     "text",
     "text",
     "number",
+    "text",
+    "text",
   ])
 
   expect(
@@ -320,6 +329,8 @@ test("the kind is the type the input renders: the child's own, or the field's wh
     ["Own empty", "text", "7"],
     ["Own invalid", "text", "7"],
     ["Own upper case", "number", 7],
+    ["Kelvin checkbox", "text", "7"],
+    ["Kelvin week", "text", "7"],
   ])
 
   await page.unmount()
@@ -601,6 +612,64 @@ test("a one-character secret, typed and then cleared, never blanks a field its v
   pin.value = ""
 
   expect(readLabels()).toEqual(["Name", "PIN"])
+
+  await page.unmount()
+})
+
+test("inside a secret region, a field labelled by a picker trigger beside it is named by its own label, never the chosen value", async () => {
+  const page = await renderForAgent(
+    <>
+      <Picker
+        label="Region"
+        onChange={() => undefined}
+        options={[
+          { label: "Harbor Atlas 7731", value: "atlas" },
+          { label: "Beta", value: "beta" },
+        ]}
+        value="atlas"
+      />
+      <Field label="Details">
+        <input defaultValue="note" />
+      </Field>
+    </>,
+    "secret",
+  )
+
+  const details = page.canvas.getByRole("textbox")
+
+  details.setAttribute(
+    "aria-labelledby",
+    toId(
+      page.canvas.getByRole("button", {
+        name: "Region: Harbor Atlas 7731",
+      }),
+      "region-trigger",
+    ),
+  )
+
+  // A person's screen reader names the field by the choice.
+  expect(
+    page.canvas.getByRole("textbox", {
+      name: "Region: Harbor Atlas 7731",
+    }),
+  ).toBe(details)
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge).map(({ isSecret, label }) => [
+      label,
+      isSecret === true,
+    ]),
+  ).toEqual([["Details", true]])
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Details",
+      "Region",
+      "Harbor",
+    ]),
+  ).not.toMatch(/7731|Harbor/)
 
   await page.unmount()
 })

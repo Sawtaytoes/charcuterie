@@ -8,7 +8,7 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, `Button` and `IconButton` register as
   `button`, `Checkbox` and `Switch` as `checkbox`, `Slider` as `number`, `Field` around a
   native text or number control as `text` or `number`, by the type its clone renders as the
-  browser reads it (an unknown type is `text`), and
+  browser reads it (ASCII case folding, and an unknown type is `text`), and
   `TextLink`, `ButtonLink`, `UnstyledLink`, and a routed `Tabs`'s tabs as `link`. Each entry
   reads its element when an agent reads. Its name is the element's accessible name as the page
   shows it, with hidden text removed, so a hidden `Field` label names nothing. A control inside
@@ -27,8 +27,10 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   description or error element. The code that reads the element arrives with the provider, so a
   page without one loads none of it.
 - `@charcuterie/logic/agent`: a name takes no text from an element under `data-agent-secret`, a
-  secret or hidden entry's element and its control's error and description, or a masked place,
-  unless the named control renders under that element too; it falls to its next source. A name
-  that comes from the element's own visible `<label>` counts as its author's label, so a short
-  secret typed elsewhere no longer blanks it. A `readAgentMark` answer, such as `inert`, is
-  checked again when the read ends.
+  secret or hidden entry's element and its control's error and description, or a masked place;
+  it falls to its next source. A control inside one keeps its own text and labels, but not
+  text it borrows through `aria-labelledby` from another control or a heading. The read finds these elements before it names any
+  entry but an owner, so a page is read once whatever order it mounts in. `canRead` still sees
+  the page's own name. A name that is all the element's own visible `<label>` text counts as its
+  author's label, so a short secret typed elsewhere no longer blanks it. A `readAgentMark`
+  answer, such as `inert`, is checked again when the read ends.

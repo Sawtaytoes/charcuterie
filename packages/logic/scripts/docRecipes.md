@@ -359,7 +359,7 @@ const NameField = ({ label }: { label: string }) => {
 
 ## useNativeAgentControl
 
-Register the native control a component renders by cloning a child element, as `Field` does. Pass the child and the props you spread over it; the type it registers by is the one the clone renders. A `<textarea>` or a text-type `<input>` registers as `text`, a number `<input>` as `number`, and anything else registers nothing. Outside a provider, nothing is built: both arguments are plain values.
+Register the native control a component renders by cloning a child element, as `Field` does. Pass the child and the props you spread over it; the type it registers by is the one the clone renders: an own, enumerable `type` in those props wins, even `undefined`, and a type HTML does not know is text. A `<textarea>` or a text-type `<input>` registers as `text`, a number `<input>` as `number`, and anything else registers nothing. Outside a provider, nothing is built: both arguments are plain values.
 
 ```tsx
 import type { ReactElement } from "react"

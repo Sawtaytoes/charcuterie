@@ -190,8 +190,8 @@ type PageLog = {
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
   isInconsistent: boolean
-  /** Each element whose name came from its `<label>` elements, and that name. */
-  labelNames: Map<AgentElement, string>
+  /** What the read noted when it named each element: see `noteName`. */
+  names: Map<AgentElement, NotedName>
   /** Each control's parts, by the control's element: see `noteControlParts`. */
   parts: Map<AgentElement, readonly AgentElement[]>
   /** Elements whose text names no control outside them: see `notePrivateElement`. */
@@ -335,25 +335,30 @@ export const getPrivateElements =
   (): ReadonlySet<AgentElement> =>
     log?.privateElements ?? new Set()
 
-/**
- * Notes, for the rest of the read, the name `element` took from its
- * `<label>` elements alone, or that it took none. Outside a read, it
- * does nothing.
- */
-export const noteLabelName = (
-  element: AgentElement,
-  text: string | undefined,
-) => {
-  if (text === undefined) {
-    log?.labelNames.delete(element)
-  } else {
-    log?.labelNames.set(element, text)
-  }
+/** What the read noted when it named an element. */
+export type NotedName = {
+  /** All of its text came from the element's own `<label>` text. */
+  isFromLabels: boolean
+  /** The name as the page gives it, private text included. */
+  pageText: string
+  /** The name an agent may see. */
+  text: string
 }
 
-/** The name `element` last took from its `<label>` elements in this read. */
-export const getLabelName = (element: AgentElement) =>
-  log?.labelNames.get(element)
+/**
+ * Notes, for the rest of the read, the last name read for `element`.
+ * Outside a read, it does nothing.
+ */
+export const noteName = (
+  element: AgentElement,
+  name: NotedName,
+) => {
+  log?.names.set(element, name)
+}
+
+/** The last name the running read noted for `element`. */
+export const getNotedName = (element: AgentElement) =>
+  log?.names.get(element)
 
 /**
  * Marks an element takes from its DOM ancestors, itself included, and
@@ -509,7 +514,7 @@ export const watchPage = <Value>(
     first: new Map(),
     hiddenTexts: new Set(),
     isInconsistent: false,
-    labelNames: new Map(),
+    names: new Map(),
     others: new Map(),
     parts: new Map(),
     privateElements: new Set(),

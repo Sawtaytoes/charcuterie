@@ -1761,23 +1761,43 @@ parts of phase 5. None of it changes a decision.
      the element's accessible name through `readAgentName`, with hidden text removed. A
      `Field`'s `label` names it only while the page shows that label: a label hidden with
      `display: none` names nothing, and a blank one leaves the name to `aria-labelledby`.
-   - **Private text names no control outside it.** A name source under `data-agent-secret`,
+   - **Private text names no control but its own.** A name source under `data-agent-secret`,
      inside a secret or hidden entry's element or the error and description its control holds,
-     or inside a masked place, gives nothing to a control that does not render under that
-     element too, as a hidden source gives nothing. A field whose `aria-labelledby` points at
-     two picker triggers in a secret region falls to its own `<label>`; a secret field's own
-     error names neither it nor another field. The text joins the hidden set, so a value that
-     spells it is withheld, and the browser's name is unchanged. The read finds some of these
-     elements only after it read a name, such as a masked place, or a secret field after a
-     field that points at its error. The end of the read builds each name again with every
-     element it found, and a name that differs throws the read away; the next read starts
-     from what the last one found, so a page that does not change is read once.
-   - **A name from the element's own visible `<label>` is its author's label**, as `Field`'s
-     `label` string was before the DOM read it. Rule 19 checks a computed name for every
-     secret at any length, so a one-character password would blank any computed name that
-     holds the character, even after the field is cleared. A label name is not computed, so
-     only a secret long enough to scrub changes it. A name from `aria-labelledby`,
-     `aria-label`, or the element's own text is still checked as rule 19 says.
+     or inside a masked place, gives nothing, as a hidden source gives nothing. A control
+     inside such an element keeps its own text, `aria-label`, `<label>`, and the label
+     element it points at with `aria-labelledby`, as `Slider` and `Switch` name themselves. A
+     target that is, or sits inside, another control or a heading is borrowed text and
+     shares nothing, so a picker's chosen value beside it in a secret region, or a panel's
+     heading in a masked place, names it not at all. A review asked that only the control's
+     own `<label>` and `aria-label` keep their text; that would leave `Slider`, `Switch`, and
+     the pickers of phase 5c unnamed inside a secret region, so the line is drawn at another
+     control or a heading. Plain text the page puts beside a control in the same private
+     element, such as a `<span>` that repeats a value, still names it, as the control's own
+     text does. A field whose
+     `aria-labelledby` points at two picker triggers in a secret region falls to its own
+     `<label>`; a secret field's own error names neither it nor another field. The text joins
+     the hidden set, so a value that spells it is withheld, and the browser's name is
+     unchanged.
+   - **The read finds every private element before it names an entry**, except an owner. It
+     classifies every entry first, in depth order: marks, value, and choices. An owner, an entry
+     with an entry under it, is named and read whole at once, since its callbacks all finish
+     before any entry under it calls one. Masked places come from what pass one found, never
+     from the policy. Only then is each other entry named and read, so a name does not depend
+     on the order entries mount, and a page with forward references is read once. An owner's
+     name that borrows from an element found after it is read again when the read ends, and a
+     name that differs throws the read away; the next read starts from what the last one found.
+   - **`canRead` sees the page's own name**, as rule 11 of phase 2 says: private text left in,
+     hidden text left out, as before this phase. Only output uses the name without private
+     text. So a policy that denies a field by the chosen value it borrows still denies it, and
+     a policy's answer never changes a name it sees.
+   - **A name from the element's own visible `<label>` text is its author's label**, as
+     `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for
+     every secret at any length, so a one-character password would blank any computed name
+     that holds the character, even after the field is cleared. A label name is not computed,
+     so only a secret long enough to scrub changes it. A descendant's `aria-label` or an
+     image's `alt` inside the label can say anything, such as what was typed, so a label name
+     with one is computed. A name from `aria-labelledby`, `aria-label`, or the element's own
+     text is still checked as rule 19 says.
    - A control is disabled when it matches `:disabled`, has `aria-disabled="true"`, or renders
      under `inert` in the composed tree, a shadow host included. The seam asks the engine
      through `readAgentMark`, which the engine installs, as it installs `readAgentName`; before
@@ -1787,8 +1807,9 @@ parts of phase 5. None of it changes a decision.
      no verbs.
    - `Field`'s kind is the type its clone renders, with the clone's precedence: a `type` the
      spread copies, an own and enumerable one, wins, even one whose value is `undefined`,
-     which renders a text input. The type is read as the browser reads it: in any case, and a
-     type HTML does not know, `""` included, is `text`.
+     which renders a text input. The type is read as the browser reads it: ASCII letters in any
+     case, as HTML folds an enumerated attribute, and a type HTML does not know, `""` included,
+     is `text`. `checKbox` with a Kelvin sign is `text`, not a checkbox.
    - `Field`'s and `Checkbox`'s description, and `Field`'s error, are the text of the elements
      the component renders for them, held by ref. A secret entry reports only whether it has
      an error. A password `<input>`, or a secret `autocomplete` token, is secret, as the engine

@@ -33,15 +33,23 @@
  * element and the parts its control holds, such as a secret field's
  * error, or a place no output may name, gives nothing to a control
  * that does not render under that element too. Its text joins the
- * hidden set, and a browser's name is unchanged. The read finds some
- * of these elements only after it read a name, so the end of the read
- * builds each name again with every one it found; a name that differs
- * throws the read away, and the next read starts from what this one
- * found (see `setPrivateSeed` in `marks.ts`).
+ * hidden set, and a browser's name is unchanged. The read finds these
+ * elements before it names any entry but an owner (see `readPass` in
+ * `projection.ts`). An owner is named first, so the end of the read
+ * builds each name again with every element it found; a name that
+ * differs throws the read away, and the next read starts from what
+ * this one found (see `setPrivateSeed` in `marks.ts`).
  *
- * **A name from the element's own `<label>` elements says so**, for
- * the engine to treat as the author's own label: see `getLabelName`
- * in `marks.ts`.
+ * **Borrowed text shares nothing.** A control inside a secret region
+ * or a masked place keeps its own text, `aria-label`, `<label>`, and
+ * the label element it points at, but an `aria-labelledby` target
+ * that is another control or a heading, such as a picker's trigger
+ * with its chosen value or a panel's heading, names it not at all.
+ *
+ * **The read notes each name for the engine** (see `noteName` in
+ * `marks.ts`): whether all of its text is the element's own `<label>`
+ * text, which the engine treats as its author's label, and the name as
+ * the page gives it, private text included, which only `canRead` sees.
  *
  * **A control that cannot be named has an empty name.** A control that
  * is not on the page, does not render, or renders under
@@ -96,7 +104,7 @@ import {
   getPrivateCheck,
   getReadRoots,
   noteHiddenText,
-  noteLabelName,
+  noteName,
   samplePage,
 } from "./marks.ts"
 import type { AgentName } from "./nameReader.ts"
@@ -130,15 +138,24 @@ type Sources = {
   attributes: Map<Element, Set<string>>
   /** Whether a source with text was hidden, so gave none. */
   hasHiddenText: boolean
+  /** Whether a source was shown but private, so gave none. */
+  hasPrivateText: boolean
   /** The hidden text itself, each piece and each run, in order. */
   hiddenTexts: string[]
+  /**
+   * The page's own name is being built, for `canRead`: nothing is
+   * logged, and no text joins the read's hidden set.
+   */
+  isQuiet: boolean
 }
 
-const createSources = (): Sources => ({
+const createSources = (isQuiet = false): Sources => ({
   attributes: new Map(),
   elements: new Set(),
   hasHiddenText: false,
+  hasPrivateText: false,
   hiddenTexts: [],
+  isQuiet,
   texts: new Set(),
 })
 
@@ -163,25 +180,86 @@ const joinPieces = (
 })
 
 /**
- * A source inside an element no control outside it may take a name
- * from: one under `data-agent-secret`, or one the read keeps private,
- * such as a secret entry's element and its parts, or a masked place
- * (see `notePrivateElement`). An element the control renders under
- * too is shared, so a control inside a secret region keeps the names
- * that region gives it. A chain that cannot be read is private.
+ * A source inside an element whose text names no control but its own:
+ * one under `data-agent-secret`, or one the read keeps private, such
+ * as a secret entry's element and its parts, or a masked place (see
+ * `notePrivateElement`). An element the control renders under too is
+ * shared, so a control inside a secret region keeps its own text,
+ * `aria-label`, `<label>`, and the label element it points at, as a
+ * slider or a switch does. Text it borrows from another control or a
+ * heading shares nothing (see `getIsBorrowedTarget`): a picker's
+ * chosen value or a panel's heading beside it names it not at all. A
+ * chain that cannot be read is private.
  */
 const getIsSourcePrivate = (
   source: Node,
   { controlChain, roots }: Exposure,
   isPrivate: (element: Element) => boolean,
+  isBorrowed: boolean,
 ) => {
   try {
     return getComposedChain(source, roots).elements.some(
       (element) =>
-        !controlChain.has(element) &&
+        (isBorrowed || !controlChain.has(element)) &&
         (element.hasAttribute("data-agent-secret") ||
           isPrivate(element)),
     )
+  } catch {
+    return true
+  }
+}
+
+/** Another control, whose text says its value, such as a picker's trigger. */
+const CONTROL_SELECTOR = [
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+  ...[
+    "button",
+    "checkbox",
+    "combobox",
+    "link",
+    "listbox",
+    "menuitem",
+    "option",
+    "radio",
+    "slider",
+    "spinbutton",
+    "switch",
+    "tab",
+    "textbox",
+  ].map((role) => `[role="${role}"]`),
+].join(", ")
+
+/** A heading, whose text names the place it heads, such as a panel's. */
+const HEADING_SELECTOR =
+  'h1, h2, h3, h4, h5, h6, [role="heading"]'
+
+/**
+ * An `aria-labelledby` target that is, or sits inside, another control
+ * or a heading, below where it and the named control part: text the
+ * control borrows rather than its own label. It shares no private
+ * element with the control. A chain that cannot be read is borrowed.
+ */
+const getIsBorrowedTarget = (
+  target: Element,
+  { control, controlChain, roots }: Exposure,
+) => {
+  try {
+    return getComposedChain(target, roots)
+      .elements.filter(
+        (element) => !controlChain.has(element),
+      )
+      .some(
+        (element) =>
+          element !== control &&
+          (element.matches(CONTROL_SELECTOR) ||
+            element.matches(HEADING_SELECTOR)),
+      )
   } catch {
     return true
   }
@@ -198,24 +276,42 @@ const giveIfShown = (
   text: string,
   walk: Walk,
 ): Piece => {
-  const { checks, exposure } = walk
+  const { checks, exposure, sources } = walk
 
+  const isBorrowed = walk.isBorrowed === true
+
+  const isExposed = getIsSourceExposed(source, exposure)
+
+  // The page's own name leaves nothing private out.
   const isShown =
-    getIsSourceExposed(source, exposure) &&
-    !getIsSourcePrivate(source, exposure, checks.isNow)
+    isExposed &&
+    (sources.isQuiet ||
+      !getIsSourcePrivate(
+        source,
+        exposure,
+        checks.isNow,
+        isBorrowed,
+      ))
 
-  samplePage(
-    source,
-    exposure.control,
-    isShown,
-    () =>
-      (getIsSourceExposed(source, exposure) &&
-        !getIsSourcePrivate(
-          source,
-          exposure,
-          checks.isFinal,
-        )) !== isShown,
-  )
+  if (isExposed && !isShown && text.trim() !== "") {
+    sources.hasPrivateText = true
+  }
+
+  if (!sources.isQuiet) {
+    samplePage(
+      source,
+      exposure.control,
+      isShown,
+      () =>
+        (getIsSourceExposed(source, exposure) &&
+          !getIsSourcePrivate(
+            source,
+            exposure,
+            checks.isFinal,
+            isBorrowed,
+          )) !== isShown,
+    )
+  }
 
   if (isShown) {
     return {
@@ -238,7 +334,9 @@ const noteHidden = (sources: Sources, text: string) => {
 
     sources.hiddenTexts.push(hidden)
 
-    noteHiddenText(hidden)
+    if (!sources.isQuiet) {
+      noteHiddenText(hidden)
+    }
   }
 }
 
@@ -295,6 +393,14 @@ type Walk = {
   checks: PrivateCheck
   /** Skipped: the named control, inside one of its own labels. */
   excluded: Element | null
+  /** Walking borrowed text: see `getIsBorrowedTarget`. */
+  isBorrowed?: boolean
+  /**
+   * Set when an attribute gave shown text, such as a descendant's
+   * `aria-label` or an `<img>`'s `alt`: text that is not the label's
+   * own.
+   */
+  provenance?: { hasAttributeText: boolean }
   /** The element being named, and the read's roots. */
   exposure: Exposure
   /**
@@ -356,6 +462,10 @@ const readContent = (
       ` ${node.getAttribute(ownLabel) ?? ""} `,
       walk,
     )
+
+    if (walk.provenance && piece.shown.trim() !== "") {
+      walk.provenance.hasAttributeText = true
+    }
 
     if (!walk.isEveryFragment) {
       return piece
@@ -476,11 +586,19 @@ const noteEachSource = (
       const ownLabel =
         target.getAttribute("aria-label") ?? ""
 
-      if (ownLabel.trim() !== "") {
-        note(giveIfShown(target, ownLabel, walk))
+      const borrowed = {
+        ...walk,
+        isBorrowed: getIsBorrowedTarget(
+          target,
+          walk.exposure,
+        ),
       }
 
-      note(readContent(target, walk, true, 0))
+      if (ownLabel.trim() !== "") {
+        note(giveIfShown(target, ownLabel, borrowed))
+      }
+
+      note(readContent(target, borrowed, true, 0))
     }
   }
 
@@ -560,11 +678,19 @@ const walkName = (
 
             addAttribute(sources, target, "aria-label")
 
-            if (ownLabel) {
-              return giveIfShown(target, ownLabel, walk)
+            const borrowed = {
+              ...walk,
+              isBorrowed: getIsBorrowedTarget(
+                target,
+                walk.exposure,
+              ),
             }
 
-            return readContent(target, walk, true, 0)
+            if (ownLabel) {
+              return giveIfShown(target, ownLabel, borrowed)
+            }
+
+            return readContent(target, borrowed, true, 0)
           }),
           " ",
         ),
@@ -602,6 +728,8 @@ const walkName = (
   )
 
   if (labels.length > 0) {
+    const provenance = { hasAttributeText: false }
+
     const byLabel = normalize(
       takeShown(
         joinPieces(
@@ -610,7 +738,7 @@ const walkName = (
 
             return readContent(
               label,
-              { ...walk, excluded: element },
+              { ...walk, excluded: element, provenance },
               true,
               0,
             )
@@ -622,7 +750,12 @@ const walkName = (
     )
 
     if (byLabel) {
-      return { isFromLabels: true, text: byLabel }
+      // Only the labels' own text is the author's: a descendant's
+      // `aria-label` can say anything, such as what was typed.
+      return {
+        isFromLabels: !provenance.hasAttributeText,
+        text: byLabel,
+      }
     }
   }
 
@@ -761,14 +894,22 @@ export const readNameFromDom = (
 
   sampleName(element, roots, name, named, sources, checks)
 
-  // A name from the element's own `<label>` elements is its author's
-  // label: see `getLabelName` in `marks.ts`.
-  noteLabelName(
-    element,
-    named.isFromLabels && named.text !== ""
-      ? named.text
-      : undefined,
-  )
+  // For the engine alone: whether the name is its author's label, and
+  // the name as the page gives it, built again only when private text
+  // was left out. Built from the same sources, so the end of the read
+  // checks them already.
+  noteName(element, {
+    isFromLabels: named.isFromLabels && named.text !== "",
+    pageText: sources.hasPrivateText
+      ? computeName(
+          element,
+          roots,
+          createSources(true),
+          checks,
+        ).text
+      : named.text,
+    text: named.text,
+  })
 
   return name
 }
