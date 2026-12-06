@@ -1,4 +1,5 @@
 import { useUniqueId } from "@charcuterie/logic"
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { ReactNode } from "react"
 import { useState } from "react"
@@ -94,6 +95,13 @@ const TEXT_SIZE_CLASS: Record<ControlSize, string> = {
  * outline off — which is where a switch's state belongs, and the ring
  * gives the off track the defined edge a bare well would miss on a pale
  * theme.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the switch is one `checkbox` entry,
+ * owned by the DOM: its value is the button's `aria-checked`, and its
+ * name is its label, with hidden text removed. `isReadOnly` offers no
+ * verbs. Outside a provider, none of this runs.
  */
 export const Switch = ({
   className,
@@ -163,6 +171,11 @@ export const Switch = ({
 
           onChange?.(isNextOn)
         }}
+        ref={useAgentControl(
+          undefined,
+          "Switch",
+          "checkbox",
+        )}
         role="switch"
         type="button"
       >

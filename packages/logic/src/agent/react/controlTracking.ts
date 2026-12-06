@@ -1,0 +1,338 @@
+import type { Ref } from "react"
+
+import { readAgentName } from "../nameReader.ts"
+import type {
+  AgentEntryDescriptor,
+  AgentRange,
+} from "../types.ts"
+import type {
+  AgentEntryRef,
+  AgentProvidedSeam,
+} from "./AgentScopeContext.ts"
+import type {
+  AgentControlKind,
+  AgentControlPart,
+} from "./useAgentControl.ts"
+
+/**
+ * The work `useAgentControl` does only inside a provider: its
+ * descriptor, read from the control's own element, and the ref
+ * callbacks that hold that element and its parts. Only
+ * `AgentRegistryProvider` reaches this module, through the seam it
+ * installs, so a page that renders no provider never loads it.
+ */
+
+type Slot = AgentControlPart | "control"
+
+/** One attachment of an element, compared by identity. */
+type Attachment = { element: Element }
+
+type TrackerCallback = (
+  element: Element | null,
+) => undefined
+
+/**
+ * Each control's attached elements, by its latest-ref, which is its
+ * own for its whole life, then by slot. Never by id: an element that
+ * repeats an id must not stand in for the one the control rendered.
+ */
+const attachments = new WeakMap<
+  AgentEntryRef,
+  Map<Slot, Attachment>
+>()
+
+/** Each control's ref callback, kept while the caller's ref stays the same. */
+const controlCallbacks = new WeakMap<
+  AgentEntryRef,
+  { callback: TrackerCallback; ref: unknown }
+>()
+
+/** The control a ref callback tracks, so its parts can find it. */
+const owners = new WeakMap<object, AgentEntryRef>()
+
+/** Each control's part callbacks, one for each part, kept for its life. */
+const partCallbacks = new WeakMap<
+  AgentEntryRef,
+  Map<AgentControlPart, TrackerCallback>
+>()
+
+/**
+ * Sets the caller's own ref as React would have: an object gets
+ * `current`, and a callback gets the element, then either its returned
+ * cleanup or `null`. Returns the cleanup to call on detach.
+ */
+const forward = (
+  ref: Ref<Element> | undefined,
+  element: Element | null,
+  cleanup: unknown,
+): unknown => {
+  if (typeof ref === "function") {
+    if (element) {
+      return ref(element)
+    }
+
+    if (typeof cleanup === "function") {
+      cleanup()
+    } else {
+      ref(null)
+    }
+
+    return undefined
+  }
+
+  if (ref) {
+    // Only `current`: a React ref object gets no other field, since the
+    // development server renderer seals it.
+    ;(ref as { current: unknown }).current = element
+  }
+
+  return undefined
+}
+
+/**
+ * A ref callback that holds the element in `slot` for the control
+ * `latest` tracks, and forwards it to the caller's `ref`. It returns no
+ * cleanup, so React 18 logs no warning, and React 18 and React 19 both
+ * detach it with a call with `null`. Each attachment is its own
+ * record, so a stale detach never removes a newer attachment.
+ */
+const createTracker = (
+  latest: AgentEntryRef,
+  slot: Slot,
+  ref?: Ref<Element>,
+): TrackerCallback => {
+  let attachment: Attachment | undefined
+
+  let cleanup: unknown
+
+  return (element) => {
+    const slots =
+      attachments.get(latest) ?? new Map<Slot, Attachment>()
+
+    if (attachment && slots.get(slot) === attachment) {
+      slots.delete(slot)
+    }
+
+    attachment = element ? { element } : undefined
+
+    if (attachment) {
+      slots.set(slot, attachment)
+    }
+
+    if (slots.size > 0) {
+      attachments.set(latest, slots)
+    } else {
+      attachments.delete(latest)
+    }
+
+    cleanup = forward(ref, element, cleanup)
+
+    return undefined
+  }
+}
+
+const isTrue = (element: Element, name: string) =>
+  element.getAttribute(name) === "true"
+
+/** A finite number from an attribute, or `undefined`. */
+const toNumber = (text: string | null) => {
+  const number =
+    text === null || text.trim() === ""
+      ? Number.NaN
+      : Number(text)
+
+  return Number.isFinite(number) ? number : undefined
+}
+
+/** The value the element shows, as its kind's wire shape. */
+const readValue = (
+  kind: AgentControlKind,
+  element: Element,
+): unknown => {
+  switch (kind) {
+    case "checkbox":
+      // An `<input>` holds its own checkedness; a `role="switch"`
+      // button says it with `aria-checked`.
+      return "checked" in element
+        ? element.checked === true
+        : isTrue(element, "aria-checked")
+    case "link":
+      return element.getAttribute("href") ?? undefined
+    case "number": {
+      // A number `<input>` holds its own number; a `role="slider"`
+      // says it with `aria-valuenow`. An empty field has no value.
+      const number =
+        "valueAsNumber" in element
+          ? Number(element.valueAsNumber)
+          : toNumber(element.getAttribute("aria-valuenow"))
+
+      return number !== undefined && Number.isFinite(number)
+        ? number
+        : undefined
+    }
+    default:
+      return String((element as { value?: unknown }).value)
+  }
+}
+
+const readRange = (
+  element: Element,
+  step: number | undefined,
+): AgentRange => {
+  const min = toNumber(
+    element.getAttribute("min") ??
+      element.getAttribute("aria-valuemin"),
+  )
+
+  const max = toNumber(
+    element.getAttribute("max") ??
+      element.getAttribute("aria-valuemax"),
+  )
+
+  const ownStep =
+    step ?? toNumber(element.getAttribute("step"))
+
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    ...(ownStep === undefined ? {} : { step: ownStep }),
+  }
+}
+
+/** A part's text, with hidden text removed, or `undefined`. */
+const readPartText = (part: Element | undefined) =>
+  (part && readAgentName(part).text) || undefined
+
+export const CONTROL_TRACKING: Pick<
+  AgentProvidedSeam,
+  "describeControl" | "trackControl" | "trackControlPart"
+> = {
+  describeControl: (
+    { component, kind, label, step },
+    getLatest,
+  ): AgentEntryDescriptor => {
+    /*
+     * The elements, captured once a read. A read calls `getElement`
+     * first, once, and then the other fields, with no page callback
+     * between, so every field reads the same elements.
+     */
+    let element: Element | undefined
+
+    let description: Element | undefined
+
+    let error: Element | undefined
+
+    const requireElement = () => {
+      if (!element) {
+        throw new Error("An agent read is missing a part.")
+      }
+
+      return element
+    }
+
+    return {
+      component,
+      // Read from the element: what a person sees and what a form
+      // submits.
+      getDescription: () => readPartText(description),
+      getElement: () => {
+        const slots = attachments.get(getLatest())
+
+        element = slots?.get("control")?.element
+
+        description = slots?.get("description")?.element
+
+        error = slots?.get("error")?.element
+
+        // One that is missing fails closed: the read withholds the
+        // entry rather than read it without its marks.
+        return requireElement()
+      },
+      getError: () => readPartText(error),
+      getHasError: () => error !== undefined,
+      getIsDisabled: () => {
+        const own = requireElement()
+
+        return (
+          own.matches(":disabled") ||
+          isTrue(own, "aria-disabled") ||
+          own.closest("[inert]") !== null
+        )
+      },
+      getIsReadOnly: () => {
+        const own = requireElement()
+
+        return (
+          (own as { readOnly?: unknown }).readOnly ===
+            true || isTrue(own, "aria-readonly")
+        )
+      },
+      kind,
+      // A string label prop is author text. Otherwise the name is the
+      // element's own, with hidden text removed.
+      ...(label === undefined
+        ? {
+            getLabel: () =>
+              readAgentName(requireElement()).text,
+          }
+        : { label }),
+      ownership: "dom",
+      ...(kind === "number"
+        ? {
+            getRange: () =>
+              readRange(requireElement(), step),
+          }
+        : {}),
+      // A button has no value.
+      ...(kind === "button"
+        ? {}
+        : {
+            read: () => readValue(kind, requireElement()),
+          }),
+    }
+  },
+  trackControl: (latest, ref) => {
+    const kept = controlCallbacks.get(latest)
+
+    if (kept && kept.ref === ref) {
+      return kept.callback
+    }
+
+    const callback = createTracker(
+      latest,
+      "control",
+      ref as Ref<Element> | undefined,
+    )
+
+    controlCallbacks.set(latest, { callback, ref })
+
+    owners.set(callback, latest)
+
+    return callback
+  },
+  trackControlPart: (control, part) => {
+    // A ref this module never made, such as a caller's own outside a
+    // provider, tracks nothing.
+    const latest =
+      typeof control === "function"
+        ? owners.get(control)
+        : undefined
+
+    if (!latest) {
+      return undefined
+    }
+
+    const parts =
+      partCallbacks.get(latest) ??
+      new Map<AgentControlPart, TrackerCallback>()
+
+    partCallbacks.set(latest, parts)
+
+    const callback =
+      parts.get(part) ?? createTracker(latest, part)
+
+    parts.set(part, callback)
+
+    return callback
+  },
+}

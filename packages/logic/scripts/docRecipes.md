@@ -329,6 +329,35 @@ const SectionTabs = ({ label }: { label: string }) => {
 }
 ```
 
+## useAgentControl
+
+Register a control whose value the DOM holds: a button, a link, a checkbox, a text field, or a number. Put the ref it returns on the control's element. Inside a provider, the ref is a callback that holds the element by its ref and passes it on to your own `ref`. The entry reads its name, value, disabled and read-only state, and a number's range from that element when an agent reads, with hidden text removed. Outside a provider, it returns your `ref` itself and builds nothing.
+
+```tsx
+import type { Ref } from "react"
+
+const SaveButton = ({ ref }: { ref?: Ref<HTMLButtonElement> }) => (
+  <button ref={useAgentControl(ref, "SaveButton", "button")} type="button">
+    Save
+  </button>
+)
+```
+
+## useBuiltAgentControl
+
+Register a control as `useAgentControl` does, from a function that returns the control's component, kind, and string label. Inside a provider, the function runs once a render. Outside a provider, it never runs. Return `null` to register nothing, such as for a child that registers itself.
+
+```tsx
+const NameField = ({ label }: { label: string }) => {
+  const ref = useBuiltAgentControl(undefined, () => ({
+    component: "NameField",
+    kind: "text",
+    label,
+  }))
+  return <input aria-label={label} ref={ref} />
+}
+```
+
 ## AgentCompositeScope
 
 Make several components one agent entry, such as a picker whose button and list each call `useAgentEntry`. The descriptor's `getElement` is required: it is the composite's anchor, such as its trigger's element, and the whole entry takes the marks around it. A composite whose anchor is missing or `null` is withheld. The scope's own descriptor fields win. Its parts fill each field that the descriptor leaves out, in the order they first mounted, and a part that a Suspense fallback hides keeps its position for when it shows again. A part must pass `getElement`: a part under `data-agent-hidden`, or with no element, adds nothing, and a part under `data-agent-secret` makes the whole entry secret. Only parts in the composite's own scope contribute. A part inside a place, a row, or a region within the composite registers on its own, so it keeps that scope's place, row, and marks.

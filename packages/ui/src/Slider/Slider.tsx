@@ -1,4 +1,5 @@
 import { useUniqueId } from "@charcuterie/logic"
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { IntentName } from "@charcuterie/tokens"
 import type {
   ComponentPropsWithRef,
@@ -119,6 +120,14 @@ export type SliderProps = Omit<
  * scrubber whose owner only commits `onChangeEnd` would render the thumb
  * pinned under the finger at the old position — the drag would look
  * broken while behaving correctly.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the track is one `number` entry,
+ * owned by the DOM: its value is `aria-valuenow`, its range is
+ * `aria-valuemin`, `aria-valuemax`, and `step`, and its name is its
+ * label, with hidden text removed. Outside a provider, none of this
+ * runs, and the track keeps its own ref, as before.
  */
 export const Slider = ({
   className,
@@ -361,7 +370,12 @@ export const Slider = ({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        ref={trackRef}
+        ref={useAgentControl(
+          trackRef,
+          "Slider",
+          "number",
+          step,
+        )}
         role="slider"
         tabIndex={isDisabled ? -1 : 0}
       >

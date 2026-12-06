@@ -2,6 +2,10 @@ import {
   useClonedChild,
   useUniqueId,
 } from "@charcuterie/logic"
+import {
+  trackAgentControlPart,
+  useBuiltAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type {
   ComponentPropsWithRef,
   ReactElement,
@@ -84,6 +88,40 @@ export type FieldProps = ForwardedControlProps &
      */
     ref?: Ref<HTMLElement>
   }
+
+/** The `<input>` types whose value is free text. */
+const TEXT_INPUT_TYPE =
+  /^(?:email|password|search|tel|text|url)$/
+
+/**
+ * The kind a native control registers as, or `null` for a child that
+ * is not one: `Field` registers only a native control. The type is
+ * the one the clone renders, the field's own over the child's.
+ */
+const toFieldControlKind = (
+  child: ReactElement,
+  type: string | undefined,
+) => {
+  if (child.type === "textarea") {
+    return "text"
+  }
+
+  if (child.type !== "input") {
+    return null
+  }
+
+  const inputType = (
+    type ??
+    (child.props as { type?: string }).type ??
+    "text"
+  ).toLowerCase()
+
+  return inputType === "number"
+    ? "number"
+    : TEXT_INPUT_TYPE.test(inputType)
+      ? "text"
+      : null
+}
 
 /**
  * Sixteen files in the fleet spell a label, a control, and a hint,
@@ -182,6 +220,20 @@ export type FieldProps = ForwardedControlProps &
  * `hidden` that takes the label with it — wants `FieldGroup`, which
  * wraps rather than clones and whose rest props land on its own
  * `<fieldset>`.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, a `Field` around a native text
+ * control, an `<input>` of a text type or a `<textarea>`, registers it
+ * as one `text` entry, and a number `<input>` as one `number` entry,
+ * each owned by the DOM. Its name is `label` when that is a string,
+ * and otherwise the control's name, with hidden text removed. Its
+ * error and description are the text of the elements this component
+ * renders for them. A password field, or a secret `autocomplete`, is
+ * secret, so it reports that it has an error and never the error's
+ * text. Around any other child, such as a `Picker`, which registers
+ * itself, a `Field` registers nothing. Outside a provider, none of
+ * this runs.
  */
 export const Field = ({
   children,
@@ -227,6 +279,23 @@ export const Field = ({
     .filter(Boolean)
     .join(" ")
 
+  // Built only inside a provider. Outside one, `undefined`: the
+  // control gets no ref of the field's, as before the agent bridge.
+  const agentRef = useBuiltAgentControl(undefined, () => {
+    const kind = toFieldControlKind(
+      children,
+      receivedSlotProps.type,
+    )
+
+    return (
+      kind && {
+        component: "Field",
+        kind,
+        ...(typeof label === "string" ? { label } : {}),
+      }
+    )
+  })
+
   const clonedControl = useClonedChild(
     children,
     mergeSlotProps(receivedSlotProps, {
@@ -243,6 +312,7 @@ export const Field = ({
       // — a `role="combobox"`, or anything composite.
       "aria-required": isRequired || undefined,
       id: controlId,
+      ref: agentRef,
       required: isRequired || undefined,
     }),
   )
@@ -306,6 +376,10 @@ export const Field = ({
         <p
           className="text-content-secondary text-sm"
           id={descriptionId}
+          ref={trackAgentControlPart(
+            agentRef,
+            "description",
+          )}
         >
           {description}
         </p>
@@ -315,6 +389,7 @@ export const Field = ({
         <p
           className="text-intent-danger-content text-sm"
           id={errorId}
+          ref={trackAgentControlPart(agentRef, "error")}
         >
           {error}
         </p>

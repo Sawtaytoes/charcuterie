@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import type { ButtonProps } from "../Button/Button.tsx"
-import { Button } from "../Button/Button.tsx"
+import { useButtonElement } from "../Button/Button.tsx"
 
 export type IconButtonProps = Omit<
   ButtonProps,
@@ -40,15 +40,29 @@ export type IconButtonProps = Omit<
  * lucide (ISC) is the fleet recommendation — so `children` is
  * whatever the app already has, and the icon is `aria-hidden` by
  * virtue of the `aria-label` overriding the subtree name.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, it is one `button` entry named by
+ * `label`, as `Button` is named by its text. It renders `Button`'s
+ * `<button>` itself rather than a `<Button>`, so the entry says
+ * `IconButton` and the element is bound to one entry.
  */
 export const IconButton = ({
   children,
   label,
   ...buttonProps
-}: IconButtonProps): ReactNode => (
-  <Button {...buttonProps} aria-label={label} sizing="icon">
-    <span aria-hidden="true" className="contents">
-      {children}
-    </span>
-  </Button>
-)
+}: IconButtonProps): ReactNode =>
+  useButtonElement(
+    {
+      ...buttonProps,
+      "aria-label": label,
+      children: (
+        <span aria-hidden="true" className="contents">
+          {children}
+        </span>
+      ),
+      sizing: "icon",
+    },
+    "IconButton",
+  )

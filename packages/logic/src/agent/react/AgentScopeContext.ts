@@ -7,6 +7,10 @@ import type {
   AgentRegistry,
 } from "../types.ts"
 import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
+import type {
+  AgentControl,
+  AgentControlPart,
+} from "./useAgentControl.ts"
 
 /**
  * An enclosing composite: inner entries contribute here instead of
@@ -43,6 +47,14 @@ export type AgentEntryRef = {
  * as it never loads the name computation.
  */
 export type AgentProvidedSeam = {
+  /**
+   * A DOM-owned control's descriptor, read from the elements its ref
+   * callbacks hold for `getLatest()`: see `useAgentControl`.
+   */
+  describeControl: (
+    control: AgentControl,
+    getLatest: () => AgentEntryRef,
+  ) => AgentEntryDescriptor
   /** The place `AgentOwnedPlaceScope` renders inside a provider. */
   OwnedPlace: (
     props: AgentOwnedPlaceScopeProps,
@@ -64,6 +76,19 @@ export type AgentProvidedSeam = {
     latest: AgentEntryRef,
     node: AgentNode | null,
   ) => () => void
+  /**
+   * The ref callback that holds a control's element and passes it on
+   * to `ref`, the same one while `ref` stays the same.
+   */
+  trackControl: (
+    latest: AgentEntryRef,
+    ref: unknown,
+  ) => (element: Element | null) => undefined
+  /** See `trackAgentControlPart`. */
+  trackControlPart: (
+    control: unknown,
+    part: AgentControlPart,
+  ) => ((element: Element | null) => undefined) | undefined
   /** See `requireAgentElement`. */
   requireElement: (
     node: AgentNode | null,
@@ -102,6 +127,13 @@ export const readProvidedSeam = (): AgentProvidedSeam => {
 
   return provided
 }
+
+/**
+ * The installed seam, or `null` when no provider has rendered: for a
+ * call that does nothing without one, such as `trackAgentControlPart`.
+ */
+export const peekProvidedSeam =
+  (): AgentProvidedSeam | null => provided
 
 /**
  * Where a component sits for the bridge: the registry, its logical

@@ -17,8 +17,10 @@ import type { AgentRegistry } from "../types.ts"
 import {
   AgentCompositeScope,
   AgentRegistryProvider,
+  useAgentControl,
   useAgentEntry,
   useAgentEntryNode,
+  useBuiltAgentControl,
 } from "./index.ts"
 
 const recorded = vi.hoisted(() => ({
@@ -107,6 +109,40 @@ const NodeProbe = ({ label }: { label: string }) => {
   })
 
   return createElement("span", null, label)
+}
+
+/** The refs the control probes returned, in render order. */
+const controlRefs: unknown[] = []
+
+const callerRef = { current: null }
+
+const ControlProbe = ({ label }: { label: string }) => {
+  const ref = useAgentControl(callerRef, "Fake", "button")
+
+  controlRefs.push(ref)
+
+  return createElement(
+    "button",
+    { ref, type: "button" },
+    label,
+  )
+}
+
+const BuiltControlProbe = ({
+  label,
+}: {
+  label: string
+}) => {
+  const ref = useBuiltAgentControl(callerRef, () => {
+    throw new Error("A builder ran without a provider.")
+  })
+
+  controlRefs.push(ref)
+
+  return createElement("input", {
+    "aria-label": label,
+    ref,
+  })
 }
 
 const CompositeProbe = ({ label }: { label: string }) =>
@@ -255,3 +291,36 @@ test("without a provider, a composite calls only the hooks it needs, and runs no
     "useMemo",
   ])
 })
+
+test.each([
+  { name: "useAgentControl", Subject: ControlProbe },
+  {
+    name: "useBuiltAgentControl",
+    Subject: BuiltControlProbe,
+  },
+])(
+  "without a provider, $name calls only the hooks an entry does, runs no effect, builds nothing, and returns the caller's ref",
+  async ({ Subject }) => {
+    controlRefs.length = 0
+
+    const recordedControl = await recordRerender(
+      (child) => child,
+      Subject,
+    )
+
+    expect(recordedControl.runs).toBe(0)
+
+    expect(recordedControl.hooks).toEqual([
+      "useContext",
+      "useRef",
+      "useLayoutEffect",
+      "useLayoutEffect",
+    ])
+
+    expect(controlRefs.length).toBeGreaterThan(0)
+
+    for (const ref of controlRefs) {
+      expect(ref).toBe(callerRef)
+    }
+  },
+)

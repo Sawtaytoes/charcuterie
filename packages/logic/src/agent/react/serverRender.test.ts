@@ -18,6 +18,8 @@ import {
   AgentRegion,
   AgentRegistryProvider,
   AgentRowScope,
+  trackAgentControlPart,
+  useAgentControl,
   useAgentEntry,
   useAgentEntryNode,
   useBuiltAgentEntryNode,
@@ -33,6 +35,26 @@ const Field = ({ label }: { label: string }) => {
   })
 
   return createElement("input", { "aria-label": label })
+}
+
+/** A DOM-owned control with an error part, as `Field` renders one. */
+const Control = ({ label }: { label: string }) => {
+  const ref = useAgentControl<HTMLInputElement>(
+    undefined,
+    "Field",
+    "text",
+  )
+
+  return createElement(
+    "div",
+    null,
+    createElement("input", { "aria-label": label, ref }),
+    createElement(
+      "p",
+      { ref: trackAgentControlPart(ref, "error") },
+      "Required",
+    ),
+  )
 }
 
 const page = createElement(
@@ -63,6 +85,7 @@ const page = createElement(
     },
     createElement(Field, { label: "Region trigger" }),
   ),
+  createElement(Control, { label: "Display name" }),
 )
 
 test("a server render with the provider registers nothing and issues no ref", () => {

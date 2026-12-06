@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
 import { AnchorLink } from "./AnchorLink.tsx"
@@ -20,15 +21,30 @@ export type UnstyledLinkProps = RouterLinkProps
  * origin, another scheme, or a same-page fragment stays a platform
  * anchor. With no provider, the injected component is `AnchorLink`,
  * so this remains a working `<a href>` in Storybook and tests.
+ *
+ * Under `AgentRegistryProvider`, it is one `link` entry, owned by the
+ * DOM: its value is its `href`, and its name is its text, with hidden
+ * text removed. `AnchorLink` registers nothing, so a link it renders
+ * for `UnstyledLink`, `TextLink`, or `ButtonLink` is one entry.
+ * Outside a provider, none of this runs, and `ref` reaches the
+ * element unchanged.
  */
 export const UnstyledLink = ({
   href,
+  ref,
   ...linkProps
 }: UnstyledLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
+  const linkRef = useAgentControl(
+    ref,
+    "UnstyledLink",
+    "link",
+  )
   const LinkElement = getIsRoutedHref(href)
     ? RouterLink
     : AnchorLink
 
-  return <LinkElement {...linkProps} href={href} />
+  return (
+    <LinkElement {...linkProps} href={href} ref={linkRef} />
+  )
 }

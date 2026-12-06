@@ -1,6 +1,9 @@
 /**
  * Outside a provider, `Tabs`, `Accordion`, `RadioGroup`, and
- * `SegmentedControl` do the work they did before the agent bridge
+ * `SegmentedControl`, and phase 5b's DOM-owned controls, `Button`,
+ * `IconButton`, `Checkbox`, `Switch`, `Slider`, `Field`, `TextLink`,
+ * `ButtonLink`, `UnstyledLink`, and a routed `Tabs`' links, do the
+ * work they did before the agent bridge
  * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
  * and two layout effects. No agent work beyond that: no place
  * wrapper, no ref callback, no element map or capture written, and no
@@ -27,15 +30,24 @@
  */
 
 import { AgentRegistryProvider } from "@charcuterie/logic/agent/react"
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps, ReactNode, Ref } from "react"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { Button } from "./Button/Button.tsx"
+import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
+import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import { Field } from "./Field/Field.tsx"
+import { IconButton } from "./IconButton/IconButton.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
+import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
+import { Slider } from "./Slider/Slider.tsx"
+import { Switch } from "./Switch/Switch.tsx"
 import { Tabs } from "./Tabs/Tabs.tsx"
+import { TextLink } from "./TextLink/TextLink.tsx"
 
 ;(
   globalThis as unknown as Record<string, boolean>
@@ -231,6 +243,10 @@ vi.mock("@charcuterie/logic", async (importOriginal) => {
       callLogicHook("useRovingFocus", () =>
         original.useRovingFocus(...args),
       )) as typeof original.useRovingFocus,
+    useClonedChild: ((...args) =>
+      callLogicHook("useClonedChild", () =>
+        original.useClonedChild(...args),
+      )) as typeof original.useClonedChild,
     useSinglePicker: ((...args) =>
       callLogicHook("useSinglePicker", () =>
         original.useSinglePicker(...args),
@@ -300,6 +316,22 @@ vi.mock("./Tabs/TabTrigger.tsx", async (importOriginal) => {
   }
 })
 
+// A routed tab, with its props recorded and its own hooks left out of
+// its bar's. Its own hooks are checked on the real one, below.
+vi.mock("./Tabs/TabLink.tsx", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("./Tabs/TabLink.tsx")
+    >()
+
+  return {
+    ...original,
+    TabLink: (
+      props: ComponentProps<typeof original.TabLink>,
+    ) => renderItem(original.TabLink, props),
+  }
+})
+
 vi.mock(
   "./RadioGroup/RadioGroupOption.tsx",
   async (importOriginal) => {
@@ -349,6 +381,17 @@ vi.mock(
 
     return {
       ...original,
+      useAgentControl: ((...args) =>
+        callLogicHook("useAgentControl", () =>
+          original.useAgentControl(...args),
+        )) as typeof original.useAgentControl,
+      useBuiltAgentControl: ((ref, build) =>
+        callLogicHook("useBuiltAgentControl", () =>
+          original.useBuiltAgentControl(
+            ref,
+            countBuilds(build),
+          ),
+        )) as typeof original.useBuiltAgentControl,
       useBuiltAgentEntry: ((build) =>
         callLogicHook("useBuiltAgentEntry", () =>
           original.useBuiltAgentEntry(countBuilds(build)),
@@ -1097,4 +1140,396 @@ test("inside a provider, a component builds its descriptor once a render", async
   })
 
   container.remove()
+})
+
+/*
+ * Phase 5b: the DOM-owned controls. Each one's code before the bridge
+ * (`afbd7f6`) is the code on `master` before phase 5b, so its hooks,
+ * its refs, and its element writes are pinned against that.
+ */
+
+/** The ref React keeps on `element`'s fiber, or `undefined`. */
+const readFiberRef = (element: Element | null) => {
+  if (!element) {
+    return undefined
+  }
+
+  const fiberKey = Object.keys(element).find((key) =>
+    key.startsWith("__reactFiber$"),
+  )
+
+  return fiberKey
+    ? (
+        element as unknown as Record<
+          string,
+          { ref?: unknown }
+        >
+      )[fiberKey]?.ref
+    : undefined
+}
+
+type CallerRef =
+  | ((element: Element | null) => void)
+  | { current: Element | null }
+  | undefined
+
+/**
+ * Renders `render(ref)` twice with no provider, as an app does,
+ * recording the component's hooks, every element written into a map,
+ * and the ref each element of `selectors` carried.
+ */
+const recordControl = async (
+  render: (ref: CallerRef, count: number) => ReactNode,
+  ref: CallerRef,
+  selectors: readonly string[],
+) => {
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  recording.hooks = []
+
+  recording.itemProps = []
+
+  descriptors.builds = 0
+
+  descriptors.kinds = []
+
+  const writes = watchElementMaps()
+
+  recording.isOn = true
+
+  try {
+    await act(async () => {
+      root.render(render(ref, 1))
+    })
+
+    await act(async () => {
+      root.render(render(ref, 2))
+    })
+  } finally {
+    recording.isOn = false
+  }
+
+  vi.restoreAllMocks()
+
+  const elements = selectors.map((selector) =>
+    container.querySelector(selector),
+  )
+
+  const result = {
+    builds: descriptors.builds,
+    elements,
+    functionRefs: [
+      ...container.querySelectorAll("*"),
+    ].filter(
+      (one) => typeof readFiberRef(one) === "function",
+    ),
+    hooks: [...recording.hooks],
+    itemProps: [...recording.itemProps],
+    kinds: [...new Set(descriptors.kinds)],
+    refs: elements.map(readFiberRef),
+    writes,
+  }
+
+  await act(async () => {
+    root.unmount()
+  })
+
+  container.remove()
+
+  return result
+}
+
+/** Each control: its hooks before the bridge, then the seam's one. */
+const DOM_CONTROLS: {
+  /** Before the bridge, the control's element kept a ref of the component's own. */
+  hasOwnRef?: boolean
+  hooks: readonly string[]
+  /** It passes a caller's `ref` on to its control. */
+  isRefForwarded: boolean
+  name: string
+  render: (ref: CallerRef, count: number) => ReactNode
+  /** The control, then each other element it rendered. */
+  selectors: readonly string[]
+}[] = [
+  {
+    hooks: ["useAgentControl"],
+    isRefForwarded: true,
+    name: "Button",
+    render: (ref, count) => (
+      <Button
+        ref={ref as Ref<HTMLButtonElement>}
+      >{`Save ${count}`}</Button>
+    ),
+    selectors: ["button"],
+  },
+  {
+    hooks: ["useAgentControl"],
+    isRefForwarded: true,
+    name: "IconButton",
+    render: (ref, count) => (
+      <IconButton
+        label={`Refresh ${count}`}
+        ref={ref as Ref<HTMLButtonElement>}
+      >
+        R
+      </IconButton>
+    ),
+    selectors: ["button"],
+  },
+  {
+    hooks: ["useUniqueId", "useAgentControl"],
+    isRefForwarded: false,
+    name: "Checkbox",
+    render: (_ref, count) => (
+      <Checkbox
+        description={`Hint ${count}`}
+        label="Email me"
+      />
+    ),
+    selectors: ['input[type="checkbox"]', "p"],
+  },
+  {
+    hooks: ["useState", "useUniqueId", "useAgentControl"],
+    isRefForwarded: false,
+    name: "Switch",
+    render: (_ref, count) => (
+      <Switch label={`Pause ${count}`} />
+    ),
+    selectors: ['[role="switch"]'],
+  },
+  {
+    hasOwnRef: true,
+    hooks: [
+      "useUniqueId",
+      "useRef",
+      "useState",
+      "useAgentControl",
+    ],
+    isRefForwarded: false,
+    name: "Slider",
+    render: (_ref, count) => (
+      <Slider label="Volume" value={count} />
+    ),
+    selectors: ['[role="slider"]'],
+  },
+  {
+    hooks: [
+      "useUniqueId",
+      "useBuiltAgentControl",
+      "useClonedChild",
+    ],
+    isRefForwarded: true,
+    name: "Field",
+    render: (ref, count) => (
+      <Field
+        description="Shown on invoices"
+        error={`Required ${count}`}
+        label="Name"
+        ref={ref as Ref<HTMLElement>}
+      >
+        <input />
+      </Field>
+    ),
+    selectors: ["input", "p", "p:last-of-type"],
+  },
+  {
+    hooks: ["useContext", "useAgentControl"],
+    isRefForwarded: true,
+    name: "TextLink",
+    render: (ref, count) => (
+      <TextLink
+        href="/help"
+        ref={ref as Ref<HTMLAnchorElement>}
+      >{`Help ${count}`}</TextLink>
+    ),
+    selectors: ["a"],
+  },
+  {
+    hooks: ["useContext", "useAgentControl"],
+    isRefForwarded: true,
+    name: "ButtonLink",
+    render: (ref, count) => (
+      <ButtonLink
+        href="/billing"
+        ref={ref as Ref<HTMLAnchorElement>}
+      >{`Billing ${count}`}</ButtonLink>
+    ),
+    selectors: ["a"],
+  },
+  {
+    hooks: ["useContext", "useAgentControl"],
+    isRefForwarded: true,
+    name: "UnstyledLink",
+    render: (ref, count) => (
+      <UnstyledLink
+        href="/docs"
+        ref={ref as Ref<HTMLAnchorElement>}
+      >{`Docs ${count}`}</UnstyledLink>
+    ),
+    selectors: ["a"],
+  },
+]
+
+/** A caller's callback ref, the same function for every render. */
+const callerCallback = (_element: Element | null) =>
+  undefined
+
+test.each(DOM_CONTROLS)(
+  "without a provider, $name calls its pre-bridge hooks and the seam's, writes no element into a map, sets no ref callback, and builds nothing",
+  async ({ hasOwnRef, hooks, render, selectors }) => {
+    const control = await recordControl(
+      render,
+      undefined,
+      selectors,
+    )
+
+    expect(control.hooks.length).toBe(hooks.length * 2)
+
+    expect(control.hooks).toEqual([...hooks, ...hooks])
+
+    // Every element the control rendered is still there.
+    for (const element of control.elements) {
+      expect(element).not.toBeNull()
+    }
+
+    expectFocusWrites(control.writes, {}, [])
+
+    expect(control.functionRefs).toEqual([])
+
+    expect(control.builds).toBe(0)
+
+    expect(control.kinds).not.toContain("object")
+
+    const [own, ...parts] = control.refs
+
+    if (hasOwnRef) {
+      // The track's own ref object, as before the bridge.
+      expect(own).toMatchObject({
+        current: control.elements[0],
+      })
+    } else {
+      expect(own ?? null).toBeNull()
+    }
+
+    // A description or an error gets no ref.
+    for (const part of parts) {
+      expect(part ?? null).toBeNull()
+    }
+  },
+)
+
+test.each(
+  DOM_CONTROLS.filter(
+    ({ isRefForwarded }) => isRefForwarded,
+  ),
+)(
+  "without a provider, $name passes the caller's own ref to its control, the same object",
+  async ({ render, selectors }) => {
+    const objectRef: { current: Element | null } = {
+      current: null,
+    }
+
+    for (const ref of [objectRef, callerCallback]) {
+      const control = await recordControl(
+        render,
+        ref,
+        selectors,
+      )
+
+      expect(control.refs[0]).toBe(ref)
+
+      // Only the caller's own callback is a function ref.
+      expect(control.functionRefs).toEqual(
+        ref === callerCallback ? [control.elements[0]] : [],
+      )
+
+      expectFocusWrites(control.writes, {}, [])
+    }
+  },
+)
+
+test("without a provider, a routed Tabs calls its pre-bridge hooks, passes its pre-bridge tab props, and each tab calls its pre-bridge hook and the seam's, with no ref", async () => {
+  const tabs = [
+    { href: "/settings/general", label: "General" },
+    { href: "/settings/members", label: "Members" },
+    {
+      href: "/settings/billing",
+      isDisabled: true,
+      label: "Billing",
+    },
+  ]
+
+  const bar = await recordControl(
+    (_ref, count) => (
+      <Tabs
+        activeHref="/settings/general"
+        label={`Sections ${count}`}
+        tabs={tabs}
+      />
+    ),
+    undefined,
+    ["nav", "a", "[aria-disabled]"],
+  )
+
+  expect(bar.hooks).toEqual([
+    "useRevealCurrentTab",
+    "useRevealCurrentTab",
+  ])
+
+  expect(bar.itemProps.length).toBe(tabs.length * 2)
+
+  for (const props of bar.itemProps) {
+    expect(Object.keys(props).sort()).toEqual([
+      "isCurrent",
+      "item",
+      "orientation",
+    ])
+  }
+
+  expect(bar.functionRefs).toEqual([])
+
+  // The bar keeps its own ref object, as before; each tab has none.
+  expect(bar.refs[0]).toMatchObject({
+    current: bar.elements[0],
+  })
+
+  expect(bar.refs[1] ?? null).toBeNull()
+
+  expect(bar.refs[2] ?? null).toBeNull()
+
+  expectFocusWrites(bar.writes, {}, [])
+
+  // The tab itself, unrecorded above as an item.
+  const { TabLink } = await vi.importActual<
+    typeof import("./Tabs/TabLink.tsx")
+  >("./Tabs/TabLink.tsx")
+
+  const tab = await recordControl(
+    (_ref, count) => (
+      <TabLink
+        isCurrent={count === 1}
+        item={tabs[0] ?? { href: "/", label: "" }}
+        orientation="horizontal"
+      />
+    ),
+    undefined,
+    ["a"],
+  )
+
+  expect(tab.hooks).toEqual([
+    "useContext",
+    "useAgentControl",
+    "useContext",
+    "useAgentControl",
+  ])
+
+  expect(tab.functionRefs).toEqual([])
+
+  expect(tab.refs[0] ?? null).toBeNull()
+
+  expectFocusWrites(tab.writes, {}, [])
 })

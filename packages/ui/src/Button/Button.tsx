@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type {
   ControlSize,
   IntentName,
@@ -68,23 +69,44 @@ export type ButtonProps = Omit<
  * a glyph is not a name, and enforcing that in *this* component's
  * types would mean rejecting `<Button>{icon} Copy</Button>`, which
  * is fine.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, a button is one `button` entry, owned
+ * by the DOM: named by its text, with hidden text removed, disabled
+ * while `isDisabled` or `isLoading`, and pressed through the element,
+ * as a person presses it. Outside a provider, none of this runs, and
+ * `ref` reaches the `<button>` unchanged.
  */
-export const Button = ({
-  appearance = "solid",
-  children,
-  className,
-  iconEnd,
-  iconStart,
-  intent = "accent",
-  isDisabled = false,
-  isFullWidth = false,
-  isLoading = false,
-  loadingLabel = "Loading…",
-  size = "md",
-  sizing = "control",
-  type = "button",
-  ...buttonProps
-}: ButtonProps): ReactNode => (
+export const Button = (props: ButtonProps): ReactNode =>
+  useButtonElement(props, "Button")
+
+/**
+ * The `<button>` `Button` renders, registered for the agent bridge
+ * under `component`. `IconButton` calls it too, so an icon button is
+ * one `IconButton` entry on one element, and no wrapper renders
+ * between the two.
+ */
+export const useButtonElement = (
+  {
+    appearance = "solid",
+    children,
+    className,
+    iconEnd,
+    iconStart,
+    intent = "accent",
+    isDisabled = false,
+    isFullWidth = false,
+    isLoading = false,
+    loadingLabel = "Loading…",
+    ref,
+    size = "md",
+    sizing = "control",
+    type = "button",
+    ...buttonProps
+  }: ButtonProps,
+  component: string,
+): ReactNode => (
   <button
     {...buttonProps}
     aria-busy={isLoading || undefined}
@@ -98,6 +120,7 @@ export const Button = ({
       sizing,
     })}
     disabled={isDisabled || isLoading}
+    ref={useAgentControl(ref, component, "button")}
     type={type}
   >
     {isLoading ? (
