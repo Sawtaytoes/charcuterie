@@ -1752,16 +1752,22 @@ parts of phase 5. None of it changes a decision.
    | `Checkbox` | `checkbox` | the input's `checked` |
    | `Switch` | `checkbox` | the switch's `aria-checked` |
    | `Slider` | `number` | `aria-valuenow`, with `aria-valuemin`, `aria-valuemax`, and its `step` |
-   | `Field` around a `<textarea>`, or an `<input>` of type `text`, `search`, `email`, `url`, `tel`, or `password` | `text` | the element's `value` |
-   | `Field` around a number `<input>` | `number` | `valueAsNumber`, with `min`, `max`, and `step` |
+   | `Field` around a `<textarea>`, or an `<input>` it renders as `text`, `search`, `email`, `url`, `tel`, or `password` | `text` | the element's `value` |
+   | `Field` around an `<input>` it renders as `number` | `number` | `valueAsNumber`, with `min`, `max`, and `step` |
    | `TextLink`, `ButtonLink`, `UnstyledLink` | `link` | `href` |
    | a routed `Tabs` | `link`, one for each tab, with component `Tabs` | `href` |
 
-   - The entry reads its element when an agent reads, never in a render. Its name is the
-     element's accessible name through `readAgentName`, with hidden text removed, or `Field`'s
-     `label` when that is a string, which is author text. A control is disabled when it
-     matches `:disabled`, has `aria-disabled="true"`, or is inside `inert`; it is read only
-     when it is `readOnly` or has `aria-readonly="true"`. The engine then offers no verbs.
+   - The entry reads its element when an agent reads, never in a render. Its name is always
+     the element's accessible name through `readAgentName`, with hidden text removed. A
+     `Field`'s `label` names it only while the page shows that label: a label hidden with
+     `display: none` names nothing, and a blank one leaves the name to `aria-labelledby`.
+   - A control is disabled when it matches `:disabled`, has `aria-disabled="true"`, or renders
+     under `inert` in the composed tree, a shadow host included. The seam asks the engine
+     through `readAgentMark`, which the engine installs, as it installs `readAgentName`; before
+     a bridge exists it fails closed. A control is read only when it is `readOnly` or has
+     `aria-readonly="true"`. The engine then offers no verbs.
+   - `Field`'s kind is the type its clone renders, with the clone's precedence: a `type` key in
+     the field's props wins, even one whose value is `undefined`, which renders a text input.
    - `Field`'s and `Checkbox`'s description, and `Field`'s error, are the text of the elements
      the component renders for them, held by ref. A secret entry reports only whether it has
      an error. A password `<input>`, or a secret `autocomplete` token, is secret, as the engine
@@ -1769,25 +1775,30 @@ parts of phase 5. None of it changes a decision.
    - `IconButton` renders its button itself, through `Button`'s new `useButtonElement`, so its
      one element is one entry with component `IconButton`. `AnchorLink` registers nothing,
      since the link that renders it registers already. `Field` around any other child, such as
-     a checkbox `<input>`, a `Picker`, or a `Button`, registers nothing.
+     a checkbox `<input>` it leaves a checkbox, a `Picker`, or a `Button`, registers nothing.
+   - **`Picker`'s and `CatalogPicker`'s triggers register nothing until phase 5c.** Each
+     trigger's name says the chosen value, which only the picker may report, under its choice
+     policy. Their accessible names are unchanged. `CopyButton` is a `Button`, and
+     `SearchInput`'s clear button is an `IconButton`, so each registers. `BadgeButton`,
+     `RangeSlider`, `MarkdownEditor`, and `SearchInput`'s own `<input>` do not register yet.
    - Phase 4's note 7, that a routed `Tabs` registers nothing, is now done: its tabs register as
      links.
-   - Until phase 5c, a `Picker`'s or `CatalogPicker`'s trigger is a `Button`, so it is a
-     `button` entry, as the design allows for a trigger. `CopyButton` is a `Button`, and
-     `SearchInput`'s clear button is an `IconButton`, so each registers too. `BadgeButton`,
-     `RangeSlider`, `MarkdownEditor`, and `SearchInput`'s own `<input>` do not register yet.
-   - A link that an app's `RouterLinkProvider` renders gets the link's ref callback. A router
-     link that does not pass `ref` to its `<a>` leaves the element unattached, so its entry is
-     withheld: it fails closed.
+   - A link that an app's `RouterLinkProvider` renders gets a `ref` only when the caller gave
+     one or a provider registers it, so with no provider it gets exactly the props it got
+     before the bridge. Inside a provider, a router link that does not pass `ref` to its `<a>`
+     leaves the element unattached, so its entry is withheld: it fails closed.
    - The links inside `HtmlView`'s retained HTML are `TextLink`s, so they register too, under
      the same output rules as every name. `html-view` and both editors now reach the seam,
      which reaches only `react`; `sourceRules.test.ts` records it.
-2. **Two seam hooks, `useAgentControl` and `useBuiltAgentControl`.** Each takes the caller's
-   own ref and returns the ref to put on the element. Without a provider, each returns the
-   caller's ref itself and does the same work as `useAgentEntry`: one context read, one ref,
-   and two layout effects. The arguments are plain values, so a list of links builds nothing
-   for each link. `useBuiltAgentControl`'s function runs only inside a provider, and returning
-   `null` registers nothing.
+2. **Three seam hooks: `useAgentControl`, `useBuiltAgentControl`, and
+   `useNativeAgentControl`.** Each takes the caller's own ref and returns the ref to put on
+   the element. Without a provider, each returns the caller's ref itself and does the same
+   work as `useAgentEntry`: one context read, one ref, and two layout effects. The arguments
+   are plain values, so a list of links builds nothing for each link, and `Field` makes no
+   closure. `useAgentControl` with a `null` kind registers nothing, inside a provider too.
+   `useBuiltAgentControl`'s function runs only inside a provider, and returning `null`
+   registers nothing. `useNativeAgentControl` takes the child element and the slot props
+   the clone spreads over it, and tells their kind apart only inside a provider.
    - Inside a provider, the returned ref is a callback, the same one while the caller's ref
      stays the same, so React attaches it once. It holds the element in a module `WeakMap`
      keyed by the entry's latest-ref, and passes it on to the caller's ref as React would: an
@@ -1795,54 +1806,60 @@ parts of phase 5. None of it changes a decision.
      returns no cleanup, so React 18 logs no warning. Each attachment is its own record, so a
      stale detach never removes a newer one, and a missing element fails closed.
    - `trackAgentControlPart` takes the returned ref and a part, `description` or `error`, and
-     returns the part's ref callback. For any other ref, such as the caller's own outside a
-     provider, it returns `undefined`.
-   - `toNativeAgentControlKind` tells a native text or number control from the element a
-     component is about to render. It reaches its code through the installed seam, so a page
-     with no provider loads none of it; `Field` calls it only inside its builder.
-   - The DOM reader, the ref tracking, and that check live in `controlTracking.ts`, which only
-     the provider reaches. `providerOnlyCode.test.ts` pins it.
+     returns the part's ref callback. A component calls it only when the hook returned a ref,
+     so a page with no provider does no more than test that ref.
+   - The DOM reader, the ref tracking, and the native kind check live in `controlTracking.ts`,
+     which only the provider reaches. `providerOnlyCode.test.ts` pins it.
 3. **The bar holds.** `agentOptOut.test.tsx` checks each control against the code before the
-   bridge plus the seam hook: the exact hook order, no map writes, no ref callback, no build,
-   and the caller's own ref passed through by identity. A routed `Tabs` keeps its items' props
-   and hook order. A server render inside a provider registers nothing and sets no ref, in
-   development and production.
-4. **Measured cost.** Built with Vite in production mode, JavaScript gzipped at level 9, with
-   no provider. The settings screen is the benchmark's, as in phase 5a. The controls screen is
-   a second screen, not committed, that renders one of each control above: a routed `Tabs`, a
-   text `Field`, a number `Field`, `Checkbox`, `Switch`, `Slider`, `TextLink`, `ButtonLink`,
-   `UnstyledLink`, `IconButton`, and `Button`.
+   bridge plus the seam hook: the exact hook order, no map writes through the unmount, no
+   ref callback, no build, no part asked for, and the caller's own ref passed through by
+   identity, in the same callback sequence as a plain element under `StrictMode`. An injected
+   router link gets exactly its pre-bridge props, with no `ref` key unless the caller gave
+   one. A routed `Tabs` keeps its items' props and hook order. Each picker's trigger calls the
+   seam hook once a render with no kind and keeps the overlay's own ref. A server render
+   inside a provider registers nothing and sets no ref, in development and production.
+4. **Measured cost.** `benchmarks/agent/size/controls.html` renders one of each control above,
+   with no provider: a routed `Tabs`, a text `Field`, a number `Field`, `Checkbox`, `Switch`,
+   `Slider`, `TextLink`, `ButtonLink`, `UnstyledLink`, `IconButton`, and `Button`.
+   `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`, builds it and the
+   settings screen with Vite in production mode and prints their JavaScript, uncompressed and
+   gzipped at level 9.
 
    | Screen | Phase 5a (`6048d8b`) | Phase 5b | Over phase 5a |
    | --- | --- | --- | --- |
-   | Settings | 316,437 bytes, 99,623 gzip | 317,162 bytes, 99,953 gzip | +330 gzip |
-   | Controls | 246,862 bytes, 76,868 gzip | 247,793 bytes, 77,265 gzip | +397 gzip |
+   | Settings | 316,437 bytes, 99,623 gzip | 317,172 bytes, 99,936 gzip | +313 gzip |
+   | Controls | 246,862 bytes, 76,868 gzip | 247,826 bytes, 77,290 gzip | +422 gzip |
 
-   Each component's part was measured on the controls screen, built from source, by
-   restoring that component's phase 5a file. The seam hook module's part is what is left of
-   the total, since gzip does not add exactly. Restoring every `ui` file gives the phase 5a
-   size exactly, so the seam's new code costs a page nothing until a component uses it.
+   Each component's part was measured with `node size/measure.ts --source
+   size/controls.html`, which builds the library from source, by restoring that component's
+   phase 5a file. From source, the screen is 76,912 gzip bytes before and 77,316 after
+   (+404). The seam hook module's part is what is left of that total, since gzip does not
+   add exactly. Restoring every `ui` file gives the phase 5a size exactly, so the seam's new
+   code costs a page nothing until a component uses it.
 
    | Part | Gzip bytes |
    | --- | --- |
-   | The seam hook module, once for every control | 142 |
-   | `Field` | 86 |
-   | `ButtonLink` | 24 |
-   | `Button` | 22 |
-   | `TabLink` (a routed `Tabs`) | 20 |
-   | `Checkbox` | 18 |
-   | `UnstyledLink` | 17 |
-   | `TextLink` | 14 |
-   | `Switch` | 13 |
+   | The seam hook module, once for every control | 173 |
+   | `Field` | 46 |
+   | `TabLink` (a routed `Tabs`) | 30 |
+   | `Button` | 28 |
+   | `TextLink` | 26 |
+   | `Checkbox` | 23 |
+   | `ButtonLink` | 23 |
+   | `UnstyledLink` | 23 |
+   | `Switch` | 14 |
+   | `Slider` | 10 |
    | `IconButton` | 8 |
-   | `Slider` | 8 |
-   | Total, from source | 372 |
+   | Total, from source | 404 |
 
-   `Field` first cost 169, with its own check of the input types. That check now reaches the
-   page through the seam. The settings and controls builds have no code from
-   `controlTracking`, and the same controls screen inside a provider has it.
+   The settings and controls builds have no code from `controlTracking`, and the same
+   controls screen inside a provider has it. The first review's reconstruction of the
+   controls screen measured +417 against this branch's first head, and the first draft here
+   measured +397; the committed screen is the figure from now on.
 5. **Tests.** The bridge tests are `*.agent.test.tsx` files and the seam's browser tests.
-   Open question 3 has no recommended default, so no Gherkin scenario is added.
+   Open question 3 has no recommended default, so no Gherkin scenario is added. Each test of
+   a hidden or read-denied control has a visible, readable control beside it that registers,
+   so an empty registry cannot pass it.
    - React 18.3 and React 19.2, development and production, were checked outside the
      repository: the seam hooks on native elements, and `ui`'s controls under React 19, since
      `ui` needs React 19. Every entry read as expected, the caller's refs got the element and
@@ -1850,7 +1867,8 @@ parts of phase 5. None of it changes a decision.
      registered nothing and set no ref.
    - The fixtures pin each changed component's type exactly, at the root and at its source
      path, and compile against 2.15.0 and 4.32.0, against 2.16.0 and 4.32.1, and against this
-     head.
+     head. `phase5bConsumer.tsx` pins the new seam exports and `useButtonElement` against
+     this head alone.
 
 ## Sources
 

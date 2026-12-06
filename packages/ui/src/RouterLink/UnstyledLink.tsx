@@ -31,12 +31,12 @@ export type UnstyledLinkProps = RouterLinkProps
  */
 export const UnstyledLink = ({
   href,
-  ref,
   ...linkProps
 }: UnstyledLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
+  // Outside a provider, the caller's own ref itself.
   const linkRef = useAgentControl(
-    ref,
+    linkProps.ref,
     "UnstyledLink",
     "link",
   )
@@ -44,7 +44,15 @@ export const UnstyledLink = ({
     ? RouterLink
     : AnchorLink
 
+  // Only a registration's own ref, so a router link gets the props it
+  // got before the agent bridge: a `ref` only when one was passed.
   return (
-    <LinkElement {...linkProps} href={href} ref={linkRef} />
+    <LinkElement
+      {...linkProps}
+      href={href}
+      {...(linkRef === linkProps.ref
+        ? undefined
+        : { ref: linkRef })}
+    />
   )
 }

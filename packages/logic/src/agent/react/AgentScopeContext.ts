@@ -85,10 +85,10 @@ export type AgentProvidedSeam = {
     latest: AgentEntryRef,
     ref: unknown,
   ) => (element: Element | null) => undefined
-  /** See `toNativeAgentControlKind`. */
+  /** See `useNativeAgentControl`. */
   toNativeControlKind: (
     control: unknown,
-    type: unknown,
+    slotProps: object | undefined,
   ) => AgentNativeControlKind | null
   /** See `trackAgentControlPart`. */
   trackControlPart: (

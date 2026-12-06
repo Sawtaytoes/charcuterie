@@ -1,6 +1,9 @@
 import type { Ref } from "react"
 
-import { readAgentName } from "../nameReader.ts"
+import {
+  readAgentMark,
+  readAgentName,
+} from "../nameReader.ts"
 import type {
   AgentEntryDescriptor,
   AgentRange,
@@ -221,7 +224,7 @@ export const CONTROL_TRACKING: Pick<
   | "trackControlPart"
 > = {
   describeControl: (
-    { component, kind, label, step },
+    { component, kind, step },
     getLatest,
   ): AgentEntryDescriptor => {
     /*
@@ -266,10 +269,12 @@ export const CONTROL_TRACKING: Pick<
       getIsDisabled: () => {
         const own = requireElement()
 
+        // `inert` on any element it renders under in the composed
+        // tree, a shadow host's included.
         return (
           own.matches(":disabled") ||
           isTrue(own, "aria-disabled") ||
-          own.closest("[inert]") !== null
+          readAgentMark(own, "[inert]")
         )
       },
       getIsReadOnly: () => {
@@ -281,14 +286,10 @@ export const CONTROL_TRACKING: Pick<
         )
       },
       kind,
-      // A string label prop is author text. Otherwise the name is the
-      // element's own, with hidden text removed.
-      ...(label === undefined
-        ? {
-            getLabel: () =>
-              readAgentName(requireElement()).text,
-          }
-        : { label }),
+      // Always the element's own name, from the DOM, with hidden text
+      // removed: a label prop's text names the control only where the
+      // page shows it.
+      getLabel: () => readAgentName(requireElement()).text,
       ownership: "dom",
       ...(kind === "number"
         ? {
@@ -304,7 +305,7 @@ export const CONTROL_TRACKING: Pick<
           }),
     }
   },
-  toNativeControlKind: (control, type) => {
+  toNativeControlKind: (control, slotProps) => {
     const element =
       typeof control === "object" && control !== null
         ? (control as { props?: unknown; type?: unknown })
@@ -318,13 +319,14 @@ export const CONTROL_TRACKING: Pick<
       return null
     }
 
-    const ownType = (
-      element.props as { type?: unknown } | null
-    )?.type
+    // The clone's precedence: a `type` key in the slot props wins, even
+    // one whose value is `undefined`, which renders a text input.
+    const type =
+      slotProps && "type" in slotProps
+        ? (slotProps as { type?: unknown }).type
+        : (element.props as { type?: unknown } | null)?.type
 
-    const inputType = String(
-      type ?? ownType ?? "text",
-    ).toLowerCase()
+    const inputType = String(type ?? "text").toLowerCase()
 
     return inputType === "number"
       ? "number"

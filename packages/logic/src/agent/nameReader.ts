@@ -60,3 +60,29 @@ export const readAgentName = (
   installed
     ? installed(element)
     : { hasHiddenText: true, text: "" }
+
+type MarkReader = (
+  element: Element,
+  selectors: string,
+) => boolean
+
+let installedMarks: MarkReader | null = null
+
+/** Called by `createAgentBridge`, so a read can find a mark above an element. */
+export const installMarkReader = (reader: MarkReader) => {
+  installedMarks = reader
+}
+
+/**
+ * Whether `element`, or an element it renders under in the **composed
+ * tree**, matches `selectors`: across shadow roots, through the slots
+ * a node is assigned to, and up through a same-origin frame, as the
+ * engine's own mark checks read. For a descriptor callback only, as
+ * `readAgentName`. Before a bridge exists it is `true`, so a check
+ * such as `inert` fails closed.
+ */
+export const readAgentMark = (
+  element: Element,
+  selectors: string,
+): boolean =>
+  installedMarks ? installedMarks(element, selectors) : true

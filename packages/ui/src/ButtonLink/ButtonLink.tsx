@@ -93,14 +93,17 @@ export const ButtonLink = ({
   isExternal = false,
   isFullWidth = false,
   newTabLabel = "(opens in a new tab)",
-  ref,
   size = "md",
   ...anchorProps
 }: ButtonLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
 
-  // Outside a provider, `ref` itself.
-  const linkRef = useAgentControl(ref, "ButtonLink", "link")
+  // Outside a provider, the caller's own ref itself.
+  const linkRef = useAgentControl(
+    anchorProps.ref,
+    "ButtonLink",
+    "link",
+  )
 
   // An external destination or a fragment is never the router's, and
   // a disabled one goes nowhere at all — each falls back to the plain
@@ -151,7 +154,11 @@ export const ButtonLink = ({
       {...anchorProps}
       className={controlClassName}
       href={href}
-      ref={linkRef}
+      // Only a registration's own ref, so a router link gets the props
+      // it got before the agent bridge: a `ref` only when one was passed.
+      {...(linkRef === anchorProps.ref
+        ? undefined
+        : { ref: linkRef })}
       // `noreferrer` alongside `noopener` on purpose: `noopener`
       // closes the `window.opener` hole, and `noreferrer` is what
       // keeps a private app's URL out of the destination's logs.

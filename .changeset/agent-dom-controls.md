@@ -7,18 +7,21 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
 
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, `Button` and `IconButton` register as
   `button`, `Checkbox` and `Switch` as `checkbox`, `Slider` as `number`, `Field` around a
-  native text or number control as `text` or `number`, and `TextLink`, `ButtonLink`,
-  `UnstyledLink`, and a routed `Tabs`'s tabs as `link`. Each entry reads its element when an
-  agent reads, with hidden text removed from its name. `Field`'s and `Checkbox`'s description
-  and `Field`'s error are read from the elements they render; a secret field reports only that
-  it has an error. Outside a provider, each control does no more than before, plus one seam
-  hook, and its caller's `ref` is passed through unchanged. A router link from
-  `RouterLinkProvider` must pass `ref` to its `<a>`, or its entry is withheld. `Button.tsx`
-  also exports `useButtonElement`, which `IconButton` renders through. Every published type is
-  unchanged.
-- `@charcuterie/logic/agent/react`: new `useAgentControl` and `useBuiltAgentControl` register a
-  control whose element holds its value, and return the ref to put on it.
-  `trackAgentControlPart` holds a control's description or error element, and
-  `toNativeAgentControlKind` tells a native text or number control from a React element. The
-  code that reads the element arrives with the provider, so a page without one loads none of
-  it.
+  native text or number control as `text` or `number`, by the type its clone renders, and
+  `TextLink`, `ButtonLink`, `UnstyledLink`, and a routed `Tabs`'s tabs as `link`. Each entry
+  reads its element when an agent reads. Its name is the element's accessible name as the page
+  shows it, with hidden text removed, so a hidden `Field` label names nothing. A control inside
+  `inert`, across shadow roots too, offers no verbs. `Field`'s and `Checkbox`'s description and
+  `Field`'s error are read from the elements they render; a secret field reports only that it
+  has an error. `Picker`'s and `CatalogPicker`'s triggers register nothing until their own
+  entries arrive, since their names say the chosen value. Outside a provider, each control does
+  no more than before, plus one seam hook: its caller's `ref` is passed through unchanged, and
+  an injected router link gets exactly the props it got before, with a `ref` only when one was
+  given. Inside a provider, a router link from `RouterLinkProvider` must pass `ref` to its
+  `<a>`, or its entry is withheld. `Button.tsx` also exports `useButtonElement`, which
+  `IconButton` and the picker triggers render through. Every published type is unchanged.
+- `@charcuterie/logic/agent/react`: new `useAgentControl`, `useBuiltAgentControl`, and
+  `useNativeAgentControl` register a control whose element holds its value, and return the ref
+  to put on it; a `null` kind registers nothing. `trackAgentControlPart` holds a control's
+  description or error element. The code that reads the element arrives with the provider, so a
+  page without one loads none of it.

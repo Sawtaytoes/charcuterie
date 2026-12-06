@@ -331,7 +331,7 @@ const SectionTabs = ({ label }: { label: string }) => {
 
 ## useAgentControl
 
-Register a control whose value the DOM holds: a button, a link, a checkbox, a text field, or a number. Put the ref it returns on the control's element. Inside a provider, the ref is a callback that holds the element by its ref and passes it on to your own `ref`. The entry reads its name, value, disabled and read-only state, and a number's range from that element when an agent reads, with hidden text removed. Outside a provider, it returns your `ref` itself and builds nothing.
+Register a control whose value the DOM holds: a button, a link, a checkbox, a text field, or a number. Put the ref it returns on the control's element. Inside a provider, the ref is a callback that holds the element by its ref and passes it on to your own `ref`. The entry reads its name, value, disabled and read-only state, and a number's range from that element when an agent reads, with hidden text removed. A `null` kind registers nothing, for an element that another entry speaks for. Outside a provider, it returns your `ref` itself and builds nothing.
 
 ```tsx
 import type { Ref } from "react"
@@ -345,16 +345,35 @@ const SaveButton = ({ ref }: { ref?: Ref<HTMLButtonElement> }) => (
 
 ## useBuiltAgentControl
 
-Register a control as `useAgentControl` does, from a function that returns the control's component, kind, and string label. Inside a provider, the function runs once a render. Outside a provider, it never runs. Return `null` to register nothing, such as for a child that registers itself.
+Register a control as `useAgentControl` does, from a function that returns the control's component and kind. Inside a provider, the function runs once a render. Outside a provider, it never runs. Return `null` to register nothing, such as for a child that registers itself. The name is always the element's own, read from the DOM with hidden text removed.
 
 ```tsx
 const NameField = ({ label }: { label: string }) => {
   const ref = useBuiltAgentControl(undefined, () => ({
     component: "NameField",
     kind: "text",
-    label,
   }))
   return <input aria-label={label} ref={ref} />
+}
+```
+
+## useNativeAgentControl
+
+Register the native control a component renders by cloning a child element, as `Field` does. Pass the child and the props you spread over it; the type it registers by is the one the clone renders. A `<textarea>` or a text-type `<input>` registers as `text`, a number `<input>` as `number`, and anything else registers nothing. Outside a provider, nothing is built: both arguments are plain values.
+
+```tsx
+import type { ReactElement } from "react"
+import { cloneElement } from "react"
+
+const LabeledControl = ({
+  children,
+  ...slotProps
+}: {
+  children: ReactElement
+  type?: string
+}) => {
+  const ref = useNativeAgentControl(undefined, "LabeledControl", children, slotProps)
+  return cloneElement(children, { ...slotProps, ref })
 }
 ```
 

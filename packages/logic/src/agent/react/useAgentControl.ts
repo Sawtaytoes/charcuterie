@@ -35,13 +35,6 @@ export type AgentControlPart = "description" | "error"
 export type AgentControl = {
   component: string
   kind: AgentControlKind
-  /**
-   * A string label prop, when the component has one, such as
-   * `Field`'s. **Author text**: no user data and no text from a hidden
-   * region. Without it, the name is the element's accessible name,
-   * with hidden text removed.
-   */
-  label?: string
   /** `number` only: the step, when the element cannot say it. */
   step?: number
 }
@@ -57,23 +50,38 @@ const useControlRegistration = <
 >(
   ref: Ref<ControlElement> | undefined,
   input: string | (() => AgentControl | null),
-  kind?: AgentControlKind,
+  kind?: AgentControlKind | null,
   step?: number,
+  native?: unknown,
+  slotProps?: object,
 ): Ref<ControlElement> | undefined => {
   const scope = useContext(AgentScopeContext)
+
+  // A native control's kind is told apart inside a provider only, by
+  // code the provider brings.
+  const ownKind =
+    scope && native !== undefined
+      ? readProvidedSeam().toNativeControlKind(
+          native,
+          slotProps,
+        )
+      : kind
 
   const control = scope
     ? typeof input === "function"
       ? input()
-      : {
-          component: input,
-          kind: kind as AgentControlKind,
-          ...(step === undefined ? {} : { step }),
-        }
+      : ownKind
+        ? {
+            component: input,
+            kind: ownKind,
+            ...(step === undefined ? {} : { step }),
+          }
+        : null
     : null
 
-  // A builder that returns `null` registers nothing, as outside a
-  // provider: a `Field` around a control that registers itself.
+  // A builder that returns `null`, or a `null` kind, registers nothing,
+  // as outside a provider: a `Field` around a control that registers
+  // itself, or a trigger whose composite registers later.
   const active = control && scope
 
   const seam = active && readProvidedSeam()
@@ -120,11 +128,15 @@ const useControlRegistration = <
  * field, or a number, whose value the element holds. Returns the ref
  * to put on that element.
  *
+ * A `null` kind registers nothing, inside a provider too, and returns
+ * `ref` itself: for an element that renders a control some other
+ * entry speaks for.
+ *
  * Inside an `AgentRegistryProvider`, the returned ref is a callback,
  * the same one while `ref` stays the same, that holds the element by
  * its ref and passes it on to `ref` as React would. The entry reads
- * the element when an agent reads: its name, with hidden text
- * removed; its value (`checked` or `aria-checked`, `value`,
+ * the element when an agent reads: its name, from the DOM, with hidden
+ * text removed; its value (`checked` or `aria-checked`, `value`,
  * `valueAsNumber` or `aria-valuenow`, or `href`); whether it is
  * disabled (`:disabled`, `aria-disabled`, or inside `inert`) or read
  * only (`readOnly` or `aria-readonly`); and a number's range. A
@@ -140,7 +152,7 @@ export const useAgentControl = <
 >(
   ref: Ref<ControlElement> | undefined,
   component: string,
-  kind: AgentControlKind,
+  kind: AgentControlKind | null,
   step?: number,
 ): Ref<ControlElement> | undefined =>
   useControlRegistration(ref, component, kind, step)
@@ -160,6 +172,38 @@ export const useBuiltAgentControl = <
   useControlRegistration(ref, build)
 
 /**
+ * `useAgentControl` for a native control a component renders by
+ * cloning `control`, a React element, with `slotProps` spread over its
+ * props, as `Field` does. It registers the element the clone renders:
+ * a `<textarea>`, or an `<input>` of type `text`, `search`, `email`,
+ * `url`, `tel`, or `password`, as `text`, and a number `<input>` as
+ * `number`. Anything else registers nothing, and the hook returns
+ * `ref`.
+ *
+ * The type is the one the clone renders: `slotProps.type` whenever
+ * `slotProps` has a `type` key, even one whose value is `undefined`,
+ * and otherwise the element's own. Both are plain values, so outside a
+ * provider the hook builds nothing, and the code that tells the kinds
+ * apart arrives with the provider.
+ */
+export const useNativeAgentControl = <
+  ControlElement extends Element,
+>(
+  ref: Ref<ControlElement> | undefined,
+  component: string,
+  control: unknown,
+  slotProps: object,
+): Ref<ControlElement> | undefined =>
+  useControlRegistration(
+    ref,
+    component,
+    null,
+    undefined,
+    control,
+    slotProps,
+  )
+
+/**
  * A ref callback for a part of a control, such as the element that
  * holds its error, from the ref `useAgentControl` returned. The entry
  * reads the part's text, with hidden text removed, as its
@@ -168,28 +212,12 @@ export const useBuiltAgentControl = <
  *
  * `undefined` for any other ref, such as the caller's own ref that the
  * hook returns outside a provider, so a part tracks nothing there.
+ * Call it only when the hook returned a ref, as
+ * `controlRef && trackAgentControlPart(controlRef, "error")`, so a page
+ * with no provider does no more than test that ref.
  */
 export const trackAgentControlPart = (
   control: unknown,
   part: AgentControlPart,
 ): ((element: Element | null) => undefined) | undefined =>
   peekProvidedSeam()?.trackControlPart(control, part)
-
-/**
- * The kind a native control registers as, from the element a component
- * is about to render: `text` for a `<textarea>` or an `<input>` of a
- * text type (`text`, `search`, `email`, `url`, `tel`, or `password`),
- * `number` for a number `<input>`, and `null` for anything else, such as
- * a checkbox `<input>` or a component. `type`, when given, is the type
- * the element renders with in place of its own.
- *
- * For `useBuiltAgentControl`'s builder, which runs only inside a
- * provider. On a page that has rendered no provider, it is `null`: the
- * code that tells the kinds apart arrives with the provider.
- */
-export const toNativeAgentControlKind = (
-  control: unknown,
-  type?: string,
-): AgentNativeControlKind | null =>
-  peekProvidedSeam()?.toNativeControlKind(control, type) ??
-  null

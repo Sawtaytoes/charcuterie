@@ -5,8 +5,14 @@
  * nothing.
  */
 
-import type { ReactNode, Ref } from "react"
-import { act, createElement, useState } from "react"
+import type { ReactElement, ReactNode, Ref } from "react"
+import {
+  act,
+  cloneElement,
+  createElement,
+  useState,
+} from "react"
+import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { expect, test, vi } from "vitest"
 
@@ -22,10 +28,10 @@ import type {
 } from "./index.ts"
 import {
   AgentRegistryProvider,
-  toNativeAgentControlKind,
   trackAgentControlPart,
   useAgentControl,
   useBuiltAgentControl,
+  useNativeAgentControl,
 } from "./index.ts"
 
 ;(
@@ -111,17 +117,6 @@ const Control = ({
     },
     text,
   )
-
-// First in this file, so it runs before any provider has rendered.
-test("before any provider renders, the native kind is null, as its code is not loaded", () => {
-  expect(
-    toNativeAgentControlKind(createElement("input")),
-  ).toBeNull()
-
-  expect(
-    toNativeAgentControlKind(createElement("textarea")),
-  ).toBeNull()
-})
 
 test("without a provider, the hook returns the caller's ref itself and builds nothing", async () => {
   const objectRef = { current: null }
@@ -840,9 +835,7 @@ test("a builder runs once a render inside a provider, and one that returns null 
   let isNative = true
 
   const build = vi.fn((): AgentControl | null =>
-    isNative
-      ? { component: "Field", kind: "text", label: "Name" }
-      : null,
+    isNative ? { component: "Field", kind: "text" } : null,
   )
 
   const returned: unknown[] = []
@@ -867,9 +860,13 @@ test("a builder runs once a render inside a provider, and one that returns null 
 
   expect(buildsAfterFirst).toBeGreaterThan(0)
 
-  // The string label wins over the element's name.
+  // The name is the element's own, read from the page.
   expect(readEntries(registry)).toMatchObject([
-    { component: "Field", kind: "text", label: "Name" },
+    {
+      component: "Field",
+      kind: "text",
+      label: "Ignored 1",
+    },
   ])
 
   isNative = false
@@ -887,53 +884,240 @@ test("a builder runs once a render inside a provider, and one that returns null 
   await page.unmount()
 })
 
-test("inside a provider, a native control's kind comes from its element and the type it renders with", async () => {
-  const page = await mount(
-    null,
-    createAgentRegistry({ generation: "test" }),
-  )
+/** Clones `control` with `slotProps` over it, as `Field` does. */
+const Clone = ({
+  control,
+  slotProps,
+}: {
+  control: ReactElement<Record<string, unknown>>
+  slotProps: Record<string, unknown>
+}) =>
+  cloneElement(control, {
+    ...slotProps,
+    ref: useNativeAgentControl(
+      undefined,
+      "Clone",
+      control,
+      slotProps,
+    ),
+  })
 
+test("inside a provider, a native control registers by the type its clone renders: a type key in the slot props wins, even an undefined one", async () => {
   const Fake = () => null
 
-  // The element's tag, its own `type`, the type it renders with, and
-  // the kind.
+  // The tag, its own props, the slot props over them, and the kind.
   const cases: [
     string | typeof Fake,
-    string | undefined,
-    string | undefined,
-    string | null,
+    Record<string, unknown>,
+    Record<string, unknown>,
+    "number" | "text" | null,
   ][] = [
-    ["textarea", undefined, undefined, "text"],
-    ["input", undefined, undefined, "text"],
-    ["input", "Email", undefined, "text"],
-    ["input", "password", undefined, "text"],
-    ["input", "search", undefined, "text"],
-    ["input", "tel", undefined, "text"],
-    ["input", "url", undefined, "text"],
-    ["input", "number", undefined, "number"],
-    ["input", "checkbox", undefined, null],
-    ["input", "date", undefined, null],
-    ["input", "constructor", undefined, null],
-    // The type it renders with wins over its own.
-    ["input", "text", "number", "number"],
-    ["input", "number", "checkbox", null],
-    ["select", undefined, undefined, null],
-    [Fake, undefined, undefined, null],
+    ["textarea", {}, {}, "text"],
+    ["input", {}, {}, "text"],
+    ["input", { type: "Email" }, {}, "text"],
+    ["input", { type: "password" }, {}, "text"],
+    ["input", { type: "search" }, {}, "text"],
+    ["input", { type: "tel" }, {}, "text"],
+    ["input", { type: "url" }, {}, "text"],
+    ["input", { type: "number" }, {}, "number"],
+    ["input", { type: "checkbox" }, {}, null],
+    ["input", { type: "date" }, {}, null],
+    ["input", { type: "constructor" }, {}, null],
+    // A defined type in the slot props wins.
+    [
+      "input",
+      { type: "text" },
+      { type: "number" },
+      "number",
+    ],
+    [
+      "input",
+      { type: "number" },
+      { type: "checkbox" },
+      null,
+    ],
+    // An undefined one wins too: the clone renders a text input.
+    [
+      "input",
+      { type: "number" },
+      { type: undefined },
+      "text",
+    ],
+    [
+      "input",
+      { type: "checkbox" },
+      { type: undefined },
+      "text",
+    ],
+    ["select", {}, {}, null],
+    [Fake, {}, {}, null],
   ]
 
-  for (const [tag, ownType, type, kind] of cases) {
+  for (const [tag, ownProps, slotProps, kind] of cases) {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    const page = await mount(
+      createElement(Clone, {
+        control: createElement(tag, {
+          ...ownProps,
+          "aria-label": "Probe",
+          defaultValue: "7",
+        }),
+        slotProps,
+      }),
+      registry,
+    )
+
+    const description = `${String(tag)} ${JSON.stringify(ownProps)} ${JSON.stringify(slotProps)}`
+
     expect(
-      toNativeAgentControlKind(
-        createElement(tag, { type: ownType }),
-        type,
-      ),
-      `${String(tag)} ${ownType} ${type}`,
-    ).toBe(kind)
+      readEntries(registry).map((entry) => entry.kind),
+      description,
+    ).toEqual(kind === null ? [] : [kind])
+
+    // The kind is the element's: a number entry only on a number
+    // input, and a text entry with the value the input shows.
+    const input = page.container.querySelector("input")
+
+    if (kind === "number") {
+      expect(input?.type, description).toBe("number")
+
+      expect(findEntry(registry, "Probe")?.value).toBe(7)
+    }
+
+    if (kind === "text" && input) {
+      expect(input.type, description).not.toBe("number")
+
+      // A password's value is redacted.
+      expect(findEntry(registry, "Probe")?.value).toBe(
+        input.type === "password" ? "[redacted]" : "7",
+      )
+    }
+
+    await page.unmount()
+  }
+})
+
+test("a null kind registers nothing inside a provider and returns the caller's ref, while a control beside it registers", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const objectRef = { current: null as Element | null }
+
+  const returned: unknown[] = []
+
+  const Trigger = () => {
+    const ref = useAgentControl(objectRef, "Picker", null)
+
+    returned.push(ref)
+
+    return createElement(
+      "button",
+      { ref, type: "button" },
+      "Region: Atlas",
+    )
   }
 
-  expect(toNativeAgentControlKind("input")).toBeNull()
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createElement(Trigger),
+      createElement(Control, {
+        kind: "button",
+        props: { type: "button" },
+        tag: "button",
+        text: "Save",
+      }),
+    ),
+    registry,
+  )
 
-  expect(toNativeAgentControlKind(null)).toBeNull()
+  expect(readEntries(registry)).toMatchObject([
+    { kind: "button", label: "Save" },
+  ])
+
+  for (const ref of returned) {
+    expect(ref).toBe(objectRef)
+  }
+
+  expect(objectRef.current?.textContent).toBe(
+    "Region: Atlas",
+  )
 
   await page.unmount()
+})
+
+test("inert on a shadow host disables a control inside its shadow root, and a control under a host that is not inert keeps its verbs", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const inertHost = document.createElement("div")
+
+  inertHost.inert = true
+
+  const openHost = document.createElement("div")
+
+  document.body.append(inertHost, openHost)
+
+  const inertRoot = inertHost.attachShadow({ mode: "open" })
+
+  const openRoot = openHost.attachShadow({ mode: "open" })
+
+  const page = await mount(
+    createElement(
+      "div",
+      null,
+      createPortal(
+        createElement(Control, {
+          kind: "button",
+          props: { type: "button" },
+          tag: "button",
+          text: "Behind a shadow host",
+        }),
+        inertRoot,
+      ),
+      createPortal(
+        createElement(Control, {
+          kind: "button",
+          props: { type: "button" },
+          tag: "button",
+          text: "In the open",
+        }),
+        openRoot,
+      ),
+    ),
+    registry,
+  )
+
+  expect(
+    readEntries(registry).map(
+      ({ actions, isDisabled, label }) => ({
+        actions,
+        isDisabled,
+        label,
+      }),
+    ),
+  ).toEqual([
+    {
+      actions: [],
+      isDisabled: true,
+      label: "Behind a shadow host",
+    },
+    {
+      actions: ["press"],
+      isDisabled: undefined,
+      label: "In the open",
+    },
+  ])
+
+  await page.unmount()
+
+  inertHost.remove()
+
+  openHost.remove()
 })

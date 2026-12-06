@@ -3,9 +3,8 @@ import {
   useUniqueId,
 } from "@charcuterie/logic"
 import {
-  toNativeAgentControlKind,
   trackAgentControlPart,
-  useBuiltAgentControl,
+  useNativeAgentControl,
 } from "@charcuterie/logic/agent/react"
 import type {
   ComponentPropsWithRef,
@@ -193,8 +192,9 @@ export type FieldProps = ForwardedControlProps &
  * Under `AgentRegistryProvider`, a `Field` around a native text
  * control, an `<input>` of a text type or a `<textarea>`, registers it
  * as one `text` entry, and a number `<input>` as one `number` entry,
- * each owned by the DOM. Its name is `label` when that is a string,
- * and otherwise the control's name, with hidden text removed. Its
+ * each owned by the DOM. Its name is the control's accessible name,
+ * read from the page with hidden text removed, so a `label` names it
+ * only while the page shows that label. Its
  * error and description are the text of the elements this component
  * renders for them. A password field, or a secret `autocomplete`, is
  * secret, so it reports that it has an error and never the error's
@@ -246,23 +246,15 @@ export const Field = ({
     .filter(Boolean)
     .join(" ")
 
-  // Built only inside a provider. Outside one, `undefined`: the
+  // Plain values: outside a provider, nothing is built, and the
   // control gets no ref of the field's, as before the agent bridge.
-  const agentRef = useBuiltAgentControl(undefined, () => {
-    // The type the clone renders: the field's own over the child's.
-    const kind = toNativeAgentControlKind(
-      children,
-      receivedSlotProps.type,
-    )
-
-    return (
-      kind && {
-        component: "Field",
-        kind,
-        ...(typeof label === "string" ? { label } : {}),
-      }
-    )
-  })
+  // Inside one, the seam reads the type the clone below renders.
+  const agentRef = useNativeAgentControl(
+    undefined,
+    "Field",
+    children,
+    receivedSlotProps,
+  )
 
   const clonedControl = useClonedChild(
     children,
@@ -344,10 +336,10 @@ export const Field = ({
         <p
           className="text-content-secondary text-sm"
           id={descriptionId}
-          ref={trackAgentControlPart(
-            agentRef,
-            "description",
-          )}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "description")
+          }
         >
           {description}
         </p>
@@ -357,7 +349,10 @@ export const Field = ({
         <p
           className="text-intent-danger-content text-sm"
           id={errorId}
-          ref={trackAgentControlPart(agentRef, "error")}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "error")
+          }
         >
           {error}
         </p>

@@ -378,10 +378,10 @@ export const Checkbox = ({
             DESCRIPTION_INDENT_CLASS[size],
           )}
           id={descriptionId}
-          ref={trackAgentControlPart(
-            agentRef,
-            "description",
-          )}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "description")
+          }
         >
           {description}
         </p>

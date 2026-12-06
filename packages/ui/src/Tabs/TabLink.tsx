@@ -124,7 +124,9 @@ export const TabLink = ({
         className,
       )}
       href={href}
-      ref={agentRef}
+      // A `ref` only inside a provider, so a router link gets the props
+      // it got before the agent bridge.
+      {...(agentRef ? { ref: agentRef } : undefined)}
       // No `onClick`, deliberately — unlike `NavLink`, which has a
       // panel to close behind the reader. A routed tab bar stays on
       // screen across the navigation, so there is nothing to react

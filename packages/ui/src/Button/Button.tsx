@@ -85,7 +85,9 @@ export const Button = (props: ButtonProps): ReactNode =>
  * The `<button>` `Button` renders, registered for the agent bridge
  * under `component`. `IconButton` calls it too, so an icon button is
  * one `IconButton` entry on one element, and no wrapper renders
- * between the two.
+ * between the two. A `null` `kind` registers nothing: `Picker`'s and
+ * `CatalogPicker`'s triggers, whose names hold the chosen value, which
+ * only their composite may report (phase 5c of the agent bridge).
  */
 export const useButtonElement = (
   {
@@ -106,6 +108,7 @@ export const useButtonElement = (
     ...buttonProps
   }: ButtonProps,
   component: string,
+  kind: "button" | null = "button",
 ): ReactNode => (
   <button
     {...buttonProps}
@@ -120,7 +123,7 @@ export const useButtonElement = (
       sizing,
     })}
     disabled={isDisabled || isLoading}
-    ref={useAgentControl(ref, component, "button")}
+    ref={useAgentControl(ref, component, kind)}
     type={type}
   >
     {isLoading ? (

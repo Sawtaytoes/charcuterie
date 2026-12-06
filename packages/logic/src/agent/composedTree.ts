@@ -24,7 +24,11 @@ const DOCUMENT_FRAGMENT_NODE = 11
 const DEPTH_LIMIT = 4096
 
 import type { ShadowRoots } from "./marks.ts"
-import { installComposedMarks } from "./marks.ts"
+import {
+  getReadRoots,
+  installComposedMarks,
+} from "./marks.ts"
+import { installMarkReader } from "./nameReader.ts"
 
 export type { ShadowRoots }
 
@@ -418,6 +422,10 @@ const getIsComposedHidden = (
 
 /** Makes mark checks follow the composed tree. Idempotent. */
 export const installComposedTree = () => {
+  installMarkReader((element, selectors) =>
+    getHasComposedMark(element, selectors, getReadRoots()),
+  )
+
   installComposedMarks({
     getHasMark: getHasComposedMark,
     getIsDomElement: (element) =>

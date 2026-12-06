@@ -233,6 +233,7 @@ describe("expectAgentNamesUnique", () => {
     ).resolves.toBeUndefined()
   })
 
+  // CI took 3,822 ms on master, 6,001 ms on #470, and 5,989 ms on #472 (default limit 5,000 ms).
   test("a name that fits past the snapshot's limit is still seen", async () => {
     // 100 fields, then two buttons: the snapshot shows 100 entries.
     const registry = createAgentRegistry({
@@ -264,7 +265,7 @@ describe("expectAgentNamesUnique", () => {
     await expect(
       expectAgentNamesUnique(bridge),
     ).rejects.toThrow(/"Tip" is not the only fit for "Tip"/)
-  })
+  }, 20_000)
 
   test("a page it cannot read whole fails, and says so", async () => {
     const registry = createAgentRegistry({

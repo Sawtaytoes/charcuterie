@@ -1,11 +1,13 @@
 /**
  * What an agent sees of `Field` under a provider: a native text or
- * number control is one entry, named by the field's string label,
+ * number control is one entry, named by its accessible name as the
+ * page shows it,
  * with the field's error and description; any other child registers
  * itself or nothing. `Field`'s behavior for a person is Gherkin
  * (`field.feature`); this file covers only the bridge's registration.
  */
 
+import { AgentRegion } from "@charcuterie/logic/agent/react"
 import { act, useState } from "react"
 import { expect, test } from "vitest"
 
@@ -209,25 +211,147 @@ test("around a child that is not a native text control, a field registers nothin
   await page.unmount()
 })
 
-test("hidden: a field is left out; read-denied: too", async () => {
-  const hidden = await renderForAgent(
-    <ProjectName />,
-    "hidden",
+test("hidden: a field is left out; read-denied: too; a visible, readable field beside each registers", async () => {
+  const kept = (
+    <Field label="Kept name">
+      <input defaultValue="Kept" />
+    </Field>
   )
 
-  expect(readEntries(hidden.bridge())).toEqual([])
+  const hidden = await renderForAgent(
+    <>
+      <AgentRegion isHidden>
+        <ProjectName />
+      </AgentRegion>
+      {kept}
+    </>,
+  )
+
+  expect(
+    readEntries(hidden.bridge()).map(({ label }) => label),
+  ).toEqual(["Kept name"])
 
   await hidden.unmount()
 
-  const page = await renderForAgent(<ProjectName />)
+  const page = await renderForAgent(
+    <>
+      <ProjectName />
+      {kept}
+    </>,
+  )
 
   expect(
     readEntries(
       page.bridge({
         canRead: ({ label }) => label !== "Project name",
       }),
+    ).map(({ label }) => label),
+  ).toEqual(["Kept name"])
+
+  await page.unmount()
+})
+
+test("the kind is the type the input renders: the child's own, or the field's whenever the field is given one, even undefined", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field label="Own number">
+        <input defaultValue="7" type="number" />
+      </Field>
+      <Field label="Undefined over number" type={undefined}>
+        <input defaultValue="7" type="number" />
+      </Field>
+      <Field
+        label="Undefined over checkbox"
+        type={undefined}
+      >
+        <input type="checkbox" />
+      </Field>
+      <Field label="Number over text" type="number">
+        <input defaultValue="7" />
+      </Field>
+    </>,
+  )
+
+  const inputs = page.container.querySelectorAll("input")
+
+  // What React rendered: the field's `type` key wins, even undefined.
+  expect([...inputs].map((input) => input.type)).toEqual([
+    "number",
+    "text",
+    "text",
+    "number",
+  ])
+
+  expect(
+    readEntries(page.bridge()).map(
+      ({ kind, label, value }) => [label, kind, value],
     ),
-  ).toEqual([])
+  ).toEqual([
+    ["Own number", "number", 7],
+    ["Undefined over number", "text", "7"],
+    ["Undefined over checkbox", "text", ""],
+    ["Number over text", "number", 7],
+  ])
+
+  await page.unmount()
+})
+
+test("a label the page hides does not name the field, and a blank label leaves the name to aria-labelledby", async () => {
+  const page = await renderForAgent(
+    <>
+      <span id="search-terms-name">Search terms</span>
+      <Field label="">
+        <input
+          aria-labelledby="search-terms-name"
+          defaultValue="atlas"
+        />
+      </Field>
+      <Field label="Hidden caption">
+        <input defaultValue="Atlas" />
+      </Field>
+      <Field label="Shown caption">
+        <input defaultValue="Shown" />
+      </Field>
+    </>,
+  )
+
+  const hiddenLabel = page.canvas
+    .getByText("Hidden caption")
+    .closest("label")
+
+  if (!hiddenLabel) {
+    throw new Error("The field rendered no label")
+  }
+
+  hiddenLabel.style.display = "none"
+
+  const bridge = page.bridge()
+
+  // As a person and a screen reader find each control.
+  expect(
+    page.canvas.getByRole("textbox", {
+      name: "Search terms",
+    }),
+  ).toBeTruthy()
+
+  expect(
+    readEntries(bridge).map(({ label, value }) => [
+      label,
+      value,
+    ]),
+  ).toEqual([
+    ["Search terms", "atlas"],
+    ["", "Atlas"],
+    ["Shown caption", "Shown"],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, [
+      "Hidden caption",
+      "Search terms",
+      "Shown caption",
+    ]),
+  ).not.toMatch(/Hidden caption/)
 
   await page.unmount()
 })

@@ -5,7 +5,9 @@
  * covers only the bridge's registration.
  */
 
+import { AgentRegion } from "@charcuterie/logic/agent/react"
 import { createRef } from "react"
+import { createPortal } from "react-dom"
 import { expect, test } from "vitest"
 
 import {
@@ -111,25 +113,78 @@ test("an icon button is one IconButton entry named by its label, and the caller'
   expect(ref.current).toBeNull()
 })
 
-test("hidden: a button is left out; read-denied: too", async () => {
+test("hidden: a button is left out; read-denied: too; a visible, readable button beside each registers", async () => {
   const hidden = await renderForAgent(
-    <Button>Save</Button>,
-    "hidden",
+    <>
+      <AgentRegion isHidden>
+        <Button>Save</Button>
+      </AgentRegion>
+      <Button>Keep</Button>
+    </>,
   )
 
-  expect(readEntries(hidden.bridge())).toEqual([])
+  expect(
+    readEntries(hidden.bridge()).map(({ label }) => label),
+  ).toEqual(["Keep"])
 
   await hidden.unmount()
 
-  const page = await renderForAgent(<Button>Save</Button>)
+  const page = await renderForAgent(
+    <>
+      <Button>Save</Button>
+      <Button>Keep</Button>
+    </>,
+  )
 
   expect(
     readEntries(
       page.bridge({
         canRead: ({ label }) => label !== "Save",
       }),
-    ),
-  ).toEqual([])
+    ).map(({ label }) => label),
+  ).toEqual(["Keep"])
 
   await page.unmount()
+})
+
+test("a button inside an inert shadow host offers no verbs, and one under a host that is not inert keeps press", async () => {
+  const inertHost = document.createElement("div")
+
+  inertHost.inert = true
+
+  const openHost = document.createElement("div")
+
+  document.body.append(inertHost, openHost)
+
+  const page = await renderForAgent(
+    <>
+      {createPortal(
+        <Button>Behind a dialog</Button>,
+        inertHost.attachShadow({ mode: "open" }),
+      )}
+      {createPortal(
+        <Button>In the open</Button>,
+        openHost.attachShadow({ mode: "open" }),
+      )}
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    findEntry(bridge, "Behind a dialog"),
+  ).toMatchObject({
+    actions: [],
+    isDisabled: true,
+  })
+
+  expect(findEntry(bridge, "In the open")).toMatchObject({
+    actions: ["press"],
+  })
+
+  await page.unmount()
+
+  inertHost.remove()
+
+  openHost.remove()
 })

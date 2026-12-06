@@ -21,6 +21,7 @@ import {
   useAgentEntry,
   useAgentEntryNode,
   useBuiltAgentControl,
+  useNativeAgentControl,
 } from "./index.ts"
 
 const recorded = vi.hoisted(() => ({
@@ -143,6 +144,55 @@ const BuiltControlProbe = ({
     "aria-label": label,
     ref,
   })
+}
+
+/** A value that throws when anything reads it. */
+const untouchable = new Proxy(
+  {},
+  {
+    get: () => {
+      throw new Error(
+        "The seam read a value without a provider.",
+      )
+    },
+    has: () => {
+      throw new Error(
+        "The seam read a value without a provider.",
+      )
+    },
+  },
+)
+
+const NativeControlProbe = ({
+  label,
+}: {
+  label: string
+}) => {
+  const ref = useNativeAgentControl(
+    callerRef,
+    "Fake",
+    untouchable,
+    untouchable,
+  )
+
+  controlRefs.push(ref)
+
+  return createElement("input", {
+    "aria-label": label,
+    ref,
+  })
+}
+
+const NullKindProbe = ({ label }: { label: string }) => {
+  const ref = useAgentControl(callerRef, "Fake", null)
+
+  controlRefs.push(ref)
+
+  return createElement(
+    "button",
+    { ref, type: "button" },
+    label,
+  )
 }
 
 const CompositeProbe = ({ label }: { label: string }) =>
@@ -297,6 +347,14 @@ test.each([
   {
     name: "useBuiltAgentControl",
     Subject: BuiltControlProbe,
+  },
+  {
+    name: "useNativeAgentControl",
+    Subject: NativeControlProbe,
+  },
+  {
+    name: "useAgentControl with no kind",
+    Subject: NullKindProbe,
   },
 ])(
   "without a provider, $name calls only the hooks an entry does, runs no effect, builds nothing, and returns the caller's ref",
