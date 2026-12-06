@@ -58,6 +58,7 @@ import {
   setReadRoots,
   watchPage,
 } from "./marks.ts"
+import { noteHiddenFragments } from "./names.ts"
 import type {
   AgentChoice,
   AgentElement,
@@ -272,6 +273,13 @@ type PassReader = {
   ) => ReturnType<typeof getDomMarks> | null
   /** A place's label, as the page gave it, trimmed. */
   getPlaceLabel: (record: AgentNodeRecord) => string
+  /**
+   * Keeps the hidden text inside a node's element, once a pass, with
+   * no page callback but the `getElement` the pass reads anyway. An
+   * element that cannot be read gives nothing: what sits under it is
+   * withheld for that already.
+   */
+  noteHiddenFragments: (record: AgentNodeRecord) => void
   getRow: (record: AgentNodeRecord) => RowRead
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
@@ -340,6 +348,11 @@ const createPassReader = (
   const rows = new Map<AgentNodeRecord, Attempt<RowRead>>()
 
   const views = new Map<EntryRecord, AgentEntryDescriptor>()
+
+  const fragments = new Map<
+    AgentNodeRecord,
+    Attempt<void>
+  >()
 
   const marks = new Map<
     AgentNodeRecord,
@@ -430,6 +443,15 @@ const createPassReader = (
           ? String(record.descriptor.label).trim()
           : "",
       ),
+    noteHiddenFragments: (record) => {
+      try {
+        readOnce(fragments, record, () => {
+          noteHiddenFragments(getElement(record))
+        })
+      } catch {
+        // Nothing to keep: see `PassReader`.
+      }
+    },
     getRow: (record) =>
       readOnce(rows, record, () => {
         if (record.type !== "row") {
@@ -803,6 +825,15 @@ const classifyEntry = (
         )
       : undefined
 
+  // A secret's choices are never read, and a list that failed may
+  // have read only some names, so the names they would read from the
+  // entry's element, such as each tab's, leave no hidden text behind.
+  // Its hidden text is kept from the element instead, so a value
+  // elsewhere that spells it is withheld.
+  if (!isHidden && choices?.isOk !== true) {
+    pass.noteHiddenFragments(record)
+  }
+
   // Hidden text a computed name must not quote: everything in a
   // hidden entry, its name included, including one whose marks could
   // not be read, and the hidden choices of the rest.
@@ -1004,6 +1035,19 @@ const readEntry = (
   const isPlaceMasked = ancestry
     .slice(0, Math.max(0, maskedBelow))
     .some((one) => one.type === "place")
+
+  // A masked place's label is never read under the default policy,
+  // so the hidden text it would read, such as a panel heading's, is
+  // kept from the place's element instead. Whatever the policy, so
+  // what a value must not spell never depends on it.
+  for (const one of ancestry.slice(
+    0,
+    Math.max(0, maskedBelow),
+  )) {
+    if (one.type === "place") {
+      pass.noteHiddenFragments(one)
+    }
+  }
 
   // The page's own names, unscrubbed, from the top down. A place with
   // no name, such as a tab whose text is all hidden, adds nothing to
