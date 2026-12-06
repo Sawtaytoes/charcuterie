@@ -62,8 +62,10 @@ export type {
   AgentControl,
   AgentControlKind,
   AgentControlPart,
+  AgentNativeControlKind,
 } from "./useAgentControl.ts"
 export {
+  toNativeAgentControlKind,
   trackAgentControlPart,
   useAgentControl,
   useBuiltAgentControl,

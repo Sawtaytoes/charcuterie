@@ -22,6 +22,7 @@ import type {
 } from "./index.ts"
 import {
   AgentRegistryProvider,
+  toNativeAgentControlKind,
   trackAgentControlPart,
   useAgentControl,
   useBuiltAgentControl,
@@ -110,6 +111,17 @@ const Control = ({
     },
     text,
   )
+
+// First in this file, so it runs before any provider has rendered.
+test("before any provider renders, the native kind is null, as its code is not loaded", () => {
+  expect(
+    toNativeAgentControlKind(createElement("input")),
+  ).toBeNull()
+
+  expect(
+    toNativeAgentControlKind(createElement("textarea")),
+  ).toBeNull()
+})
 
 test("without a provider, the hook returns the caller's ref itself and builds nothing", async () => {
   const objectRef = { current: null }
@@ -871,6 +883,57 @@ test("a builder runs once a render inside a provider, and one that returns null 
   expect(readEntries(registry)).toEqual([])
 
   expect(objectRef.current).toBeInstanceOf(HTMLInputElement)
+
+  await page.unmount()
+})
+
+test("inside a provider, a native control's kind comes from its element and the type it renders with", async () => {
+  const page = await mount(
+    null,
+    createAgentRegistry({ generation: "test" }),
+  )
+
+  const Fake = () => null
+
+  // The element's tag, its own `type`, the type it renders with, and
+  // the kind.
+  const cases: [
+    string | typeof Fake,
+    string | undefined,
+    string | undefined,
+    string | null,
+  ][] = [
+    ["textarea", undefined, undefined, "text"],
+    ["input", undefined, undefined, "text"],
+    ["input", "Email", undefined, "text"],
+    ["input", "password", undefined, "text"],
+    ["input", "search", undefined, "text"],
+    ["input", "tel", undefined, "text"],
+    ["input", "url", undefined, "text"],
+    ["input", "number", undefined, "number"],
+    ["input", "checkbox", undefined, null],
+    ["input", "date", undefined, null],
+    ["input", "constructor", undefined, null],
+    // The type it renders with wins over its own.
+    ["input", "text", "number", "number"],
+    ["input", "number", "checkbox", null],
+    ["select", undefined, undefined, null],
+    [Fake, undefined, undefined, null],
+  ]
+
+  for (const [tag, ownType, type, kind] of cases) {
+    expect(
+      toNativeAgentControlKind(
+        createElement(tag, { type: ownType }),
+        type,
+      ),
+      `${String(tag)} ${ownType} ${type}`,
+    ).toBe(kind)
+  }
+
+  expect(toNativeAgentControlKind("input")).toBeNull()
+
+  expect(toNativeAgentControlKind(null)).toBeNull()
 
   await page.unmount()
 })

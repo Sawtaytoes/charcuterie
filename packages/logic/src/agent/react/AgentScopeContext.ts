@@ -10,6 +10,7 @@ import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
 import type {
   AgentControl,
   AgentControlPart,
+  AgentNativeControlKind,
 } from "./useAgentControl.ts"
 
 /**
@@ -84,6 +85,11 @@ export type AgentProvidedSeam = {
     latest: AgentEntryRef,
     ref: unknown,
   ) => (element: Element | null) => undefined
+  /** See `toNativeAgentControlKind`. */
+  toNativeControlKind: (
+    control: unknown,
+    type: unknown,
+  ) => AgentNativeControlKind | null
   /** See `trackAgentControlPart`. */
   trackControlPart: (
     control: unknown,

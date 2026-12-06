@@ -199,13 +199,26 @@ const readRange = (
   }
 }
 
+/** The `<input>` types whose value is free text. */
+const TEXT_INPUT_TYPES = new Set([
+  "email",
+  "password",
+  "search",
+  "tel",
+  "text",
+  "url",
+])
+
 /** A part's text, with hidden text removed, or `undefined`. */
 const readPartText = (part: Element | undefined) =>
   (part && readAgentName(part).text) || undefined
 
 export const CONTROL_TRACKING: Pick<
   AgentProvidedSeam,
-  "describeControl" | "trackControl" | "trackControlPart"
+  | "describeControl"
+  | "toNativeControlKind"
+  | "trackControl"
+  | "trackControlPart"
 > = {
   describeControl: (
     { component, kind, label, step },
@@ -290,6 +303,34 @@ export const CONTROL_TRACKING: Pick<
             read: () => readValue(kind, requireElement()),
           }),
     }
+  },
+  toNativeControlKind: (control, type) => {
+    const element =
+      typeof control === "object" && control !== null
+        ? (control as { props?: unknown; type?: unknown })
+        : undefined
+
+    if (element?.type === "textarea") {
+      return "text"
+    }
+
+    if (element?.type !== "input") {
+      return null
+    }
+
+    const ownType = (
+      element.props as { type?: unknown } | null
+    )?.type
+
+    const inputType = String(
+      type ?? ownType ?? "text",
+    ).toLowerCase()
+
+    return inputType === "number"
+      ? "number"
+      : TEXT_INPUT_TYPES.has(inputType)
+        ? "text"
+        : null
   },
   trackControl: (latest, ref) => {
     const kept = controlCallbacks.get(latest)

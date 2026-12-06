@@ -3,6 +3,7 @@ import {
   useUniqueId,
 } from "@charcuterie/logic"
 import {
+  toNativeAgentControlKind,
   trackAgentControlPart,
   useBuiltAgentControl,
 } from "@charcuterie/logic/agent/react"
@@ -88,40 +89,6 @@ export type FieldProps = ForwardedControlProps &
      */
     ref?: Ref<HTMLElement>
   }
-
-/** The `<input>` types whose value is free text. */
-const TEXT_INPUT_TYPE =
-  /^(?:email|password|search|tel|text|url)$/
-
-/**
- * The kind a native control registers as, or `null` for a child that
- * is not one: `Field` registers only a native control. The type is
- * the one the clone renders, the field's own over the child's.
- */
-const toFieldControlKind = (
-  child: ReactElement,
-  type: string | undefined,
-) => {
-  if (child.type === "textarea") {
-    return "text"
-  }
-
-  if (child.type !== "input") {
-    return null
-  }
-
-  const inputType = (
-    type ??
-    (child.props as { type?: string }).type ??
-    "text"
-  ).toLowerCase()
-
-  return inputType === "number"
-    ? "number"
-    : TEXT_INPUT_TYPE.test(inputType)
-      ? "text"
-      : null
-}
 
 /**
  * Sixteen files in the fleet spell a label, a control, and a hint,
@@ -282,7 +249,8 @@ export const Field = ({
   // Built only inside a provider. Outside one, `undefined`: the
   // control gets no ref of the field's, as before the agent bridge.
   const agentRef = useBuiltAgentControl(undefined, () => {
-    const kind = toFieldControlKind(
+    // The type the clone renders: the field's own over the child's.
+    const kind = toNativeAgentControlKind(
       children,
       receivedSlotProps.type,
     )

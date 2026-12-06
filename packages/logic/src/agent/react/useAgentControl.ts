@@ -22,6 +22,12 @@ export type AgentControlKind = Extract<
   "button" | "checkbox" | "link" | "number" | "text"
 >
 
+/** The kinds a native `<input>` or `<textarea>` registers as. */
+export type AgentNativeControlKind = Extract<
+  AgentControlKind,
+  "number" | "text"
+>
+
 /** A control's element parts, other than the control itself. */
 export type AgentControlPart = "description" | "error"
 
@@ -168,3 +174,22 @@ export const trackAgentControlPart = (
   part: AgentControlPart,
 ): ((element: Element | null) => undefined) | undefined =>
   peekProvidedSeam()?.trackControlPart(control, part)
+
+/**
+ * The kind a native control registers as, from the element a component
+ * is about to render: `text` for a `<textarea>` or an `<input>` of a
+ * text type (`text`, `search`, `email`, `url`, `tel`, or `password`),
+ * `number` for a number `<input>`, and `null` for anything else, such as
+ * a checkbox `<input>` or a component. `type`, when given, is the type
+ * the element renders with in place of its own.
+ *
+ * For `useBuiltAgentControl`'s builder, which runs only inside a
+ * provider. On a page that has rendered no provider, it is `null`: the
+ * code that tells the kinds apart arrives with the provider.
+ */
+export const toNativeAgentControlKind = (
+  control: unknown,
+  type?: string,
+): AgentNativeControlKind | null =>
+  peekProvidedSeam()?.toNativeControlKind(control, type) ??
+  null
