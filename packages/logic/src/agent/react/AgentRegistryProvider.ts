@@ -8,12 +8,16 @@ import {
 
 import { createAgentRegistry } from "../createAgentRegistry.ts"
 import type { AgentRegistry } from "../types.ts"
-import type { AgentScope } from "./AgentScopeContext.ts"
 import {
   AgentMarksContext,
-  AgentScopeContext,
   NO_MARKS,
+} from "./AgentMarksContext.ts"
+import type { AgentScope } from "./AgentScopeContext.ts"
+import {
+  AgentScopeContext,
+  installProvidedSeam,
 } from "./AgentScopeContext.ts"
+import { PROVIDED_SEAM } from "./providedSeam.ts"
 import { useScopeNode } from "./useScopeNode.ts"
 import { useSeamLayoutEffect } from "./useSeamEffects.ts"
 
@@ -53,6 +57,10 @@ export const AgentRegistryProvider = ({
   children,
   registry,
 }: AgentRegistryProviderProps) => {
+  // Before anything below reads a scope, and only on a page that
+  // renders a provider: see `AgentProvidedSeam`.
+  installProvidedSeam(PROVIDED_SEAM)
+
   const outerScope = useContext(AgentScopeContext)
 
   // Made once, and cheap: a `Map` and twelve random bytes. Used only

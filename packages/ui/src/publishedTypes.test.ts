@@ -50,3 +50,16 @@ const compileStrict = (file: string) =>
 test("a strict consumer of the published 2.14.0 and 4.31.1 types still compiles", () => {
   expect(compileStrict(fixture)).toEqual([])
 }, 60_000)
+
+test("a strict consumer of the seam 2.15.0 added still compiles", () => {
+  expect(
+    compileStrict(
+      join(
+        import.meta.dirname,
+        "..",
+        "fixtures",
+        "phase4Consumer.tsx",
+      ),
+    ),
+  ).toEqual([])
+}, 60_000)

@@ -237,6 +237,11 @@ type Walk = {
   excluded: Element | null
   /** The element being named, and the read's roots. */
   exposure: Exposure
+  /**
+   * Collecting hidden fragments, not a name: a descendant's own label
+   * does not stop the walk, since the text under it is on the page too.
+   */
+  isEveryFragment?: boolean
   sources: Sources
 }
 
@@ -279,14 +284,24 @@ const readContent = (
         ? "alt"
         : null
 
+  // While collecting fragments, the walk goes on below a label too:
+  // the text under it is on the page.
+  const labelled: Piece[] = []
+
   if (ownLabel) {
     addAttribute(walk.sources, node, ownLabel)
 
-    return giveIfShown(
+    const piece = giveIfShown(
       node,
       ` ${node.getAttribute(ownLabel) ?? ""} `,
       walk,
     )
+
+    if (!walk.isEveryFragment) {
+      return piece
+    }
+
+    labelled.push(piece)
   }
 
   const root = getOwnRoot(node, walk.exposure.roots)
@@ -306,9 +321,12 @@ const readContent = (
       : Array.from((root ?? node).childNodes)
 
   const { hidden, shown } = joinPieces(
-    children.map((child) =>
-      readContent(child, walk, false, depth + 1),
-    ),
+    [
+      ...labelled,
+      ...children.map((child) =>
+        readContent(child, walk, false, depth + 1),
+      ),
+    ],
     "",
   )
 
@@ -349,9 +367,87 @@ const computeName = (
   // The text the name would have shown is hidden too.
   noteHidden(sources, text)
 
+  noteEachSource(element, roots, sources)
+
   sources.hasHiddenText = true
 
   return ""
+}
+
+/**
+ * Each source a control's name could come from, as its own hidden
+ * piece, for a control that cannot be named. The joined name alone
+ * misses a value that repeats one source, such as one of two
+ * `aria-labelledby` targets, or one the name never reached, such as
+ * an `aria-label` that `aria-labelledby` overrides. Each source's
+ * hidden runs are kept too. A backstop, as every hidden-text check
+ * is: hiding a name only ever adds to what a value must not spell.
+ */
+const noteEachSource = (
+  element: Element,
+  roots: ShadowRoots,
+  sources: Sources,
+) => {
+  const walk: Walk = {
+    excluded: null,
+    exposure: createExposure(element, roots),
+    sources,
+  }
+
+  const note = (piece: Piece) => {
+    noteHidden(sources, piece.shown)
+
+    takeShown(piece, sources)
+  }
+
+  for (const id of (
+    element.getAttribute("aria-labelledby") ?? ""
+  ).split(/\s+/)) {
+    const target = id === "" ? null : findById(element, id)
+
+    if (target) {
+      sources.elements.add(target)
+
+      addAttribute(sources, target, "aria-label")
+
+      const ownLabel =
+        target.getAttribute("aria-label") ?? ""
+
+      if (ownLabel.trim() !== "") {
+        note(giveIfShown(target, ownLabel, walk))
+      }
+
+      note(readContent(target, walk, true, 0))
+    }
+  }
+
+  addAttribute(sources, element, "aria-label")
+
+  note(
+    giveIfShown(
+      element,
+      element.getAttribute("aria-label") ?? "",
+      walk,
+    ),
+  )
+
+  for (const label of Array.from(
+    (element as { labels?: ArrayLike<Element> | null })
+      .labels ?? [],
+  )) {
+    sources.elements.add(label)
+
+    note(
+      readContent(
+        label,
+        { ...walk, excluded: element },
+        true,
+        0,
+      ),
+    )
+  }
+
+  note(readContent(element, walk, true, 0))
 }
 
 /** The name built from shown sources, recording every source it read. */
@@ -496,6 +592,15 @@ const sampleName = (
     },
   )
 
+  sampleSources(sources)
+}
+
+/**
+ * Logs every source a walk read, so the end of the read checks each
+ * one again from the DOM alone: each text, each attribute that gave
+ * text, and each element the walk depends on.
+ */
+const sampleSources = (sources: Sources) => {
   for (const text of sources.texts) {
     const value = text.nodeValue
 
@@ -568,6 +673,59 @@ export const readNameFromDom = (
   sampleName(element, roots, name, sources)
 
   return name
+}
+
+/**
+ * Keeps the hidden text inside `element`, each piece and each run, for
+ * the rest of the read, with no name built and no page callback
+ * called. For a DOM source the engine knows but whose names no output
+ * reads: a secret entry's element, whose choices are never read, and
+ * a masked place's element, whose label is never read under the
+ * default policy. A value elsewhere that spells that text is then
+ * withheld, as it would be had the names been read. A backstop: a
+ * name read from outside both elements is not covered.
+ *
+ * Inside a read, it logs every source, and the read checks each one
+ * again at its end. Anything that is not a DOM element gives nothing.
+ */
+export const noteHiddenFragments = (element: unknown) => {
+  if (!getIsNode(element) || !getIsElement(element)) {
+    return
+  }
+
+  const roots = getReadRoots()
+
+  const collect = (sources: Sources) => {
+    takeShown(
+      readContent(
+        element,
+        {
+          excluded: null,
+          exposure: createExposure(element, roots),
+          isEveryFragment: true,
+          sources,
+        },
+        true,
+        0,
+      ),
+      sources,
+    )
+
+    return sources.hiddenTexts.join(RUN_BREAK)
+  }
+
+  const sources = createSources()
+
+  const hiddenTexts = collect(sources)
+
+  samplePage(
+    element,
+    "hiddenFragments",
+    hiddenTexts,
+    () => collect(createSources()) !== hiddenTexts,
+  )
+
+  sampleSources(sources)
 }
 
 /** Makes the seam's `readAgentName` read names. Idempotent. */

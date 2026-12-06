@@ -3,7 +3,7 @@ import {
   useRovingFocus,
   useSinglePicker,
 } from "@charcuterie/logic"
-import { useAgentEntry } from "@charcuterie/logic/agent/react"
+import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { CSSProperties, ReactNode } from "react"
 import { useCallback, useEffect, useRef } from "react"
@@ -192,7 +192,9 @@ export const RadioGroup = ({
   const checkedValue =
     selection.selectedValue ?? selection.pendingValue
 
-  useAgentEntry({
+  // Built only inside a provider: outside one, the group makes no
+  // descriptor and no callback.
+  useBuiltAgentEntry(() => ({
     component: "RadioGroup",
     // Each item's fields once a read: a getter read twice could
     // answer twice differently.
@@ -222,7 +224,7 @@ export const RadioGroup = ({
         state.selectedValue ?? state.pendingValue,
       )
     },
-  })
+  }))
 
   const chooseOption = useCallback(
     (value: string) => {
