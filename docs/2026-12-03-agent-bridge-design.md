@@ -1615,9 +1615,14 @@ Phase 5 is split into small pull requests. Phase 5a is the seam's size pass and 
 backstops from the phase 4 review. It registers no new component. None of it changes a
 decision.
 
-1. **The provider brings its own work.** A page that renders no provider no longer loads the
-   live descriptor, the descriptor keys, the node bookkeeping, the owned place scope, the
-   marks context, or the element maps.
+1. **The provider brings its own work.** A page that renders `ui`'s stock controls and no
+   provider no longer loads the live descriptor, the descriptor keys, the node bookkeeping,
+   the owned place scope, the marks context, or the element maps. This covers what a
+   component reaches through `useAgentEntry`, `useAgentEntryNode`, their builder forms,
+   `AgentOwnedPlaceScope`, and the element tracking. It does not cover a page that renders
+   one of the seam's public scopes itself, with no provider: `AgentPlaceScope` still imports
+   `usePlaceScope`, `AgentRegion` and `AgentRowScope` import `useScopeNode`, and
+   `AgentCompositeScope` imports the live descriptor, so such a page includes that code.
    - `AgentRegistryProvider` installs that work, `AgentProvidedSeam`, in one module slot when
      it renders, which is before anything below it reads a scope, as `createAgentBridge`
      installs the name computation. `useAgentEntry`, `useAgentEntryNode`, and
@@ -1631,18 +1636,24 @@ decision.
      reaches through value imports is six small modules, and the provider reaches the rest.
      It reads the source from a fixed list of roots, so it does not see a new import in a
      `ui` file, and a harmless module split can fail it. A production build is the direct
-     check, and it is not in CI: built with Vite, a page that renders `Tabs`, `Accordion`,
-     `RadioGroup`, and `SegmentedControl` with no provider has no code from
-     `descriptorKeys`, `elementTracking`, `liveDescriptor`, `providedSeam`, `usePlaceScope`,
-     or `useScopeNode`, and the same page inside a provider has code from all six. Run once
-     for the first review's fixes.
+     check, and it is not in CI. It covers one page, which renders only `Tabs`, `Accordion`,
+     `RadioGroup`, and `SegmentedControl`. Built with Vite in production mode, that page with
+     no provider has no code from `descriptorKeys`, `elementTracking`, `liveDescriptor`,
+     `providedSeam`, `usePlaceScope`, or `useScopeNode`, and the same page inside a provider
+     has code from all six. It was run for the first and second reviews' fixes. A page that
+     renders a public scope directly is not covered: see above.
 2. **Element tracking moved into the seam.** `trackAgentElement` and `requireAgentElement`
    are new exports of `@charcuterie/logic/agent/react`. They hold an element by ref, under its
    entry's node, its instance's id, and its key, as `ui` did. The provider installs the maps
-   with the rest of its work. Without a provider, nothing is installed, and both throw. A ref
-   callback removes its element on either detach: React 19 calls the cleanup it returns, and
-   React 18 calls it with `null`. `ui` still exports both from `src/agentNames.ts`, where
-   4.32.0 exported them, as the seam's.
+   with the rest of its work. Without a provider, nothing is installed, and both throw.
+   - A ref callback returns no cleanup, so React 18 logs no warning, and React 18 and React 19
+     both detach it with a call with `null`. Each attachment is its own record, and a detach
+     removes only its own callback's record, so a stale detach never removes a newer
+     attachment, even of the same element.
+   - `ui` still exports both from `src/agentNames.ts`, where 4.32.0 exported them, with
+     4.32.0's own code and exact signatures, so they work with no provider. A fixture checks
+     the signatures for exact equality, and a test runs them in a fresh Node process. The stock components use the seam's,
+     so a bundle that never imports the old two keeps none of their code.
 3. **A descriptor can be built only inside a provider.** `useBuiltAgentEntry` and
    `useBuiltAgentEntryNode` take a function that returns the descriptor. A provider calls it
    once a render; with no provider, nothing calls it. `useAgentEntry` and `useAgentEntryNode`
@@ -1656,8 +1667,9 @@ decision.
      `RadioGroup`, and `SegmentedControl` track their tabs' or options' elements to move
      focus, with a closure and a ref callback for each item and a map write, as they did
      before the bridge. `agentOptOut.test.tsx` lists that focus tracking as its baseline
-     exemptions, and checks each component's hooks, item props, ref callbacks, and map
-     writes against the bar.
+     exemptions. For `Tabs`, `RadioGroup`, and `SegmentedControl`, it checks the hook order,
+     item props, and ref callbacks against `afbd7f6`. It allows map writes only into one
+     focus map, each keyed by an item's key and holding that item's element.
 4. **Smaller code in what remains.** One `requireAgentPart` in `ui` throws for every missing
    part, with the same message the seam uses. `readAgentName` returns a new hidden name before
    a bridge exists instead of a frozen shared one. `Accordion` reads its sections inside its

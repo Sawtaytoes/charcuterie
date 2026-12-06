@@ -1,8 +1,9 @@
 /**
  * The element tracking a provider installs, called as React calls a
- * ref callback. React 19 calls the cleanup the callback returns when
- * it detaches the element; React 18 ignores that cleanup and calls the
- * callback with `null`. Either detach must leave nothing behind.
+ * ref callback. The callback returns no cleanup, so React 18 logs no
+ * warning, and React 18 and React 19 both detach it with a call with
+ * `null`. Each call with `null` removes only the attachment its own
+ * callback made: never a newer one, even of the same element.
  */
 
 import { expect, test } from "vitest"
@@ -18,12 +19,12 @@ const createParts = () => ({
   other: {} as Element,
 })
 
-test("React 18: a call with null removes the element the callback kept", () => {
+test("a callback returns no cleanup, and a call with null removes what it attached", () => {
   const { element, node } = createParts()
 
   const ref = trackElement(node, "one", "panel")
 
-  ref(element)
+  expect(ref(element)).toBeUndefined()
 
   expect(requireElement(node, "one", "panel")).toBe(element)
 
@@ -34,47 +35,68 @@ test("React 18: a call with null removes the element the callback kept", () => {
   ).toThrow()
 })
 
-test("React 19: the returned cleanup removes the element the callback kept", () => {
+test("an older callback's detach leaves a newer callback's attachment of the same element", () => {
   const { element, node } = createParts()
 
-  const cleanup = trackElement(
-    node,
-    "one",
-    "panel",
-  )(element)
+  const older = trackElement(node, "one", "panel")
+
+  const newer = trackElement(node, "one", "panel")
+
+  older(element)
+
+  newer(element)
+
+  older(null)
 
   expect(requireElement(node, "one", "panel")).toBe(element)
 
-  cleanup?.()
+  newer(null)
 
   expect(() =>
     requireElement(node, "one", "panel"),
   ).toThrow()
 })
 
-test("a detach removes only its own element, not one another callback kept under the key since", () => {
+test("a newer callback attached before the older one detaches keeps its element, in either order of detaches", () => {
+  const { element, node } = createParts()
+
+  const older = trackElement(node, "one", "panel")
+
+  older(element)
+
+  const newer = trackElement(node, "one", "panel")
+
+  newer(element)
+
+  // The new attachment stays until its own callback detaches it.
+  older(null)
+
+  older(null)
+
+  expect(requireElement(node, "one", "panel")).toBe(element)
+
+  newer(null)
+
+  expect(() =>
+    requireElement(node, "one", "panel"),
+  ).toThrow()
+})
+
+test("a detach removes only its own element, not another that took the key since", () => {
   const { element, node, other } = createParts()
 
   const first = trackElement(node, "one", "panel")
 
-  const cleanup = first(element)
+  first(element)
 
-  const second = trackElement(node, "one", "panel")
+  trackElement(node, "one", "panel")(other)
 
-  second(other)
-
-  // React 18 detaches the old callback after the new one attached.
   first(null)
-
-  expect(requireElement(node, "one", "panel")).toBe(other)
-
-  // A cleanup run after that changes nothing either.
-  cleanup?.()
 
   expect(requireElement(node, "one", "panel")).toBe(other)
 })
 
-test("a callback given a new element drops the one it kept before", () => {
+test("a callback given a new element drops the one it attached before", () => {
   const { element, node, other } = createParts()
 
   const ref = trackElement(node, "one", "panel")

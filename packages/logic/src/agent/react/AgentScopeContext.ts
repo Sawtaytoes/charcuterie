@@ -70,12 +70,16 @@ export type AgentProvidedSeam = {
     instanceId: string,
     key: string,
   ) => Element
-  /** See `trackAgentElement`. */
+  /**
+   * See `trackAgentElement`. Its callback returns `undefined`, never a
+   * cleanup, so it still fits a ref typed to return a cleanup or
+   * `undefined`, such as `AccordionSection`'s `trackHeader`.
+   */
   trackElement: (
     node: AgentNode,
     instanceId: string,
     key: string,
-  ) => (element: Element | null) => (() => void) | undefined
+  ) => (element: Element | null) => undefined
 }
 
 let provided: AgentProvidedSeam | null = null

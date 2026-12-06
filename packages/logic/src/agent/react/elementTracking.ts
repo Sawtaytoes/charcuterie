@@ -1,17 +1,21 @@
 import type { AgentNode } from "../types.ts"
 import type { AgentProvidedSeam } from "./AgentScopeContext.ts"
 
-/** Each component instance's elements, by its entry's node, then its id. */
+/** One ref callback's attachment of an element, compared by identity. */
+type Attachment = { element: Element }
+
+/** Each component instance's attachments, by its entry's node, then its id. */
 const agentElements = new WeakMap<
   AgentNode,
-  Map<string, Map<string, Element>>
+  Map<string, Map<string, Attachment>>
 >()
 
 /**
- * Keeps `element` under `key` and returns what removes it, which
- * removes only this element: another may have taken the key since.
- * Removing an instance's last element removes its map, and removing a
- * node's last map removes the node's, so a long-lived node, such as a
+ * Keeps `element` under `key`, as a new attachment, and returns what
+ * removes it, which removes only this attachment: another, even of
+ * the same element, may have taken the key since. Removing an
+ * instance's last attachment removes its map, and removing a node's
+ * last map removes the node's, so a long-lived node, such as a
  * composite's, keeps nothing for instances that are gone.
  */
 const keepElement = (
@@ -20,29 +24,32 @@ const keepElement = (
   key: string,
   element: Element,
 ) => {
+  const attachment: Attachment = { element }
+
   const byInstance =
     agentElements.get(node) ??
-    new Map<string, Map<string, Element>>()
+    new Map<string, Map<string, Attachment>>()
 
   agentElements.set(node, byInstance)
 
-  const elements =
-    byInstance.get(instanceId) ?? new Map<string, Element>()
+  const attachments =
+    byInstance.get(instanceId) ??
+    new Map<string, Attachment>()
 
-  byInstance.set(instanceId, elements)
+  byInstance.set(instanceId, attachments)
 
-  elements.set(key, element)
+  attachments.set(key, attachment)
 
   return () => {
-    if (elements.get(key) !== element) {
+    if (attachments.get(key) !== attachment) {
       return
     }
 
-    elements.delete(key)
+    attachments.delete(key)
 
     if (
-      elements.size === 0 &&
-      byInstance.get(instanceId) === elements
+      attachments.size === 0 &&
+      byInstance.get(instanceId) === attachments
     ) {
       byInstance.delete(instanceId)
     }
@@ -62,25 +69,25 @@ const keepElement = (
  * which exists only inside a provider, then by the instance's own id,
  * since a composite's parts share one node.
  *
- * A ref callback removes what it kept on either detach: React 19 calls
- * the cleanup it returns, and React 18 ignores that cleanup and calls
- * the callback with `null`. A read only looks up: it never makes a
- * map.
+ * A ref callback returns no cleanup, so React 18 logs no warning, and
+ * React 18 and React 19 both detach it with a call with `null`, which
+ * removes only the attachment that callback made. A read only looks
+ * up: it never makes a map.
  */
 export const ELEMENT_TRACKING: Pick<
   AgentProvidedSeam,
   "requireElement" | "trackElement"
 > = {
   requireElement: (node, instanceId, key) => {
-    const element = node
+    const attachment = node
       ? agentElements.get(node)?.get(instanceId)?.get(key)
       : undefined
 
-    if (!element) {
+    if (!attachment) {
       throw new Error("An agent read is missing a part.")
     }
 
-    return element
+    return attachment.element
   },
   trackElement: (node, instanceId, key) => {
     let release: (() => void) | undefined
@@ -91,8 +98,6 @@ export const ELEMENT_TRACKING: Pick<
       release = element
         ? keepElement(node, instanceId, key, element)
         : undefined
-
-      return release
     }
   },
 }

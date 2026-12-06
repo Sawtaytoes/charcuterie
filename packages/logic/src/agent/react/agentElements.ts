@@ -11,10 +11,11 @@ import { readProvidedSeam } from "./AgentScopeContext.ts"
  * element repeats, in the document, a shadow root, or a frame, or a
  * panel taken out of the page, must not stand in for it. A
  * composite's parts share one node, so each names itself with its own
- * `instanceId`, such as its `useId`. The element leaves when React
- * detaches it, through the cleanup the callback returns in React 19,
- * or a call with `null` in React 18. Removing a node's last element
- * removes everything kept for it.
+ * `instanceId`, such as its `useId`. The callback returns no cleanup:
+ * React 18 and React 19 both detach it with a call with `null`, which
+ * removes only what that callback attached, even when a newer callback
+ * attached the same element under the key. Removing a node's last
+ * element removes everything kept for it.
  */
 export const trackAgentElement = (
   node: AgentNode,

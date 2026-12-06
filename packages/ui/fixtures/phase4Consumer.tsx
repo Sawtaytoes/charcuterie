@@ -134,3 +134,35 @@ export const requirePanel: (
   instanceId: string,
   key: string,
 ) => Element = requireAgentElement
+
+/** `true` only when `Actual` and `Expected` are exactly one type. */
+type IsExact<Actual, Expected> =
+  (<Probe>() => Probe extends Actual ? 1 : 2) extends <
+    Probe,
+  >() => Probe extends Expected ? 1 : 2
+    ? true
+    : false
+
+/** The element tracking's exact 4.32.0 signatures, not only assignable ones. */
+export const isTrackExact: IsExact<
+  typeof trackAgentElement,
+  (
+    node: AgentNode,
+    instanceId: string,
+    key: string,
+  ) => (element: Element | null) => (() => void) | undefined
+> = true
+
+export const isRequireExact: IsExact<
+  typeof requireAgentElement,
+  (
+    node: AgentNode,
+    instanceId: string,
+    key: string,
+  ) => Element
+> = true
+
+export const isRequireNodeExact: IsExact<
+  Parameters<typeof requireAgentElement>[0],
+  AgentNode
+> = true

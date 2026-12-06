@@ -9,11 +9,14 @@
  * calls.
  *
  * **Baseline exemptions.** Work that predates the bridge is allowed,
- * and is listed in `FOCUS_BASELINE`: a tab list, a radio group, and a
- * segmented control each track their tabs' or options' elements to
- * move focus. Each option's `trackElement` closure, the ref callback
- * on its element that calls it, and the map writes it makes are that
- * focus tracking, unchanged since before the bridge.
+ * and is listed in `PRE_BRIDGE_BASELINE`: a tab list, a radio group,
+ * and a segmented control each track their tabs' or options' elements
+ * to move focus. Each item's `trackElement` closure, the ref callback
+ * on its element that calls it, and the writes it makes into the one
+ * focus map, keyed by the item's key, are that focus tracking. The tab
+ * list's own ref callback, which keeps the list for revealing the
+ * current tab, predates the bridge too. Each is unchanged since
+ * `afbd7f6`.
  *
  * A component's hooks are recorded by name as it calls them: React's
  * own, and each `@charcuterie/logic` hook as one, with its own calls
@@ -37,15 +40,14 @@ import { Tabs } from "./Tabs/Tabs.tsx"
 ).IS_REACT_ACT_ENVIRONMENT = true
 
 /**
- * What predates the agent bridge, so the bar allows it: the focus
- * tracking of `Tabs`, `RadioGroup`, and `SegmentedControl`. Elements
- * with these roles are the ones it writes into a map and sets a ref
- * callback on; `trackElement` is the closure each option is given for
- * it, made for each item before the bridge too.
+ * What predates the agent bridge (`afbd7f6`), so the bar allows it:
+ * `trackElement`, the closure each tab or option is given for the
+ * focus tracking, made for each item before the bridge too. The focus
+ * map's writes and the ref callbacks are checked for each component,
+ * against what it did before the bridge.
  */
-const FOCUS_BASELINE = {
+const PRE_BRIDGE_BASELINE = {
   itemClosures: ["trackElement"],
-  roles: ["radio", "tab"],
 }
 
 /** How many times a place wrapper rendered. */
@@ -134,7 +136,7 @@ const renderItem = vi.hoisted(
     },
 )
 
-/** Calls a logic hook, recorded as one, with its own calls left out. */
+/** Calls a hook, recorded as one, with its own calls left out. */
 const callLogicHook = vi.hoisted(
   () =>
     <Result,>(name: string, call: () => Result): Result => {
@@ -263,6 +265,39 @@ vi.mock(
   },
 )
 
+// `Tabs`' own hook, recorded as one.
+vi.mock(
+  "./Tabs/useRevealCurrentTab.ts",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("./Tabs/useRevealCurrentTab.ts")
+      >()
+
+    return {
+      ...original,
+      useRevealCurrentTab: ((...args) =>
+        callLogicHook("useRevealCurrentTab", () =>
+          original.useRevealCurrentTab(...args),
+        )) as typeof original.useRevealCurrentTab,
+    }
+  },
+)
+
+vi.mock("./Tabs/TabTrigger.tsx", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("./Tabs/TabTrigger.tsx")
+    >()
+
+  return {
+    ...original,
+    TabTrigger: (
+      props: ComponentProps<typeof original.TabTrigger>,
+    ) => renderItem(original.TabTrigger, props),
+  }
+})
+
 vi.mock(
   "./RadioGroup/RadioGroupOption.tsx",
   async (importOriginal) => {
@@ -342,23 +377,26 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/**
- * The elements a render wrote into a map or removed from one, other
- * than the focus tracking's: see `FOCUS_BASELINE`.
- */
+/** An element a render wrote into a map or removed from one. */
+type ElementWrite = {
+  element: Element
+  key: unknown
+  map: Map<unknown, unknown>
+}
+
+/** Every element a render wrote into a map or removed from one. */
 const watchElementMaps = () => {
-  const elements: Element[] = []
+  const writes: ElementWrite[] = []
 
   const { delete: remove, get, set } = Map.prototype
 
-  const note = (value: unknown) => {
-    if (
-      value instanceof Element &&
-      !FOCUS_BASELINE.roles.includes(
-        value.getAttribute("role") ?? "",
-      )
-    ) {
-      elements.push(value)
+  const note = (
+    map: Map<unknown, unknown>,
+    key: unknown,
+    value: unknown,
+  ) => {
+    if (value instanceof Element) {
+      writes.push({ element: value, key, map })
     }
   }
 
@@ -368,7 +406,7 @@ const watchElementMaps = () => {
       key: unknown,
       value: unknown,
     ) {
-      note(value)
+      note(this, key, value)
 
       return set.call(this, key, value)
     },
@@ -376,13 +414,45 @@ const watchElementMaps = () => {
 
   vi.spyOn(Map.prototype, "delete").mockImplementation(
     function (this: Map<unknown, unknown>, key: unknown) {
-      note(get.call(this, key))
+      note(this, key, get.call(this, key))
 
       return remove.call(this, key)
     },
   )
 
-  return elements
+  return writes
+}
+
+/**
+ * The map writes a component made before the bridge, and no other:
+ * its focus tracking, which writes each tab or option, by its key,
+ * into one map. `null` for a component that wrote none. Each item's
+ * label is its key, capitalized, so a write's element is checked to
+ * be the one its key names.
+ */
+const expectOnlyFocusWrites = (
+  writes: readonly ElementWrite[],
+  focus: { keys: readonly string[]; role: string } | null,
+) => {
+  if (focus === null) {
+    expect(writes).toEqual([])
+
+    return
+  }
+
+  expect(writes.length).toBeGreaterThan(0)
+
+  expect(new Set(writes.map(({ map }) => map)).size).toBe(1)
+
+  for (const { element, key } of writes) {
+    expect(focus.keys).toContain(key)
+
+    expect(element.getAttribute("role")).toBe(focus.role)
+
+    expect(element.textContent?.toLowerCase()).toContain(
+      String(key),
+    )
+  }
 }
 
 /** Renders with no provider, then renders again, as an app does. */
@@ -399,7 +469,7 @@ const renderTwice = async (
 
   places.renders = 0
 
-  const elements = watchElementMaps()
+  const writes = watchElementMaps()
 
   await act(async () => {
     root.render(render(1))
@@ -419,11 +489,11 @@ const renderTwice = async (
 
   container.remove()
 
-  return { elements, placeRenders }
+  return { placeRenders, writes }
 }
 
-test("without a provider, tabs write no panel into a map and render no place", async () => {
-  const { elements, placeRenders } = await renderTwice(
+test("without a provider, tabs write only their pre-bridge focus map, no panel, and render no place", async () => {
+  const { placeRenders, writes } = await renderTwice(
     (count) => (
       <Tabs
         label="Bay 3"
@@ -445,11 +515,14 @@ test("without a provider, tabs write no panel into a map and render no place", a
 
   expect(placeRenders).toBe(0)
 
-  expect(elements).toEqual([])
+  expectOnlyFocusWrites(writes, {
+    keys: ["settings", "log"],
+    role: "tab",
+  })
 })
 
 test("without a provider, an accordion writes no header into a map and renders no place", async () => {
-  const { elements, placeRenders } = await renderTwice(
+  const { placeRenders, writes } = await renderTwice(
     (count) => (
       <Accordion
         expandedKeys={["disc"]}
@@ -472,7 +545,7 @@ test("without a provider, an accordion writes no header into a map and renders n
 
   expect(placeRenders).toBe(0)
 
-  expect(elements).toEqual([])
+  expectOnlyFocusWrites(writes, null)
 })
 
 /** Renders `element` with no provider, recording hooks and item props. */
@@ -611,25 +684,70 @@ test("without a provider, an accordion calls master's hooks and the seam's, pass
 })
 
 /**
- * A radio group's and a segmented control's hooks before the bridge
- * (`afbd7f6`), in their order, each from `@charcuterie/logic` or
- * React, with the seam's one where it now sits. Both called the same.
+ * Each component's hooks before the bridge (`afbd7f6`), in their
+ * order, each from React, `@charcuterie/logic`, or its own module,
+ * then the seam's one where it now sits; its items' props before the
+ * bridge; the roles of the elements it set a ref callback on before
+ * the bridge; and its focus map's writes.
  */
-const PRE_BRIDGE_PICKER_HOOKS = {
-  after: ["useCallback", "useEffect", "useEffect"],
-  before: [
-    "useRef",
-    "useRef",
-    "useSinglePicker",
-    "useRovingFocus",
-  ],
-  seam: "useBuiltAgentEntry",
-}
-
-const PICKERS = [
+const PRE_BRIDGE_GROUPS = [
   {
-    // Each option's props before the bridge.
-    optionProps: [
+    focus: { keys: ["settings", "log"], role: "tab" },
+    hooks: [
+      "useUniqueId",
+      "useRef",
+      "useRef",
+      "useSinglePicker",
+      "useRovingFocus",
+      "useRevealCurrentTab",
+      "useCallback",
+      "useEffect",
+      "useEffect",
+      "useBuiltAgentEntryNode",
+    ],
+    itemProps: [
+      "id",
+      "isSelected",
+      "onSelect",
+      "orientation",
+      "panelId",
+      "registerFocus",
+      "registerSelection",
+      "tab",
+      "tabIndex",
+      "trackElement",
+    ],
+    name: "Tabs",
+    // The tab list keeps itself for revealing the current tab, and
+    // each tab is tracked for focus.
+    refRoles: ["tab", "tab", "tablist"],
+    render: () => (
+      <Tabs
+        label="Bay 3"
+        tabs={[
+          {
+            content: <p>Settings</p>,
+            key: "settings",
+            label: "Settings",
+          },
+          { content: <p>Log</p>, key: "log", label: "Log" },
+        ]}
+      />
+    ),
+  },
+  {
+    focus: { keys: ["fast", "slow"], role: "radio" },
+    hooks: [
+      "useRef",
+      "useRef",
+      "useSinglePicker",
+      "useRovingFocus",
+      "useBuiltAgentEntry",
+      "useCallback",
+      "useEffect",
+      "useEffect",
+    ],
+    itemProps: [
       "isChecked",
       "isReadOnly",
       "item",
@@ -641,6 +759,8 @@ const PICKERS = [
       "tabIndex",
       "trackElement",
     ],
+    name: "RadioGroup",
+    refRoles: ["radio", "radio"],
     render: () => (
       <RadioGroup
         items={[
@@ -652,7 +772,18 @@ const PICKERS = [
     ),
   },
   {
-    optionProps: [
+    focus: { keys: ["day", "week"], role: "radio" },
+    hooks: [
+      "useRef",
+      "useRef",
+      "useSinglePicker",
+      "useRovingFocus",
+      "useBuiltAgentEntry",
+      "useCallback",
+      "useEffect",
+      "useEffect",
+    ],
+    itemProps: [
       "isChecked",
       "isFullWidth",
       "item",
@@ -663,6 +794,8 @@ const PICKERS = [
       "tabIndex",
       "trackElement",
     ],
+    name: "SegmentedControl",
+    refRoles: ["radio", "radio"],
     render: () => (
       <SegmentedControl
         items={[
@@ -675,70 +808,60 @@ const PICKERS = [
   },
 ]
 
-test("without a provider, a radio group and a segmented control call their pre-bridge hooks and the seam's, pass their pre-bridge props, and do no agent work beyond them", async () => {
-  const expected = [
-    ...PRE_BRIDGE_PICKER_HOOKS.before,
-    PRE_BRIDGE_PICKER_HOOKS.seam,
-    ...PRE_BRIDGE_PICKER_HOOKS.after,
-  ]
+test.each(PRE_BRIDGE_GROUPS)(
+  "without a provider, $name calls its pre-bridge hooks and the seam's, passes its pre-bridge item props, sets its pre-bridge ref callbacks, and writes only its pre-bridge focus map",
+  async ({ focus, hooks, itemProps, refRoles, render }) => {
+    const writes = watchElementMaps()
 
-  for (const { optionProps, render } of PICKERS) {
-    const elements = watchElementMaps()
-
-    const picker = await recordRender(render())
+    const group = await recordRender(render())
 
     vi.restoreAllMocks()
 
     // Each render calls exactly those hooks, in order.
-    expect(picker.hooks.length).toBeGreaterThan(0)
+    expect(group.hooks.length).toBeGreaterThan(0)
 
-    expect(picker.hooks.length % expected.length).toBe(0)
+    expect(group.hooks.length % hooks.length).toBe(0)
 
     for (
       let start = 0;
-      start < picker.hooks.length;
-      start += expected.length
+      start < group.hooks.length;
+      start += hooks.length
     ) {
       expect(
-        picker.hooks.slice(start, start + expected.length),
-      ).toEqual(expected)
+        group.hooks.slice(start, start + hooks.length),
+      ).toEqual(hooks)
     }
 
-    expect(picker.itemProps.length).toBeGreaterThan(0)
+    expect(group.itemProps.length).toBeGreaterThan(0)
 
-    for (const props of picker.itemProps) {
-      expect(Object.keys(props).sort()).toEqual(optionProps)
+    for (const props of group.itemProps) {
+      expect(Object.keys(props).sort()).toEqual(itemProps)
     }
 
-    // No closure made per option, but the focus tracking's.
-    const [first, ...rest] = picker.itemProps
+    // No closure made per item, but the focus tracking's.
+    const [first, ...rest] = group.itemProps
 
     for (const props of rest) {
       for (const [name, value] of Object.entries(props)) {
         if (
           typeof value === "function" &&
-          !FOCUS_BASELINE.itemClosures.includes(name)
+          !PRE_BRIDGE_BASELINE.itemClosures.includes(name)
         ) {
           expect(value).toBe(first?.[name])
         }
       }
     }
 
-    // A ref callback only on each option, for the focus tracking.
-    expect(picker.functionRefs.length).toBe(2)
+    // A ref callback only where one was before the bridge.
+    expect(
+      group.functionRefs
+        .map((element) => element.getAttribute("role"))
+        .sort(),
+    ).toEqual(refRoles)
 
-    for (const element of picker.functionRefs) {
-      expect(
-        FOCUS_BASELINE.roles.includes(
-          element.getAttribute("role") ?? "",
-        ),
-      ).toBe(true)
-    }
-
-    // No element written into a map but the focus tracking's.
-    expect(elements).toEqual([])
-  }
-})
+    expectOnlyFocusWrites(writes, focus)
+  },
+)
 
 /** Renders `element` with no provider, twice, counting descriptor builds. */
 const countDescriptorBuilds = async (

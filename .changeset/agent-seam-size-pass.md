@@ -11,8 +11,9 @@ instead of 1,724, measured on the agent benchmark's settings screen.
   them. New `useBuiltAgentEntry` and `useBuiltAgentEntryNode` take a function that returns
   the descriptor, which only a provider calls. `useAgentEntry` and `useAgentEntryNode` keep
   their signatures and never call their descriptor. New `trackAgentElement` and
-  `requireAgentElement` hold an element a component renders by ref, inside a provider, and
-  let it go on React 19's ref cleanup or React 18's `null` call. `AgentOwnedPlaceScope`
+  `requireAgentElement` hold an element a component renders by ref, inside a provider. Each
+  ref callback releases only its own attachment, on React's call with `null`, and returns no
+  cleanup. `AgentOwnedPlaceScope`
   remounts its children when a provider is added or removed above it. A server render inside
   a provider no longer throws in development: an entry's node is no longer kept on its ref,
   which React's development server renderer seals.
@@ -23,4 +24,5 @@ instead of 1,724, measured on the agent benchmark's settings screen.
   with no entry under it, and hidden text under a descendant with its own `aria-label`.
 - `@charcuterie/ui`: `Tabs`, `Accordion`, `RadioGroup`, and `SegmentedControl` build their agent
   descriptors only inside a provider, and use the seam's element tracking. `src/agentNames.ts`
-  still exports `trackAgentElement` and `requireAgentElement`, now the seam's.
+  still exports `trackAgentElement` and `requireAgentElement`, unchanged, working with no
+  provider.

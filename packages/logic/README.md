@@ -395,8 +395,8 @@ const bridge = createAgentBridge(registry)
 - **`trackAgentElement(node, instanceId, key)`** is a ref callback that holds an element a
   component renders, by ref, under its entry's node, and **`requireAgentElement`** reads it
   back in a descriptor callback, or throws. Use them only inside a provider, where
-  `useAgentEntryNode` gives a node. The element leaves on either detach: the cleanup the
-  callback returns, in React 19, or a call with `null`, in React 18. A page with no provider loads none of the work behind
+  `useAgentEntryNode` gives a node. The callback returns no cleanup: React 18 and React 19
+  both detach it with a call with `null`, which removes only what that callback attached. A page with no provider loads none of the work behind
   them, nor the live descriptor or the place scope: the provider brings it.
 - **`AgentPlaceScope`** names a region an entry sits in, with `label`.
   **`AgentOwnedPlaceScope`** names a place a control renders and owns, such as a tab
