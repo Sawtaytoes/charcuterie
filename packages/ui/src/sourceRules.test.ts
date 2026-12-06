@@ -812,6 +812,9 @@ const ENTRY_POINT_RUNTIMES: Record<
     // Retained HTML has its own format family and optional rich editor
     // peers. The main entry never reaches this parser or editor core.
     "./html-view": [
+      // Its links are `TextLink`s, which register with the agent bridge
+      // through the seam (phase 5b). The seam reaches `react` alone.
+      "@charcuterie/logic/agent/react",
       "@charcuterie/tokens",
       "parse5",
       "react",
@@ -819,6 +822,9 @@ const ENTRY_POINT_RUNTIMES: Record<
     ],
     "./html-editor": [
       "@charcuterie/logic",
+      // The toolbar's buttons register with the agent bridge through
+      // the seam, which reaches `react` alone (phase 5b).
+      "@charcuterie/logic/agent/react",
       "@charcuterie/logic/browser",
       "@charcuterie/tokens",
       "@floating-ui/react",
@@ -840,6 +846,11 @@ const ENTRY_POINT_RUNTIMES: Record<
     // and stays the default.
     "./markdown-editor-codemirror": [
       "@charcuterie/logic",
+      // The toolbar's buttons register with the agent bridge (phase 5b
+      // of the agent bridge design) through the seam, which reaches
+      // `react` alone. Without a provider it costs one context read, a
+      // ref, and two layout effects for each button.
+      "@charcuterie/logic/agent/react",
       // The editor's toolbar renders a `Menu`, and every panel row now
       // asks `usePanelItemSize` whether the window is short enough to
       // step down — which is a `matchMedia` read, and `matchMedia` is
