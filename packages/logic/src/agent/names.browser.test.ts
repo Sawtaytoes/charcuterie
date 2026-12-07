@@ -10,6 +10,7 @@ import {
   expect,
   expectTypeOf,
   test,
+  vi,
 } from "vitest"
 
 import {
@@ -78,6 +79,8 @@ const readNameInRead = (
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
+
   document.body.replaceChildren()
 })
 
@@ -1611,6 +1614,76 @@ test("a closed details gives nothing but its summary, a display: contents elemen
     hasHiddenText: true,
     text: "Visible Save",
   })
+})
+
+/** Every name source in `container`'s controls, read by the engine. */
+const readEveryControlName = (container: ParentNode) =>
+  [
+    ...container.querySelectorAll("button, [role=option]"),
+  ].map((control) => [control.id, readNameFromDom(control)])
+
+const NO_LAYOUT_FIXTURE = `
+  <div hidden><button id="closed-label" aria-label="Closed panel ARIA"></button></div>
+  <div hidden><button id="closed-text">Closed panel text</button></div>
+  <button id="open-label" aria-label="Open panel ARIA"></button>
+  <button id="open-text">Open panel text</button>
+  <div role="listbox"><div id="option" role="option"><span>Save</span></div></div>
+`
+
+const HIDDEN_NAMES = [
+  "closed-label",
+  "closed-text",
+  "open-label",
+  "open-text",
+  "option",
+].map((id) => [id, { hasHiddenText: true, text: "" }])
+
+test("in a document with no browsing context, which lays nothing out, every name is empty and hidden, in a closed panel and an open one", () => {
+  const detached =
+    document.implementation.createHTMLDocument("")
+
+  detached.body.innerHTML = NO_LAYOUT_FIXTURE
+
+  const button = detached.getElementById("open-text")
+
+  // No box anywhere, as in jsdom.
+  expect([
+    button?.getClientRects().length,
+    button?.checkVisibility(),
+  ]).toEqual([0, false])
+
+  expect(readEveryControlName(detached)).toEqual(
+    HIDDEN_NAMES,
+  )
+})
+
+test("in a window whose layout engine gives no box, as jsdom's, every name is empty and hidden, in a closed panel and an open one", () => {
+  const container = mount(NO_LAYOUT_FIXTURE)
+
+  // A DOM with a window and no layout: no element has a box, and no
+  // text a rect. A detached element's list is empty.
+  const empty = document
+    .createElement("div")
+    .getClientRects()
+
+  vi.spyOn(
+    Element.prototype,
+    "getClientRects",
+  ).mockReturnValue(empty)
+
+  vi.spyOn(
+    Range.prototype,
+    "getClientRects",
+  ).mockReturnValue(empty)
+
+  vi.spyOn(
+    Element.prototype,
+    "checkVisibility",
+  ).mockReturnValue(false)
+
+  expect(readEveryControlName(container)).toEqual(
+    HIDDEN_NAMES,
+  )
 })
 
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {

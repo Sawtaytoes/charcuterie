@@ -653,12 +653,56 @@ const getIsInClosedDetails = (
 }
 
 /**
- * A closed panel, which lays out nothing below it: `hidden`,
- * `display: none`, or `content-visibility: hidden`.
+ * A panel that lays out nothing below it: one closed by `hidden`,
+ * `display: none`, or `content-visibility: hidden`, or a
+ * `content-visibility: auto` region skipping its content offscreen.
+ * `child` is the node below it on the source's path.
  */
-const getIsUnlaidPanel = (element: Element) =>
-  getIsClosed(element) ||
-  readStyle(element).contentVisibility === "hidden"
+const getIsUnlaidPanel = (
+  element: Element,
+  child: Node | undefined,
+) => {
+  if (getIsClosed(element)) {
+    return true
+  }
+
+  const { contentVisibility } = readStyle(element)
+
+  return (
+    contentVisibility === "hidden" ||
+    (contentVisibility === "auto" &&
+      getIsSkipping(element, child))
+  )
+}
+
+/**
+ * Whether a `content-visibility: auto` region skips its content now: an
+ * element in it passes `checkVisibility`, and fails it once skipped
+ * content counts. A region with no element in it is judged by the
+ * viewport.
+ */
+const getIsSkipping = (
+  region: Element,
+  child: Node | undefined,
+) =>
+  readOncePerRead(region, "skipping", () => {
+    const inside =
+      child !== undefined && getIsElement(child)
+        ? child
+        : region.firstElementChild
+
+    if (
+      !inside ||
+      typeof inside.checkVisibility !== "function" ||
+      !inside.checkVisibility()
+    ) {
+      return !getIsInViewport(region)
+    }
+
+    return !inside.checkVisibility({
+      contentVisibilityAuto: true,
+    })
+  })
 
 /**
  * Whether a source under a closed panel, where the browser lays out
@@ -791,8 +835,9 @@ const readStyle = (element: Element) => {
  *   `getIsLaidOut` asks it: one in an SVG `defs` or `<switch>` branch
  *   the browser did not draw, one under a closed `<details>`, or
  *   light-DOM text a shadow root renders in no slot. Under a closed
- *   panel the control shares, nothing is laid out, so there layout is
- *   not asked, and a source under an SVG element is hidden.
+ *   panel the control shares, or an offscreen `content-visibility:
+ *   auto` region skipping its content, nothing is laid out, so there
+ *   the DOM decides, failing closed (see `getIsUndrawnWithoutLayout`).
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -842,8 +887,9 @@ export const getIsSourceExposed = (
     }
 
     // What the browser does not lay out is not shown, with one
-    // exception. Under a closed panel the control shares, nothing is
-    // laid out, so layout cannot tell, and only there what layout would
+    // exception. Under a closed panel the control shares, or an
+    // offscreen `content-visibility: auto` region skipping its content,
+    // nothing is laid out, so layout cannot tell, and only there what layout would
     // have caught is judged from the DOM, failing closed. With no layout
     // engine at all, nothing can be known to be shown.
     if (
@@ -852,9 +898,16 @@ export const getIsSourceExposed = (
         node.ownerDocument as Document,
       ) ||
         !elements.some(
-          (element) =>
+          (element, index) =>
             controlChain.has(element) &&
-            getIsUnlaidPanel(element),
+            getIsUnlaidPanel(
+              element,
+              index > 0
+                ? elements[index - 1]
+                : element === node
+                  ? undefined
+                  : node,
+            ),
         ) ||
         getIsUndrawnWithoutLayout(node, elements, roots))
     ) {

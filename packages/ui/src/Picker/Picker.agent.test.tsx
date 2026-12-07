@@ -478,6 +478,84 @@ test.each([{ panel: "visible" }, { panel: "hidden" }])(
   },
 )
 
+test("a picker and buttons below the fold, in a content-visibility: auto section that skips its content, keep their names, while SVG and a closed details there stay hidden", async () => {
+  const page = await renderForAgent(
+    <>
+      <div style={{ height: "5000px" }} />
+      <section style={{ contentVisibility: "auto" }}>
+        <Region />
+        <Button>Save draft</Button>
+        <Button>
+          <svg height="4" width="4">
+            <title>Icon title</title>
+            <rect height="4" width="4" />
+          </svg>{" "}
+          Icon action
+        </Button>
+        <Button>
+          <details>
+            <summary>Summary</summary>
+            Detail text
+          </details>{" "}
+          Details action
+        </Button>
+      </section>
+    </>,
+  )
+
+  // The section decides what it skips once a frame lays it out.
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const buttons = page.canvas.getAllByRole("button", {
+    hidden: true,
+  })
+
+  // Skipped: shown to `checkVisibility`, and not once skipped content
+  // counts.
+  for (const button of buttons) {
+    expect([
+      button.checkVisibility(),
+      button.checkVisibility({
+        contentVisibilityAuto: true,
+      }),
+    ]).toEqual([true, false])
+  }
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    choices: [CHOSEN],
+    value: "atlas",
+  })
+
+  expect(
+    readEntries(bridge).map(({ component, label }) => [
+      component,
+      label,
+    ]),
+  ).toEqual([
+    ["Picker", "Region"],
+    ["Button", "Save draft"],
+    ["Button", "Icon action"],
+    ["Button", "Summary Details action"],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, ["Region", "Save draft"]),
+  ).not.toMatch(/Icon title|Detail text/)
+
+  // Chromium leaves skipped content out of its tree: each name there
+  // is empty. The engine keeps what an agent needs to find below the
+  // fold.
+  for (const button of buttons) {
+    expect((await readChromiumText(button)).name).toBe("")
+  }
+
+  await page.unmount()
+})
+
 test("a disabled picker is disabled, and offers no action", async () => {
   const page = await renderForAgent(<Region isDisabled />)
 

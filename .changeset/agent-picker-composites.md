@@ -63,12 +63,15 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `aria-label` included, while a drawn `<use>` keeps its own. A `<title>` gives its own
   text, and nothing an element in it holds. A `<desc>` gives text only when a name points
   at it. Under a closed panel the control shares (`hidden`, `display: none`, or
-  `content-visibility: hidden`), nothing is laid out, so only there the DOM decides, failing
+  `content-visibility: hidden`), and in an offscreen `content-visibility: auto` region that
+  skips its content, nothing is laid out, so only there the DOM decides, failing
   closed: anything under SVG, anything in a closed `<details>` but its summary, an element no
   slot renders, and text a custom element, or an element with a child named for a slot,
   may render in no slot are hidden. **Behavior change:** in a DOM with no layout engine,
   such as jsdom, every agent name is empty and `hasHiddenText` is `true`, in a closed panel
-  or an open one. The content walk keeps its own stack,
+  or an open one. **Behavior change:** a control below the fold, in an offscreen
+  `content-visibility: auto` region, keeps its name, where Chromium's accessibility tree
+  gives it none. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
