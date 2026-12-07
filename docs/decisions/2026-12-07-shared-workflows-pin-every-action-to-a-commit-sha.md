@@ -19,8 +19,9 @@ An action in the same repository (`./...`) needs no pin. A Docker action needs a
 digest. `packages/ci/src/actionPins.test.js` enforces the form in `pnpm test`. It parses
 the YAML, so a flow mapping or a quoted key cannot hide a `uses`, and text in a `run:` block
 is never read as an action. A tag, a branch, a short SHA, a SHA with no tag comment, a YAML
-alias, or a merge key fails the test. The tag comment must be a YAML comment on the value's
-line, so a `#` inside a quoted value does not count.
+alias, or a merge key fails the test. The tag comment must be a one-word YAML comment
+directly after the value on its line, so a `#` inside a quoted value, prose, or one comment
+shared by two pins does not count.
 
 The first pins are the commits the tags named on 2026-12-07. Each one is the same commit on
 github.com and on data.forgejo.org, and every tag is lightweight:

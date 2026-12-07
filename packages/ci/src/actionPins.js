@@ -29,13 +29,17 @@ import {
 
 const SHA_PIN = /^[^@\s]+@[0-9a-f]{40}$/
 const DOCKER_PIN = /^docker:\/\/\S+@sha256:[0-9a-f]{64}$/
-const TAG_COMMENT = /^#\s*\S/
+// One word after the `#`: the tag. Prose is not a tag.
+const TAG_COMMENT = /^#\s*\S+\s*$/
+// Only closing brackets, commas, and spaces may sit between a value and its
+// tag comment, so one comment can never serve two pins on one line.
+const VALUE_TO_COMMENT_GAP = /^[\s,\]}]*$/
 const MERGE_TAG = "tag:yaml.org,2002:merge"
 
 /**
  * Why a `uses` value is refused, or `null` when it is accepted.
- * `hasTagComment` says whether a non-empty YAML comment follows the value
- * on the value's own line.
+ * `hasTagComment` says whether a one-word YAML comment directly follows the
+ * value on the value's own line.
  */
 export const unpinnedReason = (value, hasTagComment) => {
   if (typeof value !== "string" || !value.trim()) {
@@ -97,7 +101,7 @@ const usesNodes = (root) => {
   ]
 }
 
-// The offsets of every non-empty comment, from the parser's concrete syntax
+// The offsets of every one-word comment, from the parser's concrete syntax
 // tree. A `#` inside a quoted scalar is not a comment token.
 const commentOffsets = (text) => {
   const offsets = []
@@ -190,7 +194,10 @@ export const findUnpinnedUses = (name, text) => {
         comments.some(
           (offset) =>
             offset >= valueEnd &&
-            (lineEnd === -1 || offset < lineEnd),
+            (lineEnd === -1 || offset < lineEnd) &&
+            VALUE_TO_COMMENT_GAP.test(
+              text.slice(valueEnd, offset),
+            ),
         )
       const reason = unpinnedReason(
         isScalar(node) ? node.value : undefined,

@@ -141,6 +141,16 @@ describe(findUnpinnedUses, () => {
       "has no trailing '# <tag>' comment",
     ],
     [
+      "a SHA whose comment is prose, not a tag",
+      `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # fetch the entire history\n`,
+      "has no trailing '# <tag>' comment",
+    ],
+    [
+      "a SHA whose comment follows another key",
+      `jobs:\n  a:\n    steps:\n      - {uses: ${PIN}, name: x} # v4\n`,
+      "has no trailing '# <tag>' comment",
+    ],
+    [
       "a SHA with an empty comment",
       `jobs:\n  a:\n    steps:\n      - uses: ${PIN} #\n`,
       "has no trailing '# <tag>' comment",
@@ -192,6 +202,17 @@ describe(findUnpinnedUses, () => {
     ).toEqual([
       "case:4: uses a YAML merge key (<<), which can hide a `uses`; write the keys out",
       "case:4: uses a YAML alias (*v), which can hide a `uses`; write the value out",
+    ])
+  })
+
+  it("does not let one comment serve two pins on one line", () => {
+    expect(
+      findUnpinnedUses(
+        "case",
+        `jobs:\n  a:\n    steps: [{uses: ${PIN}}, {uses: ${PIN}}] # v4\n`,
+      ),
+    ).toEqual([
+      `case:3: is pinned but has no trailing '# <tag>' comment: ${PIN}`,
     ])
   })
 
