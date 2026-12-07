@@ -36,10 +36,14 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   element renders under a selector in the composed tree, as the engine's own mark checks read.
   It is for a composite whose part sits outside its anchor, such as a portaled panel. Call it
   only from a descriptor callback. Until a bridge exists it returns `true`.
-  `readAgentName(element, { excluding })` takes a new option: an element inside `element`
-  that the name leaves out whole, by identity, so none of its text is shown and none counts
-  as hidden. It is for a component's own decoration, such as a selected option's
-  `aria-hidden` check mark. New
+  `readAgentName(element, { excluding })` takes a new option: an element strictly inside
+  `element`, in the composed tree, that the name never reads, nor anything under it, by any
+  route: `element`'s content, an `aria-labelledby` target, or a `<label>`. None of its text is
+  shown, counts as hidden, withholds a value that spells it, or is checked again at the end
+  of the read. A target or label in it is dropped, and when every `aria-labelledby` target is
+  dropped, the name comes from the next source. Any other `excluding`, such as `element`
+  itself or an element outside it, excludes nothing. It is for a component's own decoration,
+  such as a selected option's `aria-hidden` check mark. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
   element, for a component that registers its own entry for it; call it from the entry's
   `getElement`; it throws outside an agent read. Inside a provider, `useNativeAgentControl`

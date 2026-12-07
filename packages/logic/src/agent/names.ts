@@ -485,8 +485,12 @@ const readDisplay = (element: Element) => {
 }
 
 type Walk = {
-  /** Skipped: the named control, inside one of its own labels. */
-  excluded: Element | null
+  /**
+   * Skipped, by identity, with all that renders under them: the named
+   * control, inside one of its own labels, and the element a caller
+   * excludes from a name.
+   */
+  excluded: readonly Element[]
   /**
    * Set when an attribute gave shown text, such as a descendant's
    * `aria-label` or an `<img>`'s `alt`: text that is not the label's
@@ -552,7 +556,7 @@ const readContent = (
 
   if (
     !getIsElement(node) ||
-    node === walk.excluded ||
+    walk.excluded.includes(node) ||
     SKIPPED_ELEMENTS.has(node.localName)
   ) {
     return { hidden: "", shown: "" }
@@ -704,7 +708,9 @@ type Naming = {
   element: Element
   /**
    * An element inside `element` that the name leaves out whole, by
-   * identity: no text of it is shown, and none counts as hidden.
+   * identity: no source in it or under it is read, so none of its text
+   * is shown, counts as hidden, or is checked again at the end of the
+   * read.
    */
   excluded?: Element
   /** The label elements the element's own component tracks for it. */
@@ -780,16 +786,38 @@ const getIsOwnTarget = (
   listLabels(element).includes(target) ||
   getIsInside(target, element, roots)
 
-/** The elements the element's `aria-labelledby` names, in order. */
-const listTargets = (element: Element) =>
-  (element.getAttribute("aria-labelledby") ?? "")
+/**
+ * Whether `source` is the excluded element or under it, in the composed
+ * tree: a source the name never reads.
+ */
+const getIsExcluded = (
+  source: Element,
+  { excluded, roots }: Naming,
+) =>
+  excluded !== undefined &&
+  getIsInside(source, excluded, roots)
+
+/**
+ * The elements the element's `aria-labelledby` names, in order, but
+ * none in the excluded element, which are never read.
+ */
+const listTargets = (naming: Naming) =>
+  (naming.element.getAttribute("aria-labelledby") ?? "")
     .split(/\s+/)
     .filter((id) => id !== "")
     .flatMap((id) => {
-      const target = findById(element, id)
+      const target = findById(naming.element, id)
 
-      return target ? [target] : []
+      return target && !getIsExcluded(target, naming)
+        ? [target]
+        : []
     })
+
+/** The element's `<label>` elements, but none in the excluded element. */
+const listOwnLabels = (naming: Naming) =>
+  listLabels(naming.element).filter(
+    (label) => !getIsExcluded(label, naming),
+  )
 
 /** A target's text: its `aria-label`, or else its content. */
 const readTarget = (target: Element, walk: Walk): Piece => {
@@ -817,11 +845,13 @@ const readTarget = (target: Element, walk: Walk): Piece => {
  * no source's privacy is decided.
  */
 const noteEachSource = (
-  { control, element, excluded, roots }: Naming,
+  naming: Naming,
   sources: Sources,
 ) => {
+  const { control, element, excluded, roots } = naming
+
   const walk: Walk = {
-    excluded: excluded ?? null,
+    excluded: excluded ? [excluded] : [],
     exposure: createExposure(control ?? element, roots),
     privacy: "none",
     sources,
@@ -833,7 +863,7 @@ const noteEachSource = (
     takeShown(piece, sources)
   }
 
-  for (const target of listTargets(element)) {
+  for (const target of listTargets(naming)) {
     note(readTarget(target, walk))
   }
 
@@ -847,13 +877,13 @@ const noteEachSource = (
     ),
   )
 
-  for (const label of listLabels(element)) {
+  for (const label of listOwnLabels(naming)) {
     sources.elements.add(label)
 
     note(
       readContent(
         label,
-        { ...walk, excluded: element },
+        { ...walk, excluded: [...walk.excluded, element] },
         true,
         0,
       ),
@@ -930,7 +960,7 @@ const walkName = (
   const exposure = createExposure(control ?? element, roots)
 
   const walk: Walk = {
-    excluded: naming.excluded ?? null,
+    excluded: naming.excluded ? [naming.excluded] : [],
     exposure,
     privacy: sources.isQuiet ? "none" : "own",
     sources,
@@ -987,7 +1017,7 @@ const walkName = (
 
   addAttribute(sources, element, "aria-labelledby")
 
-  const targets = listTargets(element)
+  const targets = listTargets(naming)
 
   if (targets.length > 0) {
     if (
@@ -1058,7 +1088,7 @@ const walkName = (
     }
   }
 
-  const labels = listLabels(element)
+  const labels = listOwnLabels(naming)
 
   if (labels.length > 0) {
     const provenance = { hasAttributeText: false }
@@ -1069,7 +1099,11 @@ const walkName = (
 
         return readContent(
           label,
-          { ...labelWalk, excluded: element, provenance },
+          {
+            ...labelWalk,
+            excluded: [...labelWalk.excluded, element],
+            provenance,
+          },
           true,
           0,
         )
@@ -1333,23 +1367,35 @@ const getIsDomElement = (
  * text was left out. Anything that is not a DOM element has no name,
  * and counts as hidden. Inside a read, it uses the read's closed roots,
  * logs every source, and the read checks each one again at its end.
- * `excluding`, a DOM element, is left out of it whole, by identity.
+ * `excluding`, a DOM element strictly inside `element` in the composed
+ * tree, is left out of it whole: no source that is it or under it is
+ * read, whether the name reaches it through `element`'s content, an
+ * `aria-labelledby` target, or a `<label>`. Anything else excludes
+ * nothing, so the name is read as without it.
  */
 export const readNameFromDom = (
   element: Element,
   excluding?: Element,
-): AgentName =>
-  getIsDomElement(element)
-    ? readName({
-        element,
-        ...(excluding !== undefined &&
-        getIsDomElement(excluding)
-          ? { excluded: excluding }
-          : {}),
-        labelParts: [],
-        roots: getReadRoots(),
-      })
-    : UNKNOWN_NAME
+): AgentName => {
+  if (!getIsDomElement(element)) {
+    return UNKNOWN_NAME
+  }
+
+  const roots = getReadRoots()
+
+  const isExcluding =
+    excluding !== undefined &&
+    getIsDomElement(excluding) &&
+    excluding !== element &&
+    getIsInside(excluding, element, roots)
+
+  return readName({
+    element,
+    ...(isExcluding ? { excluded: excluding } : {}),
+    labelParts: [],
+    roots,
+  })
+}
 
 /**
  * A control's own text, for a control the seam tracks: its name, read
@@ -1425,7 +1471,7 @@ const readPart = (
     const piece = readContent(
       part,
       {
-        excluded: null,
+        excluded: [],
         exposure,
         isTextOnly: true,
         privacy: "own",
@@ -1496,7 +1542,7 @@ const collectFragments = (
   const piece = readContent(
     element,
     {
-      excluded: null,
+      excluded: [],
       exposure: createExposure(element, roots),
       isAllPrivate: isAll,
       isEveryFragment: true,

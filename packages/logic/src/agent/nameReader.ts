@@ -55,12 +55,21 @@ export const installNameReader = (reader: NameReader) => {
  * A closed shadow root's slots are found through the roots its
  * region names: see `getShadowRoots` on `AgentRegion`.
  *
- * `excluding` is an element inside `element` that the name leaves out
- * whole, by identity, as if it were not there: none of its text is
- * shown, and none counts as hidden. It is for a component's own
- * decoration that Chromium leaves out of the name too, such as a
- * selected option's `aria-hidden` check mark, which would otherwise
- * make an option with no other text read as a hidden choice.
+ * `excluding` is an element strictly inside `element`, in the composed
+ * tree, that the name leaves out whole. The name never reads it, or
+ * any element or text under it, by any route: not through `element`'s
+ * content, not as an `aria-labelledby` target, and not as a `<label>`.
+ * So none of that text is shown, none counts as hidden, none is kept
+ * to withhold a value that spells it, and none is checked again at the
+ * end of the read. A target or label that is it or under it is
+ * dropped as if `element` did not name it; when every
+ * `aria-labelledby` target is dropped, the name comes from the next
+ * source, as with no `aria-labelledby`. Any other `excluding`, such as
+ * `element` itself or an element outside it, excludes nothing. It is
+ * for a component's own decoration that Chromium leaves out of the
+ * name too, such as a selected option's `aria-hidden` check mark,
+ * which would otherwise make an option with no other text read as a
+ * hidden choice.
  */
 export const readAgentName = (
   element: Element,

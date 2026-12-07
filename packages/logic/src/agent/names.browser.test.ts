@@ -234,11 +234,122 @@ test("an element it excludes is left out whole: its text is not shown, and its h
     }),
   ).toEqual({ hasHiddenText: false, text: "" })
 
-  // Something that is not a DOM element excludes nothing.
+  // Something that is not a DOM element excludes nothing, and nor does
+  // the named element itself, or an element outside it, even one its
+  // name borrows, which stays withheld whole.
   expect(
     readNameFromDom(textless, {} as unknown as Element),
   ).toEqual({ hasHiddenText: true, text: "" })
+
+  expect(readNameFromDom(textless, textless)).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+
+  const borrowing = mount(`
+    <button id="borrowing" aria-labelledby="borrowed">Save</button>
+    <span id="borrowed">Deploy</span>
+  `)
+
+  expect(
+    readNameFromDom(
+      find(borrowing, "#borrowing"),
+      find(borrowing, "#borrowed"),
+    ),
+  ).toEqual({ hasHiddenText: true, text: "" })
 })
+
+/**
+ * A button whose name could reach the excluded element through a
+ * source other than its content, each with the text `draft label`.
+ */
+const EXCLUDED_SOURCES = [
+  {
+    html: `<button id="subject" aria-labelledby="excluded"><span id="excluded" aria-label="draft label">✓</span>Save</button>`,
+    source:
+      "an aria-labelledby target that is the excluded element",
+  },
+  {
+    html: `<button id="subject" aria-labelledby="inside"><span id="excluded"><span id="inside">draft label</span></span>Save</button>`,
+    source: "an aria-labelledby target inside it",
+  },
+  {
+    html: `<button id="subject" aria-labelledby="inside"><span id="excluded"><span id="inside" aria-hidden="true">draft label</span></span>Save</button>`,
+    source:
+      "an aria-hidden aria-labelledby target inside it",
+  },
+  {
+    html: `<button id="subject"><span id="excluded"><label for="subject"><span aria-hidden="true">draft</span> label</label></span>Save</button>`,
+    source: "a <label> inside it, with hidden text",
+  },
+]
+
+test.each(EXCLUDED_SOURCES)(
+  "an excluded element is never read through $source: the name is the rest, with no hidden text, and an unrelated choice with its text stays visible",
+  ({ html }) => {
+    const container = mount(`
+    ${html}
+    <button id="other">draft label</button>
+  `)
+
+    const subject = find(container, "#subject")
+
+    const excluded = find(container, "#excluded")
+
+    expect(readNameFromDom(subject, excluded)).toEqual({
+      hasHiddenText: false,
+      text: "Save",
+    })
+
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    let name: AgentName | undefined
+
+    registry.register({
+      component: "Tabs",
+      getChoices: () => {
+        name = readNameFromDom(subject, excluded)
+
+        return [
+          { label: name.text, value: "save" },
+          {
+            label: readAgentName(find(container, "#other")),
+            value: "draft label",
+          },
+        ]
+      },
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "draft label",
+    })
+
+    const bridge = createAgentBridge(registry)
+
+    expect(bridge.snapshot()).toMatchObject([
+      {
+        choices: [
+          { label: "Save", value: "save" },
+          { label: "draft label", value: "draft label" },
+        ],
+        label: "Sections",
+        value: "draft label",
+      },
+    ])
+
+    expect(name).toEqual({
+      hasHiddenText: false,
+      text: "Save",
+    })
+
+    // The same read again, with nothing changed, is still whole.
+    expect(bridge.snapshot()).toMatchObject([
+      { value: "draft label" },
+    ])
+  },
+)
 
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
