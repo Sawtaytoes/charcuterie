@@ -200,6 +200,8 @@ type PageLog = {
   partSink: AgentElement[] | null
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
+  /** What the read asked the browser once, by source and question. */
+  memo: WeakMap<object, Map<string, unknown>>
   /** The closed roots the read's regions name, resolved once. */
   roots: readonly ShadowRoot[]
 }
@@ -269,6 +271,38 @@ export const toRootSetKey = (
 /** The running read's closed roots; none outside a read. */
 export const getReadRoots = (): readonly ShadowRoot[] =>
   log?.roots ?? []
+
+/**
+ * `compute`'s answer about `source`, asked once in a read: later asks
+ * in the same read reuse it, so a read asks the browser about each
+ * element once, however many sources sit under it. The end of the
+ * read checks each sample outside the read, so it always asks again.
+ * Outside a read, it computes each time.
+ */
+export const readOncePerRead = <Value>(
+  source: object,
+  question: string,
+  compute: () => Value,
+): Value => {
+  if (!log) {
+    return compute()
+  }
+
+  const answers =
+    log.memo.get(source) ?? new Map<string, unknown>()
+
+  log.memo.set(source, answers)
+
+  if (answers.has(question)) {
+    return answers.get(question) as Value
+  }
+
+  const answer = compute()
+
+  answers.set(question, answer)
+
+  return answer
+}
 
 /**
  * Keeps text a name left out because it was hidden, for the rest of
@@ -539,6 +573,7 @@ export const watchPage = <Value>(
     first: new Map(),
     hiddenTexts: new Set(),
     isInconsistent: false,
+    memo: new WeakMap(),
     others: new Map(),
     partSink: null,
     roots: [],

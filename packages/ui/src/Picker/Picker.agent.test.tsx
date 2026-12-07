@@ -10,7 +10,7 @@
  */
 
 import type { ReactNode } from "react"
-import { act, useState } from "react"
+import { act, createElement, useState } from "react"
 import { userEvent, within } from "storybook/test"
 import { expect, test } from "vitest"
 
@@ -423,6 +423,60 @@ test("a chosen option whose text is all hidden is a hidden choice: the value is 
 
   await page.unmount()
 })
+
+/**
+ * A label whose closed root, which no region names, renders one slot:
+ * the child assigned to it shows, and the bare text beside it does not.
+ */
+class ClosedLabel extends HTMLElement {
+  constructor() {
+    super()
+
+    this.attachShadow({ mode: "closed" }).innerHTML =
+      '<slot name="shown"></slot>'
+  }
+}
+
+if (!customElements.get("closed-label")) {
+  customElements.define("closed-label", ClosedLabel)
+}
+
+const MIXED_OPTIONS: readonly PickerOption[] = [
+  {
+    label: createElement(
+      "closed-label",
+      null,
+      createElement("span", { slot: "shown" }, "Slotted"),
+      "Non-slotted text",
+    ),
+    value: "mixed",
+  },
+  { label: "Beta", value: "beta" },
+]
+
+test.each([{ panel: "visible" }, { panel: "hidden" }])(
+  "a closed picker in a $panel panel never shows the chosen label's text no slot renders",
+  async ({ panel }) => {
+    const page = await renderForAgent(
+      <div hidden={panel === "hidden"}>
+        <Region options={MIXED_OPTIONS} value="mixed" />
+      </div>,
+    )
+
+    const bridge = page.bridge()
+
+    expect(findEntry(bridge, "Region")).toMatchObject({
+      choices: [{ label: "Slotted", value: "mixed" }],
+      value: "mixed",
+    })
+
+    expect(
+      await readEveryOutput(bridge, ["Region", "Slotted"]),
+    ).not.toContain("Non-slotted")
+
+    await page.unmount()
+  },
+)
 
 test("a disabled picker is disabled, and offers no action", async () => {
   const page = await renderForAgent(<Region isDisabled />)

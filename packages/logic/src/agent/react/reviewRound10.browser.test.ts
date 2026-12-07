@@ -11,7 +11,10 @@
 import type { ReactNode } from "react"
 import { createElement, useRef } from "react"
 import { expect, test } from "vitest"
-import { readChromiumText } from "../../../testHelpers/chromiumText.ts"
+import {
+  readChromiumText,
+  readChromiumTexts,
+} from "../../../testHelpers/chromiumText.ts"
 import { createAgentBridge } from "../createAgentBridge.ts"
 import type { AgentReadContext } from "../types.ts"
 import {
@@ -258,16 +261,14 @@ test("names and descriptions set words apart as Chromium's own does: by each ele
         : [],
     )
 
-  const chromium = await Promise.all(
-    [
+  // One batch: each protocol round trip is slow on a busy runner.
+  const chromium = (
+    await readChromiumTexts([
       ...document.querySelectorAll<HTMLButtonElement>(
         "button",
       ),
-    ].map(
-      async (button) =>
-        (await readChromiumText(button)).name,
-    ),
-  )
+    ])
+  ).map(({ name }) => name)
 
   expect(chromium).toEqual(BUTTONS.map(({ name }) => name))
 

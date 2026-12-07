@@ -5,6 +5,7 @@
  */
 
 import { afterEach, expect, test, vi } from "vitest"
+import { cdp } from "vitest/browser"
 
 import { readChromiumText } from "../../testHelpers/chromiumText.ts"
 
@@ -144,4 +145,39 @@ test("an element the page takes out of the document during the read throws, neve
   }, 0)
 
   await expect(read).rejects.toThrow()
+})
+
+test("an element the page takes out of the document during the last protocol round trip throws", async () => {
+  const button = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  button.textContent = "Save"
+
+  const session = cdp()
+
+  const send = session.send.bind(session)
+
+  let hasReadTree = false
+
+  // Every call after the accessibility tree is read takes the button
+  // out first, so the last round trip always runs without it.
+  vi.spyOn(session, "send").mockImplementation(
+    async (method, params) => {
+      if (hasReadTree) {
+        button.remove()
+      }
+
+      const result = await send(method, params)
+
+      hasReadTree ||=
+        method === "Accessibility.getPartialAXTree"
+
+      return result
+    },
+  )
+
+  await expect(readChromiumText(button)).rejects.toThrow()
+
+  expect(button.isConnected).toBe(false)
 })

@@ -12,7 +12,10 @@ import {
   test,
 } from "vitest"
 
-import { readChromiumText } from "../../testHelpers/chromiumText.ts"
+import {
+  readChromiumText,
+  readChromiumTexts,
+} from "../../testHelpers/chromiumText.ts"
 
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
@@ -1396,7 +1399,30 @@ test("light-DOM text a closed root no region names renders in no slot gives noth
   ).not.toContain("Draft")
 })
 
-test("a source is shown when the browser lays it out, for every display value, a closed details, and content-visibility, as in Chromium", async () => {
+/**
+ * Each option's name from the engine and from Chromium, read in one
+ * batch, since each protocol round trip is slow on a busy runner.
+ */
+const readNamesBothWays = async (container: ParentNode) => {
+  const options = [
+    ...container.querySelectorAll("[role=option]"),
+  ]
+
+  const chromium = await readChromiumTexts(options)
+
+  return {
+    chromium: options.map((option, index) => [
+      option.id,
+      chromium[index]?.name,
+    ]),
+    engine: options.map((option) => [
+      option.id,
+      readNameFromDom(option).text,
+    ]),
+  }
+}
+
+test("a source is shown when the browser lays it out, for every display value and at zero size, as in Chromium", async () => {
   const displays = [
     "inline",
     "block",
@@ -1419,15 +1445,39 @@ test("a source is shown when the browser lays it out, for every display value, a
     <div role="listbox">
       ${displays.map((display) => `<div id="display-${display}" role="option"><span style="display: ${display}">Draft</span> <span>Save</span></div>`).join("")}
       <div id="zero-size" role="option"><span style="display: inline-block; width: 0; height: 0; overflow: hidden">Draft</span> <span>Save</span></div>
+    </div>
+  `)
+
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(engine).toEqual(chromium)
+})
+
+test("a source is shown when the browser lays it out, for a closed or open details and content-visibility, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
       <div id="closed-details" role="option"><details><summary>Summary</summary>Draft <span>Draft</span></details> <span>Save</span></div>
       <div id="open-details" role="option"><details open><summary>Summary</summary>Draft</details> <span>Save</span></div>
       <div id="content-hidden" role="option"><div style="content-visibility: hidden">Draft</div> <span>Save</span></div>
       <div id="until-found" role="option"><div hidden="until-found">Draft</div> <span>Save</span></div>
-      <div id="nested-roots" role="option"><span>Save</span></div>
     </div>
     <div style="height: 5000px"></div>
     <div role="listbox">
       <div id="offscreen-auto" role="option"><div style="content-visibility: auto">Draft <span>Draft</span></div> <span>Save</span></div>
+    </div>
+  `)
+
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(engine).toEqual(chromium)
+})
+
+test("a source is shown when the browser lays it out, through nested open roots, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="nested-roots" role="option"><span>Save</span></div>
     </div>
   `)
 
@@ -1447,17 +1497,120 @@ test("a source is shown when the browser lays it out, for every display value, a
   }).innerHTML =
     `<i>Inner</i> <slot style="display: none"></slot>`
 
-  for (const option of container.querySelectorAll(
-    "[role=option]",
-  )) {
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(engine).toEqual(chromium)
+})
+
+test("a source the browser did not lay out stays hidden under an onscreen content-visibility: auto ancestor, which closes no panel, as in Chromium", async () => {
+  const container = mount(`
+    <div style="content-visibility: auto">
+      <div role="listbox">
+        <div id="details" role="option"><details><summary>Visible</summary>Hidden</details></div>
+      </div>
+    </div>
+  `)
+
+  const option = find(container, "#details")
+
+  // `content-visibility: auto` skips its content until a frame finds
+  // it near the viewport.
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  expect((await readChromiumText(option)).name).toBe(
+    "Visible",
+  )
+
+  expect(readNameFromDom(option)).toEqual({
+    hasHiddenText: true,
+    text: "Visible",
+  })
+})
+
+test("under a closed panel, anything under SVG is hidden: a source in an option, and an option in a foreignObject, drawn or not", () => {
+  const container = mount(`
+    <div hidden>
+      <div role="listbox">
+        <div id="inside" role="option"><svg><switch><g><rect width="10" height="10"></rect></g><foreignObject width="80" height="20"><span>Skipped branch</span></foreignObject></switch></svg> <span>Save</span></div>
+      </div>
+      <svg>
+        <switch>
+          <g><rect width="10" height="10"></rect></g>
+          <foreignObject width="80" height="20"><div role="listbox"><div id="skipped" role="option">Skipped branch</div></div></foreignObject>
+        </switch>
+        <foreignObject width="80" height="20"><div role="listbox"><div id="drawn" role="option">Drawn branch</div></div></foreignObject>
+      </svg>
+    </div>
+  `)
+
+  expect(
+    readNameFromDom(find(container, "#inside")),
+  ).toEqual({ hasHiddenText: true, text: "Save" })
+
+  for (const selector of ["#skipped", "#drawn"]) {
     expect([
-      option.id,
-      readNameFromDom(option).text,
+      selector,
+      readNameFromDom(find(container, selector)),
     ]).toEqual([
-      option.id,
-      (await readChromiumText(option)).name,
+      selector,
+      { hasHiddenText: true, text: "" },
     ])
   }
+})
+
+test("a title gives only its own text: an element inside it gives nothing, its aria-label included, as Chromium gives no aria-label there", async () => {
+  const container = mount(`
+    <svg id="icon" role="img" width="10" height="10"><title>Icon<g style="display: contents" aria-label="NestedHidden"></g></title><rect width="10" height="10"></rect></svg>
+    <svg id="deep" role="img" width="10" height="10"><title>Icon<g aria-label="NestedHidden"><g style="display: contents">Deeper</g></g></title><rect width="10" height="10"></rect></svg>
+  `)
+
+  // Chromium reads a title's text content, its elements' text included,
+  // and never their aria-label; the engine reads the title's own text
+  // alone, which is stricter.
+  for (const [selector, chromium] of [
+    ["#icon", "Icon"],
+    ["#deep", "IconDeeper"],
+  ]) {
+    const icon = find(container, selector)
+
+    expect([
+      selector,
+      (await readChromiumText(icon)).name,
+      readNameFromDom(icon).text,
+    ]).toEqual([selector, chromium, "Icon"])
+  }
+})
+
+test("a closed details gives nothing but its summary, a display: contents element's aria-label included, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="contents" role="option"><details><summary>Visible</summary><span style="display: contents" aria-label="Contents label">Draft</span></details> <span>Save</span></div>
+      <div id="nested" role="option"><details><summary>Visible</summary><div><span style="display: contents" aria-label="Contents label"></span></div></details> <span>Save</span></div>
+    </div>
+  `)
+
+  for (const selector of ["#contents", "#nested"]) {
+    const option = find(container, selector)
+
+    expect([
+      selector,
+      (await readChromiumText(option)).name,
+      readNameFromDom(option).text,
+    ]).toEqual([selector, "Visible Save", "Visible Save"])
+  }
+
+  // Under a closed panel too, with no layout to ask.
+  const panel = mount(`
+    <div hidden><div role="listbox"><div id="closed" role="option"><details><summary>Visible</summary><span aria-label="Contents label">Draft</span> Text</details> <span>Save</span></div></div></div>
+  `)
+
+  expect(readNameFromDom(find(panel, "#closed"))).toEqual({
+    hasHiddenText: true,
+    text: "Visible Save",
+  })
 })
 
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {

@@ -2163,7 +2163,35 @@ registers nothing.
      `getShadowRoots` now runs a second time at the end of each read, while the document's
      observer still watches, so a document change it makes then makes the read run again;
      the callback must have no side effects. The test helper that reads Chromium's name now
-     throws when the element leaves the document during its read. Before, the read took the check mark's `✓` for hidden text,
+     throws when the element leaves the document during its read. Each protocol round
+     trip is slow on a busy CI runner, so the helper now reads a batch of elements in two
+     round trips each, the accessibility node and then the node it describes, plus one or
+     two for the batch, where it took seven for each element; the largest Chromium
+     comparisons read one batch, and the layout comparison is three tests. The twelfth
+     review found that the no-layout fallback applied where layout could answer, such as
+     under an onscreen `content-visibility: auto` element, and let through what layout
+     would have hidden. Now the fallback applies only under a closed panel the control
+     shares, `hidden`, `display: none`, or `content-visibility: hidden`, and only after
+     layout has failed; there it fails closed on what layout would have caught: anything
+     under SVG, HTML in a `foreignObject` included; anything in a closed `<details>` but its
+     summary; an element no slot renders, which the browser gives no computed style; and
+     text whose parent may hold a closed root no region names, a custom element, or an
+     element with a child named for a slot or one with no computed style. A built-in
+     element with such a root, holding text alone, cannot be told apart from one with no
+     root, so there its text shows. In every case, laid out or not, text, a
+     `display: contents` element, and a `<title>` or `<desc>` are drawn only where the element
+     above them draws them: a closed `<details>` draws only its summary, an offscreen
+     `content-visibility: auto` element nothing, and a `<title>` or `<desc>` only its own
+     text, never an element inside it, where Chromium also reads that element's text. With no
+     layout engine at all, such as in jsdom, every source is hidden. Each read now asks the
+     browser about each element once, and keeps each element's live computed style, and a
+     text node's rect is measured once for each parent, since a parent renders all its text
+     or none, and not at all in a parent that cannot hold a shadow root. Reading 500 options
+     through a bridge, with its end-of-read check, took about 92 to 108 ms at `50903c4`, 155
+     to 176 ms at `ab71d62`, and 129 to 145 ms now; with an SVG title in each option, about
+     152 to 209, 220 to 244, and 201 to 232 ms. The rest is one text rect for each parent,
+     which finds light-DOM text no slot renders. The Chromium helper now checks that every
+     element is still in the document after its last round trip. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2367,7 +2395,17 @@ registers nothing.
      `chromiumTextHelper.browser.test.ts` checks that the helper throws when the element
      leaves the document during its read. All seven fail against `50903c4`. The test of a
      closed root no region names now expects its unslotted light-DOM text to be hidden,
-     where it read as shown. `Picker.test.tsx` checks that a `value` that matches no option
+     where it read as shown. `names.browser.test.ts` checks a closed `<details>` under an
+     onscreen `content-visibility: auto` ancestor; SVG under a closed panel, with an option
+     in a drawn and an undrawn `foreignObject`; an element inside a `<title>`; and a
+     `display: contents` element's `aria-label` in a closed `<details>`, open and under a
+     closed panel, each compared with Chromium where it gives a name.
+     `namesWithoutLayout.test.ts` runs in jsdom, and checks that every source is hidden
+     there, in a closed panel and an open one. `Picker.agent.test.tsx` checks a closed
+     picker, in a visible and a hidden panel, whose chosen label has text no slot renders.
+     `chromiumTextHelper.browser.test.ts` checks an element taken out of the document during
+     the helper's last round trip. All seven fail against `ab71d62`; the picker in a visible
+     panel passes there too. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

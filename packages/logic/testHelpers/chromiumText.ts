@@ -38,99 +38,125 @@ const getTopWindow = () => {
   return top as Window & Record<string, unknown>
 }
 
-/**
- * `element`'s backend node id, resolved from the element itself: it is
- * put under a key unique to this call on the top window, the protocol
- * evaluates that key to the object, and describes it. No attribute
- * marks it and nothing is searched, so the page can neither copy nor
- * spell its way to another element. The key is removed afterward.
- */
-const findBackendNodeId = async (element: Element) => {
-  const session = cdp()
+type ChromiumText = { description: string; name: string }
 
+type RemoteObject = { objectId?: string; subtype?: string }
+
+const send = <Result>(
+  method: string,
+  params: Record<string, unknown>,
+) => cdp().send(method, params) as Promise<Result>
+
+/**
+ * A remote handle on each element, resolved from the elements
+ * themselves: they are put under a key unique to this call on the top
+ * window, and the protocol evaluates that key. No attribute marks them
+ * and nothing is searched, so the page can neither copy nor spell its
+ * way to another element. The key is removed afterward. One element
+ * takes one round trip; more take two, since the protocol lists an
+ * array's items apart.
+ */
+const resolveObjectIds = async (
+  elements: readonly Element[],
+) => {
   const top = getTopWindow()
 
   const key = `__chromiumTextSubject_${crypto.randomUUID().replaceAll("-", "")}`
 
-  top[key] = element
+  const isOne = elements.length === 1
+
+  top[key] = isOne ? elements[0] : elements
 
   try {
-    const { exceptionDetails, result } =
-      (await session.send("Runtime.evaluate", {
-        expression: `globalThis.${key}`,
-      })) as {
-        exceptionDetails?: unknown
-        result: { objectId?: string; subtype?: string }
-      }
+    const { exceptionDetails, result } = await send<{
+      exceptionDetails?: unknown
+      result: RemoteObject
+    }>("Runtime.evaluate", {
+      expression: `globalThis.${key}`,
+      objectGroup: OBJECT_GROUP,
+    })
 
     if (
       exceptionDetails !== undefined ||
-      result.subtype !== "node" ||
       result.objectId === undefined
     ) {
       throw new Error(
-        "Chromium did not resolve the element",
+        "Chromium did not resolve the elements",
       )
     }
 
-    try {
-      const { node } = (await session.send(
-        "DOM.describeNode",
-        { objectId: result.objectId },
-      )) as { node: { backendNodeId: number } }
-
-      return node.backendNodeId
-    } finally {
-      // Best effort: the object may already be gone.
-      await session
-        .send("Runtime.releaseObject", {
-          objectId: result.objectId,
-        })
-        .catch(() => undefined)
+    if (isOne) {
+      return [toNodeObjectId(result)]
     }
+
+    const { result: properties } = await send<{
+      result: { name: string; value?: RemoteObject }[]
+    }>("Runtime.getProperties", {
+      objectId: result.objectId,
+      ownProperties: true,
+    })
+
+    return elements.map((_, index) =>
+      toNodeObjectId(
+        properties.find(
+          ({ name }) => name === String(index),
+        )?.value,
+      ),
+    )
   } finally {
     delete top[key]
   }
 }
 
 /**
- * Chromium's accessible name and description for `element`. Throws
- * when the element is not in the document, before or after the read,
- * when Chromium cannot
- * resolve it, or when Chromium gives it no node in its accessibility
- * tree: a name is never read from another element.
+ * The group every handle is made in. It is never released: a release
+ * is one more round trip for each read, and a test's few handles are
+ * gone with its page.
  */
-export const readChromiumText = (
-  element: Element,
-): Promise<{ description: string; name: string }> => {
-  // One read at a time: concurrent reads in one page share the
-  // protocol session, and gave one element's name for another.
-  const read = queue.then(() => readOne(element))
+const OBJECT_GROUP = "chromiumText"
 
-  queue = read.catch(() => undefined)
-
-  return read
-}
-
-let queue: Promise<unknown> = Promise.resolve()
-
-const readOne = async (
-  element: Element,
-): Promise<{ description: string; name: string }> => {
-  // A detached element has no place in the tree Chromium names.
-  if (!element.isConnected) {
-    throw new Error("The element is not in the document")
+const toNodeObjectId = (
+  object: RemoteObject | undefined,
+) => {
+  if (
+    object?.subtype !== "node" ||
+    object.objectId === undefined
+  ) {
+    throw new Error("Chromium did not resolve an element")
   }
 
-  const backendNodeId = await findBackendNodeId(element)
+  return object.objectId
+}
 
-  const { nodes } = (await cdp().send(
+/**
+ * One element's name and description, from its handle: the
+ * accessibility node the handle resolves to, then the node the handle
+ * describes, after the read. The two must be the same node, and the
+ * element must still be in the document.
+ */
+const readOne = async (
+  element: Element,
+  objectId: string,
+): Promise<ChromiumText> => {
+  const { nodes } = await send<{ nodes: AxNode[] }>(
     "Accessibility.getPartialAXTree",
-    {
-      backendNodeId,
-      fetchRelatives: false,
-    },
-  )) as { nodes: AxNode[] }
+    { fetchRelatives: false, objectId },
+  )
+
+  // The page runs while the protocol answers: an element it took out
+  // of the document meanwhile has no name to give.
+  const {
+    node: { backendNodeId },
+  } = await send<{ node: { backendNodeId: number } }>(
+    "DOM.describeNode",
+    { objectId },
+  )
+
+  if (!element.isConnected) {
+    throw new Error(
+      "The element left the document during the read",
+    )
+  }
 
   const own = nodes.find(
     ({ backendDOMNodeId }) =>
@@ -143,19 +169,72 @@ const readOne = async (
     )
   }
 
-  // The page runs while the protocol answers: an element it took out
-  // of the document meanwhile has no name to give.
-  if (
-    !element.isConnected ||
-    (await findBackendNodeId(element)) !== backendNodeId
-  ) {
-    throw new Error(
-      "The element left the document during the read",
-    )
-  }
-
   return {
     description: String(own.description?.value ?? ""),
     name: String(own.name?.value ?? ""),
   }
+}
+
+/**
+ * Chromium's accessible name and description for each element, in
+ * order, in as few protocol round trips as the protocol allows: two
+ * for each element, and one or two for the batch. Throws when an
+ * element is not in the document, before or after its read, when
+ * Chromium cannot resolve it, or when Chromium gives it no node in its
+ * accessibility tree: a name is never read from another element.
+ */
+export const readChromiumTexts = (
+  elements: readonly Element[],
+): Promise<ChromiumText[]> => {
+  // One batch at a time: concurrent reads in one page share the
+  // protocol session, and gave one element's name for another.
+  const read = queue.then(async () => {
+    // A detached element has no place in the tree Chromium names.
+    if (!elements.every(({ isConnected }) => isConnected)) {
+      throw new Error("An element is not in the document")
+    }
+
+    if (elements.length === 0) {
+      return []
+    }
+
+    const objectIds = await resolveObjectIds(elements)
+
+    const texts: ChromiumText[] = []
+
+    for (const [index, element] of elements.entries()) {
+      texts.push(
+        await readOne(element, objectIds[index] as string),
+      )
+    }
+
+    // After the last round trip: an element the page took out of the
+    // document during a later element's read has no name to give.
+    if (!elements.every(({ isConnected }) => isConnected)) {
+      throw new Error(
+        "An element left the document during the read",
+      )
+    }
+
+    return texts
+  })
+
+  queue = read.catch(() => undefined)
+
+  return read
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/** `readChromiumTexts` for one element. */
+export const readChromiumText = async (
+  element: Element,
+): Promise<ChromiumText> => {
+  const [text] = await readChromiumTexts([element])
+
+  if (!text) {
+    throw new Error("Chromium read nothing")
+  }
+
+  return text
 }
