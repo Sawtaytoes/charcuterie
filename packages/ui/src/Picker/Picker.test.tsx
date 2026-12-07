@@ -12,8 +12,8 @@ import { test } from "vitest"
 import { expectNoAxeViolations } from "../expectNoAxeViolations.testHelpers.ts"
 import { mountStory } from "../mountStory.testHelpers.ts"
 import { expectAgentDrivable } from "../testing/index.ts"
-import { Picker } from "./Picker.tsx"
 import * as stories from "./Picker.stories.tsx"
+import { Picker } from "./Picker.tsx"
 
 const {
   AllStates,
@@ -237,8 +237,16 @@ const RegionHarness = ({
 }
 
 test.each([
-  { expected: "Atlas", isAccepting: false, parent: "ignores" },
-  { expected: "Beta", isAccepting: true, parent: "accepts" },
+  {
+    expected: "Atlas",
+    isAccepting: false,
+    parent: "ignores",
+  },
+  {
+    expected: "Beta",
+    isAccepting: true,
+    parent: "accepts",
+  },
 ])(
   "a choice the parent $parent shows $expected on the trigger, and as the selected and focused option when the list reopens",
   async ({ expected, isAccepting }) => {

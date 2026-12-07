@@ -459,10 +459,18 @@ const bridge = createAgentBridge(registry)
   now or read differently twice, throws the read away. The computation ships with the
   engine and is installed by `createAgentBridge`, so until a bridge exists the text is
   `""` and counts as hidden, and a page with no bridge does not pay for it.
+- **`readAgentMark(element, selectors)`** says whether `element`, or an element it
+  renders under in the composed tree, matches `selectors`, as the engine's own mark
+  checks read: across shadow roots, through slots, and up through a same-origin frame.
+  It is for a composite whose part sits outside its anchor, such as a portaled panel:
+  the part's own `data-agent-hidden` or `data-agent-secret` mark is not the anchor's.
+  Call it only from a descriptor callback. Until a bridge exists it returns `true`, so
+  a check such as `inert` fails closed.
 
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
 nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s
-`Tabs`, `SegmentedControl`, `RadioGroup`, and `Accordion` register through this seam.
+`Tabs`, `SegmentedControl`, `RadioGroup`, `Accordion`, `Picker`, `CatalogPicker`, and its
+DOM-owned controls register through this seam.
 Render the provider from the first render: adding or removing it above a component that
 is already mounted remounts the content its agent places own, such as a `Tabs` panel.
 

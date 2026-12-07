@@ -47,7 +47,10 @@ const createTracker = (
   let attached: Element | undefined
 
   return (element: Element | null): undefined => {
-    if (attached !== undefined && map.get(key) === attached) {
+    if (
+      attached !== undefined &&
+      map.get(key) === attached
+    ) {
       map.delete(key)
     }
 
@@ -123,9 +126,14 @@ export const readPickerAgentLink = (
 export const withAgentRef = <Instance extends Element>(
   ref: Ref<Instance> | undefined,
   tracker: (element: Element | null) => undefined,
-): ((element: Instance | null) => (() => void) | undefined) =>
+): ((
+  element: Instance | null,
+) => (() => void) | undefined) =>
   ref
-    ? mergeRefs(ref as MergeableRef, tracker as MergeableRef)
+    ? mergeRefs(
+        ref as MergeableRef,
+        tracker as MergeableRef,
+      )
     : tracker
 
 type MergeableRef = Parameters<typeof mergeRefs>[0]
@@ -208,9 +216,10 @@ export const describePicker = ({
 
       const choices: AgentChoice[] = []
 
-      for (const { isDisabled, value: member } of isPanelShown
-        ? members
-        : []) {
+      for (const {
+        isDisabled,
+        value: member,
+      } of isPanelShown ? members : []) {
         const element = link.choices.get(member)
 
         if (element) {
@@ -232,7 +241,9 @@ export const describePicker = ({
         choices.push(
           toRenderedChoice({
             isDisabled: chosen.isDisabled,
-            name: readElementName(link.elements.get("value")),
+            name: readElementName(
+              link.elements.get("value"),
+            ),
             value,
           }),
         )

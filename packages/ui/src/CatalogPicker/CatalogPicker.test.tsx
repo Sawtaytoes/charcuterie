@@ -1620,8 +1620,16 @@ const ModelHarness = ({
 }
 
 test.each([
-  { expected: "Alpha", isAccepting: false, parent: "ignores" },
-  { expected: "Beta", isAccepting: true, parent: "accepts" },
+  {
+    expected: "Alpha",
+    isAccepting: false,
+    parent: "ignores",
+  },
+  {
+    expected: "Beta",
+    isAccepting: true,
+    parent: "accepts",
+  },
 ])(
   "a choice the parent $parent shows $expected on the trigger, and as the chosen and active row when the panel reopens",
   async ({ expected, isAccepting }) => {

@@ -251,13 +251,14 @@ export const CatalogPicker = ({
    */
   const [session, setSession] = useState(0)
 
-  const { getState, hide, isVisible, toggle } = useVisibility({
-    onChange: (isNextVisible) => {
-      if (isNextVisible) {
-        setSession((previous) => previous + 1)
-      }
-    },
-  })
+  const { getState, hide, isVisible, toggle } =
+    useVisibility({
+      onChange: (isNextVisible) => {
+        if (isNextVisible) {
+          setSession((previous) => previous + 1)
+        }
+      },
+    })
 
   const isOpen = isVisible && !isDisabled
 
@@ -351,7 +352,9 @@ export const CatalogPicker = ({
           toggle()
         }}
         ref={
-          link ? withAgentRef(ref, link.track("trigger")) : ref
+          link
+            ? withAgentRef(ref, link.track("trigger"))
+            : ref
         }
         size={size}
         type="button"

@@ -243,8 +243,16 @@ test("an open picker's choices are the rows its panel renders, each named as Chr
 })
 
 test.each([
-  { expected: "atlas", isAccepting: false, parent: "ignores" },
-  { expected: "beta", isAccepting: true, parent: "accepts" },
+  {
+    expected: "atlas",
+    isAccepting: false,
+    parent: "ignores",
+  },
+  {
+    expected: "beta",
+    isAccepting: true,
+    parent: "accepts",
+  },
 ])(
   "the value is the one the caller accepted: a parent that $parent a choice reads $expected",
   async ({ expected, isAccepting }) => {
@@ -274,7 +282,8 @@ test.each([
 
     expect(entry.choices).toEqual([
       {
-        label: expected === "atlas" ? "Harbor Atlas" : "Beta",
+        label:
+          expected === "atlas" ? "Harbor Atlas" : "Beta",
         value: expected,
       },
     ])
@@ -283,10 +292,7 @@ test.each([
   },
 )
 
-test.each([
-  { state: "closed" },
-  { state: "open" },
-])(
+test.each([{ state: "closed" }, { state: "open" }])(
   "a static $state page reads the same three times, one pass each",
   async ({ state }) => {
     const page = await renderForAgent(PAGE)

@@ -2039,6 +2039,115 @@ parts of phase 5. None of it changes a decision.
      snapshot over real queries. It catches the same ambiguity in a few milliseconds, where
      a page of 102 entries took up to 6 s on CI; the test beside it still reads a real cap.
 
+## What changed when phase 5c was built
+
+Phase 5c registers `Picker` and `CatalogPicker` as composites. It reads and registers only:
+no verb acts until phase 7. Row scopes and `DataTable`'s `getRowLabel` (5d), and the
+source-rule acceptance check and the consumer measurement (5e), are later parts of phase 5.
+None of it changes a decision. It replaces phase 5b's interim rule that a picker's trigger
+registers nothing.
+
+1. **Each picker is one `singlePicker` entry, owned by its caller.**
+
+   | Field | `Picker` | `CatalogPicker` |
+   | --- | --- | --- |
+   | Component | `Picker` | `CatalogPicker` |
+   | Anchor | the trigger | the trigger |
+   | Name | its `label` prop | its `label` prop |
+   | Value | its `value` prop, or `null` when no option matches it | its `value` prop, or `null` when no item matches it |
+   | Choices while open | each option the list renders, named by the option's own element | each row the panel renders, named by the row's own element: its label, its description, and its group |
+   | Choices while closed | the chosen option, named by the text the trigger shows | the chosen item, named by the text the trigger shows: its label |
+   | Actions | `setValue` | `setValue` |
+
+   - **The trigger is the anchor.** It stays mounted while the panel opens and closes. The
+     entry takes its marks and its disabled state from it: `disabled`, `aria-disabled`, or
+     `inert` above it.
+   - **The trigger's name never names the entry.** It is `"<label>: <chosen>"`, so it says
+     the chosen value. The entry is named by the author's `label`, and the chosen value
+     reaches the output only as the value and a choice, under choice policy and the output
+     projection. The trigger's text is read as a choice, from the trigger's own content, and
+     never as free text: a chosen member whose text is all hidden is a hidden choice, and the
+     value is withheld.
+   - **A chosen member the panel does not render is still a choice.** A closed panel renders
+     no members, and an open `CatalogPicker` renders only the rows of the tab it shows. In
+     both cases the chosen choice is named by the text the trigger shows, after the members
+     the panel renders. So a closed `CatalogPicker`'s one choice is its label alone, while the
+     same item's row is named by its label, its description, and its group.
+   - **The portaled panel anchors its own part.** It does not render under the trigger, so
+     the trigger's marks are not its marks. A panel under `data-agent-hidden` gives no
+     members, and the chosen choice comes from the trigger. A panel under
+     `data-agent-secret` makes the whole entry secret, as a composite's part does. The engine
+     keeps a secret's text for the entry after the mark is gone, as it does for any secret.
+     `readAgentMark`, now exported from `@charcuterie/logic/agent/react`, reads the panel's
+     marks in the composed tree, as the engine's own checks do.
+   - **Phase 5b's rules hold.** Every name and choice comes from the picker's own elements,
+     held by ref: the trigger, the text on it that shows the chosen value, the panel, and each
+     rendered member. A choice that spells a secret field's error is withheld, and so is the
+     value it names.
+2. **Not `AgentCompositeScope`.** A picker builds its one entry with `useBuiltAgentEntry`
+   and holds its elements in a small link of its own, `pickerAgent.ts`. The link is kept in
+   a `WeakMap` keyed by the picker's visibility core's `getState`, which the core makes once
+   for its life, so a picker needs no new hook, and two pickers in one composite never share
+   a link. `AgentCompositeScope` was not used for three reasons:
+   - it imports the live descriptor, which would add size to a page with no provider;
+   - it would collect `CatalogPicker`'s own search field and rail as parts;
+   - a standalone `Listbox` would need a hook to register its panel.
+3. **The list shows the accepted value.** Inside `Picker`, the `Listbox` reads the picker's
+   `value` prop through `ListboxPickerContext`, for the selected option and for the option
+   it opens on. Before, the list kept its own selection after a click. So when a parent
+   ignored a choice, the trigger showed the old value, while the reopened list showed the
+   ignored one as selected and focused it. Now the trigger, the selected option, and the
+   focused option all show the value the parent accepted. A standalone `Listbox` reads no
+   context and keeps its behavior: its `selectedValue` seeds the selection. `CatalogPicker`
+   already rendered from `value`; its accept and ignore tests pass on master too, and guard
+   that behavior.
+4. **No provider, no new work.** Outside a provider, each picker calls `useBuiltAgentEntry`
+   once a render, with a builder the seam never calls. It calls no control hook for its
+   trigger, makes no link, and sets no ref callback of its own. The trigger keeps the
+   overlay's ref and passes the caller's `ref` through, the value text has no ref, and no
+   element is written into a map. `Listbox` reads one context more for every caller. The
+   trigger renders through `renderButtonElement`, a new export of `Button.tsx`: the same
+   `<button>` as `useButtonElement` with no hook, so the trigger no longer calls
+   `useAgentControl`. The exact type of `useButtonElement` is unchanged. A server render
+   inside a provider registers nothing and sets no ref.
+5. **Measured cost.** `benchmarks/agent/size/pickers.html` is a new screen with a `Picker`
+   and a `CatalogPicker`, with no provider. The figures are from
+   `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`. The phase 5b figures
+   for the new screen come from the same build with phase 5b's six `ui` files restored, which
+   also reproduces phase 5b's settings and controls figures exactly.
+
+   | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
+   | --- | --- | --- | --- |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 318,775 bytes, 100,512 gzip | +572 gzip |
+   | Controls | 247,923 bytes, 77,324 gzip | 247,940 bytes, 77,332 gzip | +8 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 310,919 bytes, 99,073 gzip | +844 gzip |
+
+   The cost is the pickers' builder and link, which ship with the component, and the name
+   helpers they import. A one-off read of 500 closed pickers inside a provider took a median
+   of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
+   on the same run, in Chromium at the wide viewport.
+6. **Tests.**
+   - `Picker.agent.test.tsx` and `CatalogPicker.agent.test.tsx` cover the entry, closed and
+     open; each open choice's label against Chromium's own name for its element, and the
+     trigger's Chromium name, in all four viewports; a secret region; a hidden region; the
+     panel's own hidden and secret marks; a hidden chosen choice; a disabled picker; three
+     reads of a static page, one pass each; and the value an accepting and an ignoring
+     parent leave.
+   - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
+     bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
+     list's selected and focused option, and an accepting parent the new one.
+   - Three `Field.agent.test.tsx` tests, which name a field by a picker's trigger, now also
+     expect the picker's own entry, named by its own label. The fields' names are still
+     withheld whole. In the one with a plain `Size` picker, that picker's own choice is no
+     longer expected to be missing from every output, only from the fields' entries, since it
+     is now the picker's own choice to show.
+   - `agentOptOut.test.tsx`'s picker test now expects one `useBuiltAgentEntry` call a render
+     and no `useAgentControl` call. `agentOwnSources.test.tsx` and the server render test
+     cover both pickers.
+   - `phase5cConsumer.tsx` pins `readAgentMark`, `renderButtonElement`, the new optional
+     props, and `ListboxPickerContext` against this head alone. The three earlier fixtures
+     compile against this head, and against the published 2.17.0 and 4.33.0.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and

@@ -38,7 +38,10 @@ const REGIONS: readonly PickerOption[] = [
   { label: "Gamma", value: "gamma" },
 ]
 
-const CHOSEN = { label: "Harbor Atlas 7731", value: "atlas" }
+const CHOSEN = {
+  label: "Harbor Atlas 7731",
+  value: "atlas",
+}
 
 const EVERY_CHOICE = [
   CHOSEN,
@@ -193,8 +196,16 @@ test("an open picker's choices are its rendered options, each named as Chromium 
 })
 
 test.each([
-  { expected: "atlas", isAccepting: false, parent: "ignores" },
-  { expected: "beta", isAccepting: true, parent: "accepts" },
+  {
+    expected: "atlas",
+    isAccepting: false,
+    parent: "ignores",
+  },
+  {
+    expected: "beta",
+    isAccepting: true,
+    parent: "accepts",
+  },
 ])(
   "the value is the one the caller accepted: a parent that $parent a choice reads $expected",
   async ({ expected, isAccepting }) => {
@@ -219,17 +230,16 @@ test.each([
     expect(entry.value).toBe(expected)
 
     expect(entry.choices).toEqual(
-      EVERY_CHOICE.filter(({ value }) => value === expected),
+      EVERY_CHOICE.filter(
+        ({ value }) => value === expected,
+      ),
     )
 
     await page.unmount()
   },
 )
 
-test.each([
-  { state: "closed" },
-  { state: "open" },
-])(
+test.each([{ state: "closed" }, { state: "open" }])(
   "a static $state page reads the same three times, one pass each",
   async ({ state }) => {
     const page = await renderForAgent(PAGE)
@@ -375,7 +385,10 @@ const PRIVATE_OPTIONS: readonly PickerOption[] = [
 
 test("a chosen option whose text is all hidden is a hidden choice: the value is withheld, open or closed, and nothing spells it", async () => {
   const page = await renderForAgent(
-    <Region options={PRIVATE_OPTIONS} value="private-record" />,
+    <Region
+      options={PRIVATE_OPTIONS}
+      value="private-record"
+    />,
   )
 
   const bridge = page.bridge()

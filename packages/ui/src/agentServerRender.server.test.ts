@@ -20,8 +20,8 @@ import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
 import { Button } from "./Button/Button.tsx"
-import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
+import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import type { FieldProps } from "./Field/Field.tsx"
 import { Field } from "./Field/Field.tsx"
@@ -219,7 +219,11 @@ test("inside a provider, the development server renderer renders phase 5c's Pick
       createElement(CatalogPicker, {
         groups: [{ id: "one", label: "Provider One" }],
         items: [
-          { groupId: "one", label: "Gamma", value: "gamma" },
+          {
+            groupId: "one",
+            label: "Gamma",
+            value: "gamma",
+          },
         ],
         label: "Model",
         onChange: () => undefined,
