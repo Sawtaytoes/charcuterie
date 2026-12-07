@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
-import { findUnpinnedUses } from "./actionPins.js"
+import {
+  findUnpinnedUses,
+  isTagName,
+} from "./actionPins.js"
 
 const workflowsDirectory = new URL(
   "../../../.github/workflows/",
@@ -38,6 +41,38 @@ describe("the shared workflows", () => {
   )
 })
 
+describe(isTagName, () => {
+  it.each([
+    "v4",
+    "v4.1.2",
+    "workflows-v1",
+    "release/stable-4",
+  ])("accepts %s", (name) => {
+    expect(isTagName(name)).toBe(true)
+  })
+
+  it.each([
+    "?",
+    "v4..v5",
+    "v4^",
+    "a:b",
+    "a*",
+    "a[1]",
+    "a\\b",
+    "a@{1}",
+    "a/",
+    "/a",
+    "a//b",
+    ".a",
+    "a/.b",
+    "a.",
+    "a.lock",
+    "a/b.lock/c",
+  ])("refuses %j", (name) => {
+    expect(isTagName(name)).toBe(false)
+  })
+})
+
 describe(findUnpinnedUses, () => {
   it.each([
     `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # v4\n`,
@@ -51,6 +86,8 @@ describe(findUnpinnedUses, () => {
     // Text in a run block or a comment is not an action.
     "jobs:\n  a:\n    steps:\n      - run: |\n          cat <<EOF\n          uses: actions/checkout@v4\n          EOF\n",
     'jobs:\n  a:\n    steps:\n      # uses: actions/checkout@v4\n      - run: "echo uses: x"\n',
+    // A tag name need not be SemVer.
+    `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # release/stable-4\n`,
     // A comment inside a flow mapping, still on the value's line.
     `jobs:\n  a:\n    steps:\n      - {uses: ${PIN}, # v4\n         name: x}\n`,
     // A quoted "<<" is an ordinary key, not a merge.
@@ -148,6 +185,16 @@ describe(findUnpinnedUses, () => {
     [
       "a SHA whose comment follows another key",
       `jobs:\n  a:\n    steps:\n      - {uses: ${PIN}, name: x} # v4\n`,
+      "has no trailing '# <tag>' comment",
+    ],
+    [
+      "a SHA whose comment is not a tag name",
+      `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # ?\n`,
+      "has no trailing '# <tag>' comment",
+    ],
+    [
+      "a SHA whose comment is a range, not a tag name",
+      `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # v4..v5\n`,
       "has no trailing '# <tag>' comment",
     ],
     [

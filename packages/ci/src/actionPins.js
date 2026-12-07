@@ -30,11 +30,28 @@ import {
 const SHA_PIN = /^[^@\s]+@[0-9a-f]{40}$/
 const DOCKER_PIN = /^docker:\/\/\S+@sha256:[0-9a-f]{64}$/
 // One word after the `#`: the tag. Prose is not a tag.
-const TAG_COMMENT = /^#\s*\S+\s*$/
+const TAG_COMMENT = /^#\s*(\S+)\s*$/
 // Only closing brackets, commas, and spaces may sit between a value and its
 // tag comment, so one comment can never serve two pins on one line.
 const VALUE_TO_COMMENT_GAP = /^[\s,\]}]*$/
 const MERGE_TAG = "tag:yaml.org,2002:merge"
+
+// The rules `git check-ref-format` applies to a tag name: no `..`, `@{`,
+// control characters, space, or `~^:?*[\`; no empty, dot-led,
+// or `.lock` path component; no trailing `.` or `/`.
+const INVALID_REF_TEXT =
+  /\.\.|@\{|[\u0000-\u0020\u007f~^:?*[\\]/
+export const isTagName = (name) =>
+  !INVALID_REF_TEXT.test(name) &&
+  !name.endsWith(".") &&
+  name
+    .split("/")
+    .every(
+      (part) =>
+        part !== "" &&
+        !part.startsWith(".") &&
+        !part.endsWith(".lock"),
+    )
 
 /**
  * Why a `uses` value is refused, or `null` when it is accepted.
@@ -101,7 +118,7 @@ const usesNodes = (root) => {
   ]
 }
 
-// The offsets of every one-word comment, from the parser's concrete syntax
+// The offsets of every comment that is one valid tag name, from the parser's concrete syntax
 // tree. A `#` inside a quoted scalar is not a comment token.
 const commentOffsets = (text) => {
   const offsets = []
@@ -118,7 +135,9 @@ const commentOffsets = (text) => {
       node.type === "comment" &&
       typeof node.offset === "number"
     ) {
-      if (TAG_COMMENT.test(node.source)) {
+      const tag = TAG_COMMENT.exec(node.source)?.[1]
+
+      if (tag !== undefined && isTagName(tag)) {
         offsets.push(node.offset)
       }
       return
