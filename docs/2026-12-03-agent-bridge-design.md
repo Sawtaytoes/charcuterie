@@ -2198,16 +2198,25 @@ registers nothing.
      The tests for both now run in Chromium, and `jsdom` is no longer a dependency. A
      `content-visibility: auto` region that skips its content hides every source in it, as
      Chromium's accessibility tree does. Text, or a `display: contents` element, directly in
-     such a region has no box to ask, so the first element in the region with a box answers
+     such a region has no box to ask, so the first element with a box that the region
+     renders, through `display: contents` elements, filled slots, and open roots, answers
      for it: the region skips when that element passes `checkVisibility()` and fails
-     `checkVisibility({ contentVisibilityAuto: true })`. A region with no such element is
-     judged as Chromium lays one out, within one viewport's width and height of the
-     viewport; before, only one in the viewport drew such text, so text in a
-     `display: contents` element just below the fold was hidden where Chromium showed it.
+     `checkVisibility({ contentVisibilityAuto: true })`. Before, only a region in the
+     viewport drew such text, so text in a `display: contents` element just below the fold
+     was hidden where Chromium showed it. A region that renders no such element cannot be
+     asked, so it counts as skipping, and its text is hidden, bare or in `display: contents`
+     elements, onscreen too, where Chromium shows it. The fourteenth review found that a
+     guess from the viewport, within one viewport's width and height of it, as Chromium
+     lays regions out, showed text that a clipping element above the region, an
+     `overflow: clip` or `overflow: auto` element or another region, kept Chromium from
+     laying out; only the browser knows every clip, so the guess is gone.
      Each protocol round trip took about 0.6 to 1 s on CI, so the Chromium helper now sends
      every element's round trips in a batch at once, and the slowest parity tests, the
      words-apart one and the display-values one, which took up to 22 and 19.6 s there, are
-     each split in two or four. Before, the read took the check mark's `✓` for hidden text,
+     each split in two or four. The Chromium helper's deep-page tests built 4,200 nested
+     slots and took up to 19.5 s on CI; `DOM.getDocument` already fails past about 135
+     levels, so they build 300, and each checks that `DOM.getDocument` fails for its page.
+     The deep-content name test is split in three. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2429,7 +2438,13 @@ registers nothing.
      `c47da6c`. `names.browser.test.ts` checks text in a `display: contents` wrapper, a
      nested one, and a plain one, and bare text, in a `content-visibility: auto` region
      onscreen, just below the fold, and far below it, against Chromium; it fails against
-     `c47da6c`. The test of a window with no layout fails against `ab71d62`; the test of a
+     `c47da6c`. It now expects text in a region with no element with a box, bare or in
+     `display: contents` wrappers, to be hidden, where Chromium shows it. Another test
+     checks text alone in a region an `overflow: clip` element, an `overflow: auto` element,
+     or another region clips out, against Chromium; it fails against `19e8258`. Another
+     checks a region in a shadow root that renders an element through its slot, onscreen
+     and far below, against Chromium; it passes at `19e8258`, which guessed from the
+     viewport, and fails when the search does not follow the slot. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

@@ -962,7 +962,7 @@ const mountNestedSpans = (count: number) => {
   return { button, innermost: current }
 }
 
-test("content hundreds or thousands of levels deep is read whole, as in Chromium, and an excluded element past an old limit makes nothing hidden", async () => {
+test("content hundreds of levels deep is read whole, as in Chromium", async () => {
   const shallow = mountNestedSpans(512)
 
   expect(readNameFromDom(shallow.button)).toEqual({
@@ -973,15 +973,18 @@ test("content hundreds or thousands of levels deep is read whole, as in Chromium
   expect(
     (await readChromiumText(shallow.button)).name,
   ).toBe("Prefix Deep Save")
+})
 
-  // The walk keeps its own stack, so the call stack is no limit.
+test("content thousands of levels deep is read whole: the walk keeps its own stack, so the call stack is no limit", () => {
   expect(
     readNameFromDom(mountNestedSpans(4000).button),
   ).toEqual({
     hasHiddenText: false,
     text: "Prefix Deep Save",
   })
+})
 
+test("an excluded element past an old limit of 512 levels makes nothing hidden", () => {
   const excluded = mountNestedSpans(513)
 
   expect(
@@ -1583,7 +1586,7 @@ const mountRegions = (where: string) =>
     )
     .join("")}</div>`
 
-test("text in a display: contents wrapper in a content-visibility: auto region is drawn wherever the region lays out its content, onscreen or near it, as in Chromium, and hidden where it skips", async () => {
+test("text in a content-visibility: auto region is drawn wherever the region lays out its content, onscreen or near it, as in Chromium, when an element with a box in the region can say so; text with none to ask, bare or in display: contents wrappers, is hidden", async () => {
   const container = mount(`
     ${mountRegions("onscreen")}
     <div style="height: ${innerHeight + 40}px"></div>
@@ -1601,15 +1604,114 @@ test("text in a display: contents wrapper in a content-visibility: auto region i
   const { chromium, engine } =
     await readNamesBothWays(container)
 
-  expect(engine).toEqual(chromium)
-
-  expect(engine).toEqual(
+  const expectNames = (isUnaskedShown: boolean) =>
     ["onscreen", "near", "far"].flatMap((where) =>
       Object.keys(WRAPPERS).map((kind) => [
         `${where}-${kind}`,
-        where === "far" ? "" : "Wrapped",
+        where === "far" ||
+        (UNASKED_WRAPPERS.has(kind) && !isUnaskedShown)
+          ? ""
+          : "Wrapped",
       ]),
-    ),
+    )
+
+  expect(chromium).toEqual(expectNames(true))
+
+  // A region whose content has no element with a box cannot say
+  // whether it skips, so its text is hidden, where Chromium shows it
+  // onscreen and near: shown, it could be text the browser skips.
+  expect(engine).toEqual(expectNames(false))
+})
+
+/** Wrappers whose region renders no element with a box to ask. */
+const UNASKED_WRAPPERS = new Set([
+  "bare",
+  "contents",
+  "nested",
+])
+
+test("a content-visibility: auto region asks the elements a slot in it renders, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox"><div id="slot-onscreen" role="option">Owned <b>Bold</b></div></div>
+    <div style="height: ${innerHeight * 3}px"></div>
+    <div role="listbox"><div id="slot-far" role="option">Owned <b>Bold</b></div></div>
+  `)
+
+  const options = ["#slot-onscreen", "#slot-far"].map(
+    (selector) => find(container, selector),
+  )
+
+  // Light-DOM text renders through the slot, whose parent is the
+  // region: only the slotted `<b>` has a box to ask.
+  for (const option of options) {
+    option.attachShadow({
+      mode: "open",
+    }).innerHTML = `<div style="content-visibility: auto"><slot></slot></div>`
+  }
+
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const chromium = await readChromiumTexts(options)
+
+  expect(
+    options.map((option, index) => [
+      option.id,
+      chromium[index]?.name,
+      readNameFromDom(option).text,
+    ]),
+  ).toEqual([
+    ["slot-onscreen", "Owned Bold", "Owned Bold"],
+    ["slot-far", "", ""],
+  ])
+})
+
+/**
+ * A `content-visibility: auto` region whose only content is text,
+ * within a viewport's height of the viewport but clipped out by an
+ * element above it, so Chromium skips it.
+ */
+const CLIPPED_REGIONS = {
+  auto: `<div style="overflow: auto; height: 35px"><div style="height: 1400px"></div><div style="content-visibility: auto; contain-intrinsic-size: 20px">Owned</div></div>`,
+  clip: `<div style="overflow: clip; height: 35px"><div style="height: 1400px"></div><div style="content-visibility: auto; contain-intrinsic-size: 20px">Owned</div></div>`,
+  nested: `<div style="content-visibility: auto; overflow: clip; height: 35px"><div style="height: 1400px"></div><div style="content-visibility: auto; contain-intrinsic-size: 20px">Owned</div></div>`,
+}
+
+test("text alone in a content-visibility: auto region that a clipping element above skips, in a clip, a scroller, or another region, is hidden, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      ${Object.entries(CLIPPED_REGIONS)
+        .map(
+          ([kind, html]) =>
+            `<div id="${kind}" role="option">${html}</div>`,
+        )
+        .join("")}
+    </div>
+  `)
+
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const options = Object.keys(CLIPPED_REGIONS).map((kind) =>
+    find(container, `#${kind}`),
+  )
+
+  const chromium = await readChromiumTexts(options)
+
+  expect(
+    options.map((option, index) => [
+      option.id,
+      chromium[index]?.name,
+      readNameFromDom(option),
+    ]),
+  ).toEqual(
+    options.map(({ id }) => [
+      id,
+      "",
+      { hasHiddenText: true, text: "" },
+    ]),
   )
 })
 

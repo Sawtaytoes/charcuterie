@@ -70,7 +70,9 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   such as jsdom, every agent name is empty and `hasHiddenText` is `true`, in a closed panel
   or an open one. A `content-visibility: auto` region that skips its content, offscreen,
   hides every source in it, as Chromium's accessibility tree does; one that lays out its
-  content, onscreen or near it, shows it, text in a `display: contents` element included.
+  content, onscreen or near it, shows it, as long as an element with a box that it renders
+  can say so. Text in a region that renders no such element, bare or in `display: contents`
+  elements, is hidden, even where Chromium shows it.
   The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New

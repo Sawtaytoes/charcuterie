@@ -9,6 +9,31 @@ import { cdp } from "vitest/browser"
 
 import { readChromiumText } from "../../testHelpers/chromiumText.ts"
 
+/**
+ * Nested slots in an open root, deeper than the protocol can send whole:
+ * `DOM.getDocument` fails past about 135 levels. Checked, so a Chromium
+ * that sends more turns the page shallow loudly, not quietly.
+ */
+const mountTooDeepToSend = async () => {
+  let current: Element = document.body
+    .appendChild(document.createElement("div"))
+    .attachShadow({ mode: "open" })
+    .appendChild(document.createElement("slot"))
+
+  for (let index = 0; index < 300; index += 1) {
+    current = current.appendChild(
+      document.createElement("slot"),
+    )
+  }
+
+  await expect(
+    cdp().send("DOM.getDocument", {
+      depth: -1,
+      pierce: true,
+    }),
+  ).rejects.toThrow()
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
 
@@ -36,18 +61,8 @@ test("a probe no element in the page carries exactly throws, though another attr
 
   await expect(readChromiumText(detached)).rejects.toThrow()
 
-  // A page too deep for the protocol to send whole is searched: here,
-  // thousands of nested slots in a shadow root.
-  let current: Element = document.body
-    .appendChild(document.createElement("div"))
-    .attachShadow({ mode: "open" })
-    .appendChild(document.createElement("slot"))
-
-  for (let index = 0; index < 4200; index += 1) {
-    current = current.appendChild(
-      document.createElement("slot"),
-    )
-  }
+  // A page too deep for the protocol to send whole is searched.
+  await mountTooDeepToSend()
 
   await expect(readChromiumText(detached)).rejects.toThrow()
 
@@ -108,16 +123,7 @@ test("the element itself is read in a page too deep to send, though a text node 
 
   document.body.append('[data-chromium-name-probe="1"]')
 
-  let current: Element = document.body
-    .appendChild(document.createElement("div"))
-    .attachShadow({ mode: "open" })
-    .appendChild(document.createElement("slot"))
-
-  for (let index = 0; index < 4200; index += 1) {
-    current = current.appendChild(
-      document.createElement("slot"),
-    )
-  }
+  await mountTooDeepToSend()
 
   const subject = document.body.appendChild(
     document.createElement("button"),

@@ -426,16 +426,18 @@ const getIsDrawnIn = (child: Node, parent: Element) => {
 
 /**
  * Whether a `content-visibility: auto` region skips its content now.
- * Its content skips as one, so the first element in it with a box
+ * Its content skips as one, so the first element it renders with a
+ * box, through `display: contents` elements, slots, and open roots,
  * answers: it passes `checkVisibility`, and fails it once skipped
  * content counts. The search stops at that element, so a nested
  * region, which skips on its own, is never entered. A region with no
- * element with a box in it is judged as Chromium judges it: drawn
- * within one viewport's width and height of the viewport, a guess that
- * a clipping scroller can prove wrong.
+ * element with a box in it cannot be asked, so it counts as skipping,
+ * and its text is hidden even where Chromium draws it: where it is
+ * drawn depends on the viewport and on every clipping element above
+ * it, which only the browser knows.
  */
 const getIsSkipping = (region: Element) => {
-  const pending = [...region.children].reverse()
+  const pending = getRenderedChildren(region).reverse()
 
   for (
     let element = pending.pop();
@@ -455,12 +457,30 @@ const getIsSkipping = (region: Element) => {
     // Only a `display: contents` element, which has no box,
     // holds one below it.
     if (readStyle(element).display === "contents") {
-      pending.push(...[...element.children].reverse())
+      pending.push(
+        ...getRenderedChildren(element).reverse(),
+      )
     }
   }
 
-  return !getIsNearViewport(region)
+  return true
 }
+
+/**
+ * The elements `element` renders, as far as can be seen: an open
+ * root's, a filled slot's assigned elements, or else its children. A
+ * closed root's host renders what cannot be seen, and its children,
+ * which then render in no slot or in one, are asked as they are.
+ */
+const getRenderedChildren = (
+  element: Element,
+): Element[] =>
+  element.shadowRoot
+    ? [...element.shadowRoot.children]
+    : getIsShadowSlot(element) &&
+        element.assignedNodes().length > 0
+      ? element.assignedElements()
+      : [...element.children]
 
 /**
  * Whether what is drawn decides nothing for `node`: each node with no
@@ -565,31 +585,6 @@ const getIsLaidOut = (
   )
 
   return boxed !== undefined && getHasBox(boxed, isUnderSvg)
-}
-
-/**
- * Whether any of `element`'s box is within one viewport's width and
- * height of its window's viewport, where Chromium draws a
- * `content-visibility: auto` region's content.
- */
-const getIsNearViewport = (element: Element) => {
-  const view = element.ownerDocument.defaultView
-
-  if (view === null) {
-    return false
-  }
-
-  const { innerHeight, innerWidth } = view
-
-  const { bottom, left, right, top } =
-    element.getBoundingClientRect()
-
-  return (
-    bottom > -innerHeight &&
-    right > -innerWidth &&
-    top < 2 * innerHeight &&
-    left < 2 * innerWidth
-  )
 }
 
 /**
