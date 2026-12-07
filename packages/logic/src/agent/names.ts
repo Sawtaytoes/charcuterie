@@ -329,7 +329,9 @@ const toBoundaryKey = createKeys()
  * and its text joins the hidden set. Inside the control (`own`), text
  * under `data-agent-secret` the control is not under is private; in a
  * withheld string (`withheld`), text under `data-agent-secret`
- * anywhere is.
+ * anywhere is. Collecting hidden fragments (`nested`), text under a
+ * secret mark inside the element is private, decided the same way in
+ * a quiet walk: the collector checks its whole text again itself.
  */
 const getIsPrivateSource = (
   source: Node,
@@ -340,10 +342,17 @@ const getIsPrivateSource = (
 
   // A line break gives only a separator, and is private as text is.
   if (
-    sources.isQuiet ||
     walk.privacy === "none" ||
     (text.trim() === "" && !getIsBreak(source))
   ) {
+    return false
+  }
+
+  if (walk.privacy === "nested") {
+    return getIsOwnSourceSecret(source, exposure)
+  }
+
+  if (sources.isQuiet) {
     return false
   }
 
@@ -508,10 +517,12 @@ type Walk = {
    * How a source's privacy is decided: `own` leaves out text under a
    * secret mark the control is not under; `withheld`, for a withheld
    * string, keeps text under any secret mark as hidden text and shows
-   * the rest, which no output uses; and `none` decides nothing, for the
-   * page's own name and hidden fragments.
+   * the rest, which no output uses; `nested`, for hidden fragments,
+   * keeps text under a secret mark inside the element as hidden text;
+   * and `none` decides nothing, for the page's own name and private
+   * fragments.
    */
-  privacy: "none" | "own" | "withheld"
+  privacy: "nested" | "none" | "own" | "withheld"
   sources: Sources
 }
 
@@ -579,7 +590,9 @@ const readContent = (
       walk.provenance.hasAttributeText = true
     }
 
-    if (!walk.isEveryFragment) {
+    // A shown label stands for the content. A hidden one does too, but
+    // what it hides is read as well, below.
+    if (!walk.isEveryFragment && piece.shown !== "") {
       return piece
     }
 
@@ -602,13 +615,30 @@ const readContent = (
       ? assigned
       : Array.from((root ?? node).childNodes)
 
+  const content = joinPieces(
+    children.map((child) =>
+      readContent(child, walk, false, depth + 1),
+    ),
+    "",
+  )
+
+  // A labelled element's attribute and its rendered text are two
+  // phrases, and the page can repeat either: each is kept on its own,
+  // as well as the two joined.
+  if (labelled.length > 0) {
+    for (const run of content.hidden.split(RUN_BREAK)) {
+      noteHidden(walk.sources, run)
+    }
+
+    if (!walk.isEveryFragment) {
+      const [piece = { hidden: "", shown: "" }] = labelled
+
+      return piece
+    }
+  }
+
   const { hidden, shown } = joinPieces(
-    [
-      ...labelled,
-      ...children.map((child) =>
-        readContent(child, walk, false, depth + 1),
-      ),
-    ],
+    [...labelled, content],
     "",
   )
 
@@ -623,20 +653,13 @@ const readContent = (
     noteHidden(walk.sources, shown)
   }
 
-  if (getIsInline(node)) {
-    return { hidden, shown }
-  }
-
-  // An element that is not inline sets its text apart. One that gives
-  // no text, such as a hidden one, or a flex item that holds only a
-  // hidden line break, sets nothing apart.
-  const setApart = (text: string) =>
-    text.trim() === "" ? text : ` ${text} `
-
-  return {
-    hidden: setApart(hidden),
-    shown: setApart(shown),
-  }
+  // An element that is not inline sets its text apart by its computed
+  // display, whether or not it gives text, as Chromium's name does: a
+  // flex item that holds only a hidden line break still parts the words
+  // around it.
+  return getIsInline(node)
+    ? { hidden, shown }
+    : { hidden: ` ${hidden} `, shown: ` ${shown} ` }
 }
 
 const normalize = (text: string) =>
@@ -1384,9 +1407,9 @@ const collectFragments = (
       // read for output: no `aria-label` or `alt` stands for its
       // content.
       isTextOnly: isAll,
-      // Privacy decides no fragment: hidden text is kept, and
-      // secret text is not shown text, so it stays as it is.
-      privacy: "none",
+      // Hidden text is kept, and text under a secret mark inside the
+      // element is too. With `isAll`, all of it is kept anyway.
+      privacy: isAll ? "none" : "nested",
       sources,
     },
     true,

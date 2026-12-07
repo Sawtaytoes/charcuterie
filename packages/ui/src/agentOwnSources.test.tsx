@@ -7,10 +7,12 @@
  */
 
 import type { AgentReadContext } from "@charcuterie/logic/agent"
+import { AgentRegion } from "@charcuterie/logic/agent/react"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
 import {
+  findEntry,
   readEntries,
   readEveryOutput,
   renderForAgent,
@@ -18,6 +20,7 @@ import {
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import { readChromiumText } from "./chromiumName.testHelpers.ts"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
@@ -734,18 +737,18 @@ test("a secret field's validation message, interpolated or one string, blanks no
   await page.unmount()
 })
 
-test("a hidden <br> sets no stock words apart, so an exact deny on the page's name still holds", async () => {
-  const marks: readonly {
-    mark: Record<string, string | boolean>
-    page: string
-  }[] = [
-    { mark: { "aria-hidden": true }, page: "OneTwo" },
-    { mark: { "data-agent-hidden": "" }, page: "OneTwo" },
-    // The page's own name holds private text, so its line break too.
-    { mark: { "data-agent-secret": "" }, page: "One Two" },
-  ]
+test("a stock Button sets words apart as Chromium's own name does, so an exact deny on the page's name holds", async () => {
+  // A stock Button is a flex box: each child is a flex item, and sets
+  // its text apart as a block does, even one that holds only a hidden
+  // line break. A secret one keeps its break in the page's name.
+  const marks: readonly Record<string, string | boolean>[] =
+    [
+      { "aria-hidden": true },
+      { "data-agent-hidden": "" },
+      { "data-agent-secret": "" },
+    ]
 
-  for (const { mark, page: pageText } of marks) {
+  for (const mark of marks) {
     const broken = (first: string, second: string) => (
       <>
         {first}
@@ -759,7 +762,15 @@ test("a hidden <br> sets no stock words apart, so an exact deny on the page's na
     const page = await renderForAgent(
       <>
         <Button>{broken("One", "Two")}</Button>
-        <Button>Allowed</Button>
+        <Button>
+          North
+          <span />
+          South
+        </Button>
+        <Button>
+          <div>Upper</div>
+          <div>Lower</div>
+        </Button>
         <Field
           description={broken("Three", "Four")}
           label="Broken help"
@@ -779,29 +790,35 @@ test("a hidden <br> sets no stock words apart, so an exact deny on the page's na
         seen.push(label)
       }
 
-      return label !== "OneTwo"
+      return label !== "One Two"
     }
 
     const entries = readEntries(page.bridge({ canRead }))
 
-    expect([mark, seen]).toEqual([
+    const chromium = await Promise.all(
+      [...page.container.querySelectorAll("button")].map(
+        async (button) =>
+          (await readChromiumText(button)).name,
+      ),
+    )
+
+    // Chromium 153 gives these names; the page's name is Chromium's.
+    expect([mark, chromium]).toEqual([
       mark,
-      [pageText, "Allowed"],
+      ["One Two", "North South", "Upper Lower"],
     ])
 
-    // An exact deny on the page's name holds where the break is hidden.
+    expect([mark, seen]).toEqual([mark, chromium])
+
+    // The exact deny on the page's name holds.
     expect([
       mark,
       entries
         .filter((entry) => entry.component === "Button")
         .map(({ label }) => label),
-    ]).toEqual([
-      mark,
-      pageText === "OneTwo"
-        ? ["Allowed"]
-        : ["OneTwo", "Allowed"],
-    ])
+    ]).toEqual([mark, ["North South", "Upper Lower"]])
 
+    // The description's break is inline and hidden or private: no space.
     expect([
       mark,
       entries.find((entry) => entry.label === "Broken help")
@@ -810,6 +827,61 @@ test("a hidden <br> sets no stock words apart, so an exact deny on the page's na
 
     await page.unmount()
   }
+})
+
+test("text under a secret mark nested in a secret stock tab is kept, so a stock name elsewhere that spells it is withheld", async () => {
+  const page = await renderForAgent(
+    <>
+      <AgentRegion isSecret>
+        <Tabs
+          label="Aviary"
+          tabs={[
+            {
+              content: <p>Perches</p>,
+              key: "plain",
+              label: "Plain tab",
+            },
+            {
+              content: <p>Nests</p>,
+              key: "nest",
+              label: (
+                <>
+                  Nest{" "}
+                  <span data-agent-secret="">Wren 764</span>
+                </>
+              ),
+            },
+          ]}
+        />
+      </AgentRegion>
+      <Button>Wren 764</Button>
+      <Button>Nest</Button>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Aviary")).toMatchObject({
+    isSecret: true,
+  })
+
+  expect(
+    readEntries(bridge)
+      .filter((entry) => entry.component === "Button")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([
+    ["", true],
+    ["Nest", false],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, ["Aviary", "Nest"]),
+  ).not.toMatch(/764/)
+
+  await page.unmount()
 })
 
 test("a naming attribute inside a stock secret error neither blanks unrelated text nor hides the text it labels", async () => {

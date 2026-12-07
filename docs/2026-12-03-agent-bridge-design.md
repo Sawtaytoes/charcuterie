@@ -1808,7 +1808,10 @@ parts of phase 5. None of it changes a decision.
      error, choice name, and place label notes which elements outside its control its own
      sources sit in, and final projection withholds it once every owner has run and every
      masked place is known. `canRead` sees the page form, which never depends on masks, so a
-     late mask changes no policy answer and causes no second pass.
+     late mask changes no policy answer and causes no second pass. A known limit, left for
+     phase 6: when a label in a later masked panel withholds an earlier tab's selected choice,
+     the panels can still tell which tab is open, since what a panel holds keeps its `place`
+     and its `isShown`.
    - **A tracked description or error is the part's own rendered text, read relative to its
      control.** It is never a name computation: no `aria-labelledby`, `aria-label`, `<label>`,
      or `alt` on the part or inside it is followed, so what a person reads in the part is all
@@ -1837,14 +1840,20 @@ parts of phase 5. None of it changes a decision.
      part's private text is collected as the part is read for output: its rendered text alone,
      so an `aria-label` or `alt` inside it neither adds a word nor hides the text it labels.
      Every builder of private text reads its source the way output reads that source: names
-     with their naming attributes, and tracked parts as rendered text.
-   - **Words are set apart as the page sets them apart.** A `<br>` sets words apart, in parts
-     and in names, only when it is itself shown and not private, by the tests a text node
-     passes, and it is checked again when the read ends. An element that is not inline sets its
-     text apart only when it gives text, so a hidden one, or a flex item that holds only a
-     hidden `<br>`, sets nothing apart: `One<span aria-hidden="true"><br></span>Two` in a
-     stock `Button` is `OneTwo`, as Chromium names it. The page's own name keeps a private
-     `<br>`, as it keeps private text.
+     with their naming attributes, and tracked parts as rendered text. A hidden element's
+     naming attribute and its rendered text are kept as two phrases, as well as joined. The
+     hidden text kept from a secret entry's element, whose choices are never read, includes
+     text under a `data-agent-secret` mark nested inside that element.
+   - **Words are set apart as Chromium's own name sets them apart.** A `<br>` sets words
+     apart, in parts and in names, only when it is itself shown and not private, by the tests a
+     text node passes, and it is checked again when the read ends. An element that is not
+     inline, by its computed display, sets its text apart whether or not it gives any. So a
+     flex item that holds only a hidden `<br>` still sets words apart:
+     `One<span aria-hidden="true"><br></span>Two` in a stock `Button`, a flex box, is
+     `One Two`, and `North<span></span>South` there is `North South`. The same markup in an
+     inline span, such as in a field's description, gives `OneTwo`. The page's own name keeps a
+     private `<br>`, as it keeps private text. Tests check these names against Chromium's
+     accessibility tree, read through the DevTools Protocol.
    - At final projection, a value, a choice's value, a choice's
      label, a description, an error, or a place label that spells any of it, as whole words or
      as all of it, is withheld: a value or choice value with `isValueWithheld`, a choice as a
