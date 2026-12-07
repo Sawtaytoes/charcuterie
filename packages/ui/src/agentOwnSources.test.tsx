@@ -733,3 +733,140 @@ test("a secret field's validation message, interpolated or one string, blanks no
 
   await page.unmount()
 })
+
+test("a hidden <br> sets no stock words apart, so an exact deny on the page's name still holds", async () => {
+  const marks: readonly {
+    mark: Record<string, string | boolean>
+    page: string
+  }[] = [
+    { mark: { "aria-hidden": true }, page: "OneTwo" },
+    { mark: { "data-agent-hidden": "" }, page: "OneTwo" },
+    // The page's own name holds private text, so its line break too.
+    { mark: { "data-agent-secret": "" }, page: "One Two" },
+  ]
+
+  for (const { mark, page: pageText } of marks) {
+    const broken = (first: string, second: string) => (
+      <>
+        {first}
+        <span {...mark}>
+          <br />
+        </span>
+        {second}
+      </>
+    )
+
+    const page = await renderForAgent(
+      <>
+        <Button>{broken("One", "Two")}</Button>
+        <Button>Allowed</Button>
+        <Field
+          description={broken("Three", "Four")}
+          label="Broken help"
+        >
+          <input defaultValue="" />
+        </Field>
+      </>,
+    )
+
+    const seen: string[] = []
+
+    const canRead = ({
+      component,
+      label,
+    }: AgentReadContext) => {
+      if (component === "Button") {
+        seen.push(label)
+      }
+
+      return label !== "OneTwo"
+    }
+
+    const entries = readEntries(page.bridge({ canRead }))
+
+    expect([mark, seen]).toEqual([
+      mark,
+      [pageText, "Allowed"],
+    ])
+
+    // An exact deny on the page's name holds where the break is hidden.
+    expect([
+      mark,
+      entries
+        .filter((entry) => entry.component === "Button")
+        .map(({ label }) => label),
+    ]).toEqual([
+      mark,
+      pageText === "OneTwo"
+        ? ["Allowed"]
+        : ["OneTwo", "Allowed"],
+    ])
+
+    expect([
+      mark,
+      entries.find((entry) => entry.label === "Broken help")
+        ?.description,
+    ]).toEqual([mark, "ThreeFour"])
+
+    await page.unmount()
+  }
+})
+
+test("a naming attribute inside a stock secret error neither blanks unrelated text nor hides the text it labels", async () => {
+  // Naming attributes on elements that take no name, as a page can
+  // render them: spread, since the markup itself is what is tested.
+  const refreshLabel = { "aria-label": "Refresh" }
+
+  const formattingLabel = { "aria-label": "Formatting" }
+
+  const page = await renderForAgent(
+    <>
+      <Field
+        error={
+          <>
+            Code <span {...refreshLabel} />
+            <strong {...formattingLabel}>Birch 6561</strong>{" "}
+            expired
+          </>
+        }
+        label="Access code"
+      >
+        <input defaultValue="" type="password" />
+      </Field>
+      <Button>Refresh</Button>
+      <Checkbox
+        description="Use Refresh to reload"
+        label="Reload"
+      />
+      <Button>Birch 6561</Button>
+      <Button>Code Birch 6561 expired</Button>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  const entries = readEntries(bridge)
+
+  expect(
+    entries
+      .filter((entry) => entry.component === "Button")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([
+    ["Refresh", false],
+    ["", true],
+    ["", true],
+  ])
+
+  expect(
+    entries.find((entry) => entry.label === "Reload"),
+  ).toMatchObject({ description: "Use Refresh to reload" })
+
+  expect(
+    await readEveryOutput(bridge, ["Birch", "Code"]),
+  ).not.toMatch(/6561/)
+
+  await page.unmount()
+})

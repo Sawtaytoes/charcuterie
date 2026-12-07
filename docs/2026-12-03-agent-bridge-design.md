@@ -1834,7 +1834,18 @@ parts of phase 5. None of it changes a decision.
      joined text, so a bold fragment the page repeats on its own is caught as well as the whole
      sentence. A bare text node that is a slice of a longer run in the same element is never
      kept, so the `8` that `Must be {8} characters` renders on its own blanks nothing. A
-     rendered `<br>` sets words apart, in parts and in names. At final projection, a value, a choice's value, a choice's
+     part's private text is collected as the part is read for output: its rendered text alone,
+     so an `aria-label` or `alt` inside it neither adds a word nor hides the text it labels.
+     Every builder of private text reads its source the way output reads that source: names
+     with their naming attributes, and tracked parts as rendered text.
+   - **Words are set apart as the page sets them apart.** A `<br>` sets words apart, in parts
+     and in names, only when it is itself shown and not private, by the tests a text node
+     passes, and it is checked again when the read ends. An element that is not inline sets its
+     text apart only when it gives text, so a hidden one, or a flex item that holds only a
+     hidden `<br>`, sets nothing apart: `One<span aria-hidden="true"><br></span>Two` in a
+     stock `Button` is `OneTwo`, as Chromium names it. The page's own name keeps a private
+     `<br>`, as it keeps private text.
+   - At final projection, a value, a choice's value, a choice's
      label, a description, an error, or a place label that spells any of it, as whole words or
      as all of it, is withheld: a value or choice value with `isValueWithheld`, a choice as a
      hidden choice, a description or error left out with `hasError` kept, and a place label as

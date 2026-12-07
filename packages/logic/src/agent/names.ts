@@ -338,10 +338,11 @@ const getIsPrivateSource = (
 ) => {
   const { exposure, sources } = walk
 
+  // A line break gives only a separator, and is private as text is.
   if (
     sources.isQuiet ||
     walk.privacy === "none" ||
-    text.trim() === ""
+    (text.trim() === "" && !getIsBreak(source))
   ) {
     return false
   }
@@ -460,6 +461,9 @@ const addAttribute = (
 const getHasText = (value: string | null) =>
   (value ?? "").trim() !== ""
 
+const getIsBreak = (node: Node) =>
+  getIsElement(node) && node.localName === "br"
+
 const getIsInline = (element: Element) => {
   try {
     const display =
@@ -540,9 +544,11 @@ const readContent = (
     return { hidden: "", shown: "" }
   }
 
-  // A line break sets words apart, as it does on the page.
-  if (node.localName === "br") {
-    return { hidden: " ", shown: " " }
+  // A line break sets words apart, as it does on the page: only when
+  // it is itself shown and not private, by the tests a text node
+  // passes, and logged for the end of the read as any source is.
+  if (getIsBreak(node)) {
+    return giveIfShown(node, " ", walk)
   }
 
   // A descendant's own label stands for its content.
@@ -617,9 +623,20 @@ const readContent = (
     noteHidden(walk.sources, shown)
   }
 
-  return getIsInline(node)
-    ? { hidden, shown }
-    : { hidden: ` ${hidden} `, shown: ` ${shown} ` }
+  if (getIsInline(node)) {
+    return { hidden, shown }
+  }
+
+  // An element that is not inline sets its text apart. One that gives
+  // no text, such as a hidden one, or a flex item that holds only a
+  // hidden line break, sets nothing apart.
+  const setApart = (text: string) =>
+    text.trim() === "" ? text : ` ${text} `
+
+  return {
+    hidden: setApart(hidden),
+    shown: setApart(shown),
+  }
 }
 
 const normalize = (text: string) =>
@@ -1363,6 +1380,10 @@ const collectFragments = (
       exposure: createExposure(element, roots),
       isAllPrivate: isAll,
       isEveryFragment: true,
+      // A part's private text is what it renders, read as the part is
+      // read for output: no `aria-label` or `alt` stands for its
+      // content.
+      isTextOnly: isAll,
       // Privacy decides no fragment: hidden text is kept, and
       // secret text is not shown text, so it stays as it is.
       privacy: "none",
