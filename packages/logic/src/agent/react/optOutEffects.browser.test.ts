@@ -11,13 +11,7 @@ import type { ComponentType, ReactNode } from "react"
 import * as React from "react"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  expect,
-  test,
-} from "vitest"
+import { beforeEach, expect, test } from "vitest"
 
 import { createAgentRegistry } from "../createAgentRegistry.ts"
 import type { AgentRegistry } from "../types.ts"
@@ -45,25 +39,16 @@ const recorded = {
  * that field before it renders each component. An accessor on `H`
  * hands React a wrapper of whatever dispatcher it sets, so each hook
  * call from any module is seen by name, whichever specifier the
- * module used to reach React.
+ * module used to reach React. Every hook the dispatcher exposes is
+ * recorded, so a hook added to the opt-out path changes the list.
  *
  * A `vi.mock("react")` is not the same. It replaces one module id,
  * and on a cold Vite dependency cache the seam's own `react` import
  * sometimes resolved to a different one, so the mock never applied
  * and the run recorded nothing.
  */
-const recordedHookNames = [
-  "useCallback",
-  "useContext",
-  "useEffect",
-  "useId",
-  "useLayoutEffect",
-  "useMemo",
-  "useReducer",
-  "useRef",
-  "useState",
-  "useSyncExternalStore",
-] as const
+const isHookName = (name: string) =>
+  name === "use" || /^use[A-Z]/.test(name)
 
 type Dispatcher = Record<string, unknown>
 
@@ -91,14 +76,12 @@ const wrapDispatcher = (dispatcher: Dispatcher) => {
 
   const wrapper: Dispatcher = { ...dispatcher }
 
-  for (const name of recordedHookNames) {
-    const hook = dispatcher[name] as
-      | ((...args: unknown[]) => unknown)
-      | undefined
-
-    if (!hook) {
+  for (const [name, value] of Object.entries(dispatcher)) {
+    if (!isHookName(name) || typeof value !== "function") {
       continue
     }
+
+    const hook = value as (...args: unknown[]) => unknown
 
     const isEffect =
       name === "useEffect" || name === "useLayoutEffect"
@@ -132,12 +115,14 @@ const wrapDispatcher = (dispatcher: Dispatcher) => {
   return wrapper
 }
 
-const originalDescriptor = Object.getOwnPropertyDescriptor(
-  internals,
-  "H",
-)
+/**
+ * Installed for each test and restored when it ends, even when it
+ * throws, so a failing test never leaves its wrapper for the next one.
+ */
+const installDispatcherWrapper = () => {
+  const originalDescriptor =
+    Object.getOwnPropertyDescriptor(internals, "H")
 
-beforeAll(() => {
   let current = internals.H
 
   Object.defineProperty(internals, "H", {
@@ -148,17 +133,17 @@ beforeAll(() => {
       current = dispatcher && wrapDispatcher(dispatcher)
     },
   })
-})
 
-afterAll(() => {
-  if (originalDescriptor) {
-    Object.defineProperty(
-      internals,
-      "H",
-      originalDescriptor,
-    )
+  return () => {
+    if (originalDescriptor) {
+      Object.defineProperty(
+        internals,
+        "H",
+        originalDescriptor,
+      )
+    }
   }
-})
+}
 
 ;(
   globalThis as unknown as Record<string, boolean>
@@ -168,6 +153,9 @@ beforeEach(() => {
   recorded.effectRuns = 0
 
   recorded.hooks = []
+
+  // Vitest runs the returned function after the test, pass or fail.
+  return installDispatcherWrapper()
 })
 
 const Probe = ({ label }: { label: string }) => {
@@ -354,7 +342,12 @@ test("without a provider, a re-render runs no effect for an entry", async () => 
   ).toBe(0)
 })
 
-test("under a provider, the same re-render refreshes the descriptor", async () => {
+// A positive control for the counts above: under a provider the same
+// re-render does run effects, so a zero without one is a measurement
+// and not a counter that never counts. It measures effect runs only.
+// That the re-render refreshes the registered descriptor is covered
+// against a real registry in `agentSeam.browser.test.ts`.
+test("under a provider, the same re-render runs effects, so the opt-out counts can be nonzero", async () => {
   const registry: AgentRegistry = createAgentRegistry({
     generation: "test",
   })
