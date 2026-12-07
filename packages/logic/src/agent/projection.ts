@@ -55,7 +55,7 @@ import { agentDescriptorKeys } from "./descriptorKeys.ts"
 import type { NotedName } from "./marks.ts"
 import {
   captureNames,
-  getControlParts,
+  captureParts,
   getDomMarks,
   getHiddenTexts,
   setReadRoots,
@@ -482,12 +482,21 @@ const createPassReader = (
     return cached.value
   }
 
+  // The tracked parts each entry's `getElement` noted, its
+  // contributing controls' included.
+  const parts = new Map<AgentNodeRecord, AgentElement[]>()
+
   const getElement = (record: AgentNodeRecord) =>
-    readOnce(
-      elements,
-      record,
-      () => record.descriptor.getElement?.() ?? null,
-    )
+    readOnce(elements, record, () => {
+      const sink: AgentElement[] = []
+
+      parts.set(record, sink)
+
+      return captureParts(
+        sink,
+        () => record.descriptor.getElement?.() ?? null,
+      )
+    })
 
   const getView = (record: EntryRecord) => {
     const known = views.get(record)
@@ -572,15 +581,13 @@ const createPassReader = (
       maskedPlaces.has(element),
     notePrivateParts: (record) => {
       try {
-        const element = getElement(record)
-
-        for (const part of element
-          ? getControlParts(element)
-          : []) {
-          notePrivateFragments(part)
-        }
+        getElement(record)
       } catch {
-        // Nothing to keep: the entry is withheld for that already.
+        // Its parts were still noted while it ran.
+      }
+
+      for (const part of parts.get(record) ?? []) {
+        notePrivateFragments(part)
       }
     },
     getRow: (record) =>
@@ -1513,8 +1520,11 @@ const getHasHiddenText = (
  * value or label, a description, an error, or a place label that
  * spells any of it, as whole words or as all of it, is withheld, and
  * the public name stays. A choice keyed `private-record` whose name is
- * `General` plus a hidden `private-record` shows `General` only. Plain
- * text a name declined to borrow is not private, and blanks nothing.
+ * `General` plus a hidden `private-record` shows `General` only. The
+ * text guard checks computed names and the joined place path against
+ * the same text. Plain text a name declined to borrow is not private,
+ * and blanks nothing. A backstop, as the scrubber is: it catches only
+ * text the page repeats as whole words or as all of it.
  */
 const finishEntry = (
   draft: Draft,
@@ -1889,9 +1899,12 @@ const readPass = (
 
   const scrub = createScrubber(history.secretHistory)
 
+  // Computed names and whole place paths are checked against the
+  // private text every read kept too, not only the hidden choices and
+  // hidden entries' names.
   const guard = createTextGuard(
     history.secretHistory,
-    hiddenPhrases,
+    new Set([...hiddenPhrases, ...getHiddenTexts()]),
   )
 
   // Every masked place is known now: a name, or any free text, whose

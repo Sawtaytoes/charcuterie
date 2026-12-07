@@ -62,15 +62,17 @@
  * masked place, so a place masked later in the pass never changes
  * what an earlier read sampled.
  *
- * **A tracked description or error is read relative to its control.**
- * Its marks are judged as a label part's are, from the registered
- * control: a part under `data-agent-secret` or `data-agent-hidden`
- * that the control is not under gives nothing, text marked inside a
- * part is left out of it, and a part outside the control that sits
- * under a mark the control is not under gives nothing (see
- * `readControlText`). Its masks are decided by the engine, as a
- * name's are. The engine never reads a secret entry's parts; it
- * keeps all of their text private instead (`notePrivateFragments`).
+ * **A tracked description or error is its own rendered text, read
+ * relative to its control** (see `readPart`). It is not a name: no
+ * `aria-labelledby`, `aria-label`, `<label>`, or `alt` on it or inside
+ * it is followed. Its marks are judged as a label part's are, from the
+ * registered control: a part under `data-agent-secret` or
+ * `data-agent-hidden` that the control is not under gives nothing, and
+ * all of its text is kept private; text marked or hidden inside a part
+ * is left out of it and kept. Its masks are decided by the engine, as
+ * a name's are. The engine never reads a secret entry's parts; it
+ * keeps all of their text private instead (`notePrivateFragments`),
+ * each text node's text and the joined run.
  *
  * **Own text under `data-agent-secret` inside the element gives
  * nothing.** A source inside the element, or inside one of its own
@@ -477,6 +479,12 @@ type Walk = {
    */
   isEveryFragment?: boolean
   /**
+   * Reading a tracked part's own text: no `aria-label` or `alt` stands
+   * for an element's content, so the part's rendered text is all it
+   * gives.
+   */
+  isTextOnly?: boolean
+  /**
    * How a source's privacy is decided: `own` leaves out text under a
    * secret mark the control is not under; `withheld`, for a withheld
    * string, keeps text under any secret mark as hidden text and shows
@@ -517,14 +525,15 @@ const readContent = (
   }
 
   // A descendant's own label stands for its content.
-  const ownLabel = isRoot
-    ? null
-    : getHasText(node.getAttribute("aria-label"))
-      ? "aria-label"
-      : node.localName === "img" &&
-          getHasText(node.getAttribute("alt"))
-        ? "alt"
-        : null
+  const ownLabel =
+    isRoot || walk.isTextOnly
+      ? null
+      : getHasText(node.getAttribute("aria-label"))
+        ? "aria-label"
+        : node.localName === "img" &&
+            getHasText(node.getAttribute("alt"))
+          ? "alt"
+          : null
 
   // While collecting fragments, the walk goes on below a label too:
   // the text under it is on the page.
@@ -1203,43 +1212,98 @@ export const readControlText = (
     })
   }
 
+  return readPart(control, source, roots)
+}
+
+/**
+ * A tracked part's own rendered text, for its control: never a name.
+ * No `aria-labelledby`, `aria-label`, `<label>`, or `alt` on the part
+ * or inside it is followed, so what a person reads in the part is all
+ * it gives. Its marks are decided from the control, as a label part's
+ * are: a part under `data-agent-secret` or `data-agent-hidden` the
+ * control is not under gives nothing, and all of its text is kept
+ * private; marked or hidden text inside it is left out and kept. Its
+ * place outside the control is noted for the engine's mask check, and
+ * every source is checked again when the read ends.
+ */
+const readPart = (
+  control: Element,
+  part: Element,
+  roots: ShadowRoots,
+): AgentName => {
+  const exposure = createExposure(control, roots)
+
   const getIsAcross = () =>
-    getIsAcrossBoundary(
-      source,
-      createExposure(control, roots),
-    )
+    getIsAcrossBoundary(part, exposure)
 
   const isAcross = getIsAcross()
 
   samplePage(
-    source,
+    part,
     toBoundaryKey(control),
     isAcross,
     () => getIsAcross() !== isAcross,
   )
 
-  const naming: Naming = {
-    control,
-    element: source,
-    labelParts: [],
-    roots,
+  if (isAcross) {
+    // All of the part's text, each piece and each run, is private.
+    notePrivateFragments(part)
+
+    return UNKNOWN_NAME
   }
 
-  if (!isAcross) {
-    return readName(naming)
+  const read = (sources: Sources) => {
+    const piece = readContent(
+      part,
+      {
+        excluded: null,
+        exposure,
+        isTextOnly: true,
+        privacy: "own",
+        sources,
+      },
+      true,
+      0,
+    )
+
+    return normalize(takeShown(piece, sources))
   }
 
-  // All of the part's text, as the page gives it, is private.
-  const quiet = createSources(true)
+  const sources = createSources()
 
-  noteHidden(
-    createSources(),
-    computeName(naming, quiet).text,
+  const text = read(sources)
+
+  const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
+
+  samplePage(
+    part,
+    toPartKey(control),
+    `${sources.hasHiddenText}:${text}:${hiddenTexts}`,
+    () => {
+      const again = createSources()
+
+      return (
+        read(again) !== text ||
+        again.hasHiddenText !== sources.hasHiddenText ||
+        again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts
+      )
+    },
   )
 
-  sampleSources(quiet)
+  sampleSources(sources)
 
-  return UNKNOWN_NAME
+  noteName({
+    element: part,
+    isFromLabels: false,
+    isWithheld: false,
+    maskSources: getIsInside(part, control, roots)
+      ? []
+      : (listOutsideChain(part, exposure) ?? []),
+    pageText: text,
+    text,
+  })
+
+  return { hasHiddenText: sources.hasHiddenText, text }
 }
 
 /** All the text inside `element`, and its hidden runs, kept hidden. */
@@ -1264,8 +1328,15 @@ const collectFragments = (
     0,
   )
 
+  // All of it: the joined run, and each text node's text alone, so a
+  // fragment such as a bold word that the page repeats on its own is
+  // kept as well as the whole sentence.
   if (isAll) {
     noteHidden(sources, piece.shown)
+
+    for (const text of sources.texts) {
+      noteHidden(sources, text.nodeValue ?? "")
+    }
   }
 
   takeShown(piece, sources)

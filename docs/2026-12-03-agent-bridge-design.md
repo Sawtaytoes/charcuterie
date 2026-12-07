@@ -1807,27 +1807,44 @@ parts of phase 5. None of it changes a decision.
      sources sit in, and final projection withholds it once every owner has run and every
      masked place is known. `canRead` sees the page form, which never depends on masks, so a
      late mask changes no policy answer and causes no second pass.
-   - **A tracked description or error is read relative to its control.** Its marks are judged
-     from the registered control, as a label part's are, never from the part itself: a part
-     under `data-agent-secret` or `data-agent-hidden` that the control is not under gives
-     nothing, and marked text inside a part is left out of it, as it is for a name. This holds
-     for parts outside the control and for marked spans inside it.
+   - **A tracked description or error is the part's own rendered text, read relative to its
+     control.** It is never a name computation: no `aria-labelledby`, `aria-label`, `<label>`,
+     or `alt` on the part or inside it is followed, so what a person reads in the part is all
+     it gives. Its marks are judged from the registered control, as a label part's are, never
+     from the part itself: a part under `data-agent-secret` or `data-agent-hidden` that the
+     control is not under gives nothing, and marked or hidden text inside a part is left out of
+     it, as it is for a name. This holds for parts outside the control and for marked spans
+     inside it. A part outside the control notes where it sits for the mask check, and every
+     source it read is checked again when the read ends.
    - **Descriptions and errors come only from tracked parts**, by element identity. The
      `aria-describedby` attribute is not read for output: an external id in it contributes
      nothing and withholds nothing, so a `Field` whose `aria-describedby` lists its own
      description and error and an id elsewhere still shows its own description and error, and
-     never the text that id points at. `aria-labelledby` or `aria-describedby` on a tracked part
-     is not followed either.
-   - **Private text is withheld everywhere.** Each read keeps the private text it left out:
-     text under `data-agent-secret` or `data-agent-hidden`, other hidden text, and all of the
-     text of a secret entry's tracked description and error, which the engine keeps from the
-     part elements without calling `getDescription` or `getError`. At final projection, a
-     value, a choice's value, a choice's label, a description, an error, or a place label that
-     spells any of it, as whole words or as all of it, is withheld: a value or choice value
-     with `isValueWithheld`, a choice as a hidden choice, a description or error left out with
-     `hasError` kept, and a place label as one withheld. Plain text a name declined to borrow
-     is not private and joins nothing. A secret entry's value stays with the scrubber and rule
-     19, which already replace it in every output string.
+     never the text that id points at. `aria-labelledby`, `aria-label`, or `aria-describedby`
+     on a tracked part is not followed either.
+   - **Private text is withheld wherever the page repeats it: the echo check.** Each read keeps
+     the private text it left out: text under `data-agent-secret` or `data-agent-hidden`, other
+     hidden text, all of the text of a part marked whole, and all of the text of a secret
+     entry's tracked description and error. The engine keeps a secret entry's parts from the
+     part elements its `getElement` noted, a composite's contributing controls' included,
+     without calling `getDescription` or `getError`. Private text is kept as each text node's
+     text alone and as the joined run, so a bold fragment the page repeats on its own is caught
+     as well as the whole sentence. At final projection, a value, a choice's value, a choice's
+     label, a description, an error, or a place label that spells any of it, as whole words or
+     as all of it, is withheld: a value or choice value with `isValueWithheld`, a choice as a
+     hidden choice, a description or error left out with `hasError` kept, and a place label as
+     one withheld. Rule 19's guard checks every computed name against it too, and the whole-path
+     guard checks each joined place path, so `Area > Vault` is withheld when `Area Vault` is
+     private. Plain text a name declined to borrow is not private and joins nothing.
+   - **The echo check is a backstop, like rule 6's scrubber, not one of rules 1 to 5.** Rules 1
+     to 5 decide what the bridge itself may emit. The echo check only catches private text that
+     the page itself renders again somewhere that is not private, and only when it matches a
+     kept piece or joined run as whole words, or as all of the text. Text the page rewords,
+     splits differently, or spells inside a longer word is not caught. **Secret values are not
+     in the echo set.** Rule 6's scrubber replaces an exact secret value of 4 or more characters
+     in every emitted string, descriptions, errors, choices, and places included. A shorter
+     secret value is covered only by rule 19, and only in computed names. Adding secret values
+     as echo phrases would blank whole descriptions over a one-character secret.
    - **Own text inside the element keeps phase 4's rules.** Hidden text gives nothing. Text
      under `data-agent-secret` inside the element that the element does not render under too
      gives nothing either, and joins the hidden set: a control inside a secret region keeps its
@@ -1852,10 +1869,11 @@ parts of phase 5. None of it changes a decision.
      own tracked part. Phase 6's policy work may let an app opt in to borrowing.
    - **The read stays one pass.** Each callback runs once a read, an owner's all finish before
      any entry under it calls one, and each name and each source is sampled under its own key.
-     Nothing sampled depends on a masked place, since masks are applied at final projection.
-     So a page that does not change while it is read reads whole, in one pass, every time; a
-     page whose DOM or callbacks change during the read is read again once, and then fails
-     closed. A control's own name, read with its label parts, is sampled apart from another
+     Nothing sampled depends on a masked place, since masks are applied at final projection, so
+     a place a later owner masks leaves every earlier sample valid and causes no second pass.
+     So a read whose samples all agree at its end, as they do on a page that does not change
+     while it is read, takes one pass. A read whose samples disagree, because the DOM or a
+     callback changed during it, is read again once, and then fails closed. A control's own name, read with its label parts, is sampled apart from another
      control's read of the same element.
    - **A name from the element's own visible `<label>` text is its author's label**, as
      `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for

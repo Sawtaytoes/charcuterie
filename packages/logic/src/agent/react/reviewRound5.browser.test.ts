@@ -1,8 +1,9 @@
 /**
  * Review round 5 of DOM-owned controls: DOM-derived agent text comes
  * from a control's own sources alone. A name, a choice's label, a
- * place's label, a description, or an error that points
- * `aria-labelledby` at any other element is withheld whole, and an own
+ * place's label that points `aria-labelledby` at any other element is
+ * withheld whole (since round 7, a tracked description or error
+ * follows no aria attribute, and gives its own text), and an own
  * source outside the control that sits in a secret, hidden, or masked
  * region withholds it too. `canRead` still decides from the page's
  * full name. Each repro below failed before the change.
@@ -443,7 +444,7 @@ test("a place labelled by a tab that points at a masked heading has no label, an
   await page.unmount()
 })
 
-test("a description that points at a secret field's error is left out", async () => {
+test("a description part that points at a secret field's error keeps its own text, and the error stays out", async () => {
   const page = await mountPrivatePage(
     createElement(Field, {
       description: "Own description",
@@ -457,9 +458,11 @@ test("a description that points at a secret field's error is left out", async ()
     createAgentBridge(page.registry).snapshot(),
   ).find((entry) => entry.label === "Described field")
 
-  expect(described).toBeDefined()
-
-  expect(described).not.toHaveProperty("description")
+  // Round 7: aria attributes on a tracked part are not followed, so
+  // the part gives its own visible text.
+  expect(described).toMatchObject({
+    description: "Own description",
+  })
 
   expect(
     await readOutputs(page.registry, [

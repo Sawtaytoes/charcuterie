@@ -196,8 +196,8 @@ type PageLog = {
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
   isInconsistent: boolean
-  /** Each tracked control's parts, by its element: see `noteControlParts`. */
-  parts: Map<AgentElement, readonly AgentElement[]>
+  /** Where tracked parts go while one is collected: see `captureParts`. */
+  partSink: AgentElement[] | null
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
   /** The closed roots the read's regions name, resolved once. */
@@ -253,24 +253,46 @@ export const getHiddenTexts = (): ReadonlySet<string> =>
   log?.hiddenTexts ?? new Set()
 
 /**
- * Notes, for the rest of the read, the description and error elements
- * a tracked control's component renders for it, by the control's
- * element. A read that finds the control secret keeps all of their
- * text private, with no page callback. Called from the control's
- * `getElement`. Outside a read, it does nothing.
+ * Notes the description and error elements a tracked control's
+ * component renders for it, for the entry whose `getElement` is
+ * running: see `captureParts`. A read that finds the entry secret keeps
+ * all of their text private, with no page callback. Called from the
+ * control's `getElement`, which a composite calls for each control
+ * that contributes to it. Outside a read, it does nothing.
  */
 export const noteControlParts = (
-  element: AgentElement,
   parts: readonly AgentElement[],
 ) => {
-  log?.parts.set(element, parts)
+  log?.partSink?.push(...parts)
 }
 
-const NO_PARTS: readonly AgentElement[] = []
+/**
+ * Runs `read`, an entry's `getElement`, and adds every part noted while
+ * it ran to `sink`, a composite's contributing controls' too, even when
+ * it throws. An enclosing capture gets them as well. Outside a read,
+ * none are noted.
+ */
+export const captureParts = <Value>(
+  sink: AgentElement[],
+  read: () => Value,
+): Value => {
+  const current = log
 
-/** The parts the running read noted for a control's element. */
-export const getControlParts = (element: AgentElement) =>
-  log?.parts.get(element) ?? NO_PARTS
+  if (!current) {
+    return read()
+  }
+
+  const outer = current.partSink
+
+  current.partSink = sink
+
+  try {
+    return read()
+  } finally {
+    current.partSink = outer
+    outer?.push(...sink)
+  }
+}
 
 /** What the read noted when it named an element. */
 export type NotedName = {
@@ -487,7 +509,7 @@ export const watchPage = <Value>(
     hiddenTexts: new Set(),
     isInconsistent: false,
     others: new Map(),
-    parts: new Map(),
+    partSink: null,
     roots: [],
   }
 

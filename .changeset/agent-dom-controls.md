@@ -40,11 +40,13 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   part outside the control under `data-agent-secret` or `data-agent-hidden`, or inside a
   masked place, that the control is not under too, withholds the string the same way; masks
   are applied at final projection, so a place a later owner masks never makes a read retry.
-  A tracked description or error is judged from its control, so a part marked secret, or
-  marked text inside one, is left out. Text inside the element keeps phase 4's rules, leaving
+  A tracked description or error is the part's own rendered text, judged from its control:
+  no `aria-labelledby` or `aria-label` on it is followed, and a part marked secret, or marked
+  text inside one, is left out. Text inside the element keeps phase 4's rules, leaving
   out text under `data-agent-secret`. Private text a read leaves out, and all of a secret
-  entry's description and error, is withheld wherever else it is spelled: in a value, a
-  choice's value or label, a description, an error, or a place label. Plain text a name
+  entry's description and error, a composite's included, is withheld wherever else the page
+  spells it: in a value, a choice's value or label, a description, an error, a place label, a
+  computed name, or a joined place path. This echo check is a backstop. Plain text a name
   declined to borrow blanks nothing. `aria-describedby` is not read for output.
   `canRead` still sees the page's full names, borrowed and private text included, for owners
   and leaves, for the entry's `label` and for each place, even when the output form is empty.

@@ -302,10 +302,9 @@ export const CONTROL_TRACKING: Pick<
         // entry rather than read it without its marks.
         const own = requireElement()
 
-        // A read that finds the control secret keeps all of its
+        // A read that finds the entry secret keeps all of its
         // description's and error's text private, never reading it.
         noteControlParts(
-          own,
           [description, error].filter(
             (part) => part !== undefined,
           ),

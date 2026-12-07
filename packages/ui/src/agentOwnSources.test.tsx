@@ -101,6 +101,13 @@ test("every stock component names itself, its choices, and its places from its o
       >
         <input defaultValue="" />
       </Field>
+      <Field
+        description="Whole days"
+        error="Too long"
+        label="Retention"
+      >
+        <input defaultValue="30" type="number" />
+      </Field>
       <Slider
         label="Volume"
         onChange={() => undefined}
@@ -142,6 +149,7 @@ test("every stock component names itself, its choices, and its places from its o
     ["RadioGroup", "Plan"],
     ["SegmentedControl", "View"],
     ["Field", "Project name"],
+    ["Field", "Retention"],
     ["Slider", "Volume"],
     ["Switch", "Mute"],
     ["Checkbox", "Digest"],
@@ -177,6 +185,15 @@ test("every stock component names itself, its choices, and its places from its o
   ).toMatchObject({
     description: "Shown on invoices",
     error: "Required",
+  })
+
+  expect(
+    entries.find((entry) => entry.label === "Retention"),
+  ).toMatchObject({
+    description: "Whole days",
+    error: "Too long",
+    kind: "number",
+    value: 30,
   })
 
   expect(
@@ -497,6 +514,144 @@ test("a stock field's own description and error stay, and text an outside aria-d
   expect(
     await readEveryOutput(bridge, ["Mixed", "External"]),
   ).not.toMatch(/External|3030/)
+
+  await page.unmount()
+})
+
+test("a stock button name that spells a secret field's error is withheld, and a plain borrowed heading blanks no name", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field error="Amber 9292" label="Access code">
+        <input defaultValue="" type="password" />
+      </Field>
+      <Button>Amber 9292</Button>
+      {/* The selected tab is withheld for the same phrase, and the
+          button in its open panel must not say it either. */}
+      <Tabs
+        label="Shelves"
+        tabs={[
+          {
+            content: <Button>Amber 9292</Button>,
+            key: "amber",
+            label: "Amber 9292",
+          },
+          {
+            content: <p>Other</p>,
+            key: "other",
+            label: "Other",
+          },
+        ]}
+      />
+      <h3 id="email-heading">Email</h3>
+      <Field aria-labelledby="email-heading" label="">
+        <input defaultValue="" />
+      </Field>
+      <Button>Email</Button>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge)
+      .filter((entry) => entry.component === "Button")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([
+    ["", true],
+    ["", true],
+    ["Email", false],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, ["Shelves", "Amber"]),
+  ).not.toMatch(/9292/)
+
+  await page.unmount()
+})
+
+test("a joined stock place path that spells a secret field's error is withheld, and a plain borrowed heading blanks no path", async () => {
+  const nested = (
+    outer: [string, string],
+    inner: [string, string],
+    field: string,
+  ) => (
+    <Tabs
+      label={outer[0]}
+      tabs={[
+        {
+          content: (
+            <Tabs
+              label={inner[0]}
+              tabs={[
+                {
+                  content: (
+                    <Field label={field}>
+                      <input defaultValue="" />
+                    </Field>
+                  ),
+                  key: "inner",
+                  label: inner[1],
+                },
+              ]}
+            />
+          ),
+          key: "outer",
+          label: outer[1],
+        },
+      ]}
+    />
+  )
+
+  const page = await renderForAgent(
+    <>
+      <Field error="Area Vault" label="Gate code">
+        <input defaultValue="" type="password" />
+      </Field>
+      {nested(
+        ["Outer", "Area"],
+        ["Inner", "Vault"],
+        "Deep field",
+      )}
+      <h3 id="email-heading">Email</h3>
+      <Field aria-labelledby="email-heading" label="">
+        <input defaultValue="" />
+      </Field>
+      {nested(
+        ["Mail", "Email"],
+        ["Folders", "Inbox"],
+        "Mail field",
+      )}
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  const [deep] = (await bridge.query({
+    within: "Deep field",
+  })) as readonly Record<string, unknown>[]
+
+  expect(deep).toMatchObject({
+    isPlaceWithheld: true,
+    label: "Deep field",
+  })
+
+  expect(deep).not.toHaveProperty("place")
+
+  const [mail] = (await bridge.query({
+    within: "Mail field",
+  })) as readonly Record<string, unknown>[]
+
+  expect(mail).toMatchObject({
+    label: "Mail field",
+    place: "Email > Inbox",
+  })
+
+  expect(
+    await readEveryOutput(bridge, ["Deep field", "Outer"]),
+  ).not.toMatch(/Area > Vault/)
 
   await page.unmount()
 })
