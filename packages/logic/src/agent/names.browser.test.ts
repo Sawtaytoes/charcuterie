@@ -1586,7 +1586,7 @@ const mountRegions = (where: string) =>
     )
     .join("")}</div>`
 
-test("text in a content-visibility: auto region is drawn wherever the region lays out its content, onscreen or near it, as in Chromium, when an element with a box in the region can say so; text with none to ask, bare or in display: contents wrappers, is hidden", async () => {
+test("text in a content-visibility: auto region is drawn wherever the region lays out its content, as in Chromium, when an element with a box in it can say so; text with none to ask, bare or in display: contents wrappers, is drawn only strictly onscreen", async () => {
   const container = mount(`
     ${mountRegions("onscreen")}
     <div style="height: ${innerHeight + 40}px"></div>
@@ -1609,7 +1609,9 @@ test("text in a content-visibility: auto region is drawn wherever the region lay
       Object.keys(WRAPPERS).map((kind) => [
         `${where}-${kind}`,
         where === "far" ||
-        (UNASKED_WRAPPERS.has(kind) && !isUnaskedShown)
+        (where === "near" &&
+          UNASKED_WRAPPERS.has(kind) &&
+          !isUnaskedShown)
           ? ""
           : "Wrapped",
       ]),
@@ -1618,8 +1620,9 @@ test("text in a content-visibility: auto region is drawn wherever the region lay
   expect(chromium).toEqual(expectNames(true))
 
   // A region whose content has no element with a box cannot say
-  // whether it skips, so its text is hidden, where Chromium shows it
-  // onscreen and near: shown, it could be text the browser skips.
+  // whether it skips, so its text is drawn only where the region is
+  // strictly onscreen. Just below the fold Chromium draws it too, and
+  // the engine hides it.
   expect(engine).toEqual(expectNames(false))
 })
 
@@ -1629,6 +1632,85 @@ const UNASKED_WRAPPERS = new Set([
   "contents",
   "nested",
 ])
+
+test("an onscreen list item that is a content-visibility: auto region holding its label alone is named by it, as in Chromium", async () => {
+  const container = mount(`
+    <ul role="listbox">
+      <li id="first" role="option" style="content-visibility: auto">Label</li>
+      <li id="second" role="option" style="content-visibility: auto">Other <span style="display: contents">label</span></li>
+    </ul>
+  `)
+
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(chromium).toEqual([
+    ["first", "Label"],
+    ["second", "Other label"],
+  ])
+
+  expect(engine).toEqual(chromium)
+})
+
+/**
+ * A `content-visibility: auto` region holding text alone, onscreen,
+ * under what the engine cannot follow, or scrolled out of a scroller.
+ */
+const UNFOLLOWED_REGIONS = {
+  clipPath: `<div style="clip-path: inset(0 0 100% 0)"><div style="content-visibility: auto">Owned</div></div>`,
+  fixed: `<div style="position: fixed; top: 0; left: 0"><div style="content-visibility: auto">Owned</div></div>`,
+  scrolled: `<div class="scroller" style="overflow: auto; height: 40px"><div style="content-visibility: auto">Owned</div><div style="height: 400px"></div></div>`,
+}
+
+test("text alone in an onscreen content-visibility: auto region under a clip path or a fixed element, or just scrolled out of a scroller, is hidden, where Chromium draws it: the engine shows less", async () => {
+  const container = mount(`
+    <div role="listbox">
+      ${Object.entries(UNFOLLOWED_REGIONS)
+        .map(
+          ([kind, html]) =>
+            `<div id="${kind}" role="option">${html}</div>`,
+        )
+        .join("")}
+    </div>
+  `)
+
+  find(container, ".scroller").scrollTop = 200
+
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const options = Object.keys(UNFOLLOWED_REGIONS).map(
+    (kind) => find(container, `#${kind}`),
+  )
+
+  const chromium = await readChromiumTexts(options)
+
+  expect(
+    options.map((option) => [
+      option.id,
+      readNameFromDom(option),
+    ]),
+  ).toEqual(
+    options.map(({ id }) => [
+      id,
+      { hasHiddenText: true, text: "" },
+    ]),
+  )
+
+  // Chromium draws each: a clip path and a fixed position do not stop
+  // it, and a region just scrolled out of a scroller is within its
+  // margin. The engine shows less.
+  expect(chromium.map(({ name }) => name)).toEqual([
+    "Owned",
+    "Owned",
+    "Owned",
+  ])
+})
 
 test("a content-visibility: auto region asks the elements a slot in it renders, as in Chromium", async () => {
   const container = mount(`

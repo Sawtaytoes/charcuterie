@@ -2203,13 +2203,24 @@ registers nothing.
      for it: the region skips when that element passes `checkVisibility()` and fails
      `checkVisibility({ contentVisibilityAuto: true })`. Before, only a region in the
      viewport drew such text, so text in a `display: contents` element just below the fold
-     was hidden where Chromium showed it. A region that renders no such element cannot be
-     asked, so it counts as skipping, and its text is hidden, bare or in `display: contents`
-     elements, onscreen too, where Chromium shows it. The fourteenth review found that a
-     guess from the viewport, within one viewport's width and height of it, as Chromium
-     lays regions out, showed text that a clipping element above the region, an
-     `overflow: clip` or `overflow: auto` element or another region, kept Chromium from
-     laying out; only the browser knows every clip, so the guess is gone.
+     was hidden where Chromium showed it. The fourteenth review found that a guess from the
+     viewport for a region that renders no such element, within one viewport's width and
+     height of it, as Chromium lays regions out, showed text that a clipping element above
+     the region, an `overflow: clip` or `overflow: auto` element or another region, kept
+     Chromium from laying out. Counting every such region as skipping hid the label of an
+     onscreen `<li style="content-visibility: auto">Label</li>`, a common long list. So such
+     a region is drawn only when it is strictly onscreen: its box has an area and still
+     meets the viewport, with no margin, after it is cut to the padding box of every
+     element above it that clips, by `overflow`, paint containment, or `content-visibility`,
+     through shadow roots and up through frames, each frame's content box and scale
+     included, to the top window. Chromium draws a region that meets the viewport grown by
+     a margin, after the same clips, so the engine can only show less. What edges cannot
+     follow counts as undrawn: a clip path, a mask, a `clip`, a transform that turns or
+     skews, a fixed or sticky position, SVG, a `content-visibility: auto` region above that
+     skips, a frame above that cannot be read, and a custom element above with no open root,
+     whose closed root, if it has one, the chain cannot see. Text in such a region just
+     below the fold, or in one under a clip path, a fixed element, or just scrolled out of
+     a scroller, is hidden where Chromium draws it.
      Each protocol round trip took about 0.6 to 1 s on CI, so the Chromium helper now sends
      every element's round trips in a batch at once, and the slowest parity tests, the
      words-apart one and the display-values one, which took up to 22 and 19.6 s there, are
@@ -2444,7 +2455,13 @@ registers nothing.
      or another region clips out, against Chromium; it fails against `19e8258`. Another
      checks a region in a shadow root that renders an element through its slot, onscreen
      and far below, against Chromium; it passes at `19e8258`, which guessed from the
-     viewport, and fails when the search does not follow the slot. The test of a window with no layout fails against `ab71d62`; the test of a
+     viewport, and fails when the search does not follow the slot. The wrapper test now
+     expects text with no element to ask to be shown onscreen, as in Chromium, and hidden
+     just below the fold, where Chromium shows it. Another test checks an onscreen list item
+     that is a region holding its label alone, against Chromium. Both fail against
+     `a4c5848`. Another checks that text alone in an onscreen region under a clip path or a
+     fixed element, or just scrolled out of a scroller, is hidden, where Chromium draws
+     each. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

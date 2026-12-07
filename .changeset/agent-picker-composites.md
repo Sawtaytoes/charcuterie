@@ -72,7 +72,10 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   hides every source in it, as Chromium's accessibility tree does; one that lays out its
   content, onscreen or near it, shows it, as long as an element with a box that it renders
   can say so. Text in a region that renders no such element, bare or in `display: contents`
-  elements, is hidden, even where Chromium shows it.
+  elements, as in `<li style="content-visibility: auto">Label</li>`, shows only while the
+  region is strictly onscreen, after every clip above it, and is hidden otherwise, even
+  where Chromium shows it: just below the fold, or under a clip path, a mask, a turning
+  transform, or a fixed or sticky element.
   The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
