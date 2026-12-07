@@ -2197,8 +2197,10 @@ registers nothing.
      handle is `0`, a number, an object, or a function forwards it, and its cleanup,
      unchanged, with a provider and without. `Field.handle.agent.test.tsx` checks the same
      in a stock `Field`, across a re-render that changes each handle.
-   - `pickerAgentImport.test.ts` imports `Picker` fresh, renders it with no provider, and
-     finds no `WeakMap` constructed in `pickerAgent.ts`; reading two links then makes one.
+   - `pickerAgentImport.test.ts` imports `pickerAgent.ts` fresh, with its imports stubbed,
+     and finds no `WeakMap` constructed in it; reading two links then makes one. Importing
+     it is all a picker does with it outside a provider, since the seam never calls the
+     builder, which `agentOptOut.test.tsx` checks by render.
    - `Picker.agent.test.tsx` checks a chosen option whose label is empty, open and closed,
      against Chromium's names, and that a chosen member with text whose element is missing
      still fails closed. Every test added in the second review fails against `fc2c272`.
