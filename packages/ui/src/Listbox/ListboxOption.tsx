@@ -1,5 +1,5 @@
 import type { ControlSize } from "@charcuterie/tokens"
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import { useEffect } from "react"
 
 import { PANEL_ITEM_SIZE_CLASS } from "../controlStyles.ts"
@@ -8,6 +8,12 @@ import { toClassName } from "../toClassName.ts"
 import type { ListboxItem } from "./Listbox.tsx"
 
 export type ListboxOptionProps = {
+  /**
+   * **Internal** to `Picker`: the selected option's check mark, by
+   * ref, so the picker's agent entry leaves it out of the option's
+   * name, as Chromium does. Passed only inside an agent provider.
+   */
+  checkRef?: Ref<HTMLSpanElement>
   isSelected: boolean
   /** Already stepped down for a short window by `usePanelItemSize`. */
   itemSize: ControlSize
@@ -46,6 +52,7 @@ export type ListboxOptionProps = {
  * roving-tabindex move, the same shape `Menu` uses.
  */
 export const ListboxOption = ({
+  checkRef,
   isSelected,
   item,
   itemSize,
@@ -119,14 +126,13 @@ export const ListboxOption = ({
       {isSelected ? (
         <span
           // Decoration: the announced state is `aria-selected`, so the
-          // check must not also read out. Drawn as generated content,
-          // not a text node, so it is no text of the option's at all:
-          // an option whose label shows nothing has no name, as
-          // Chromium reads it, and no hidden text an agent read would
-          // take for a hidden choice.
+          // check must not also read out.
           aria-hidden="true"
-          className="shrink-0 text-intent-accent-content before:content-['✓']"
-        />
+          className="shrink-0 text-intent-accent-content"
+          ref={checkRef}
+        >
+          ✓
+        </span>
       ) : null}
     </button>
   )

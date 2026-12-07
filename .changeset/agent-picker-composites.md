@@ -25,16 +25,21 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `PickerListbox`; and `CatalogPickerPanel`'s `agentLink`. The package's `exports` refuses
   `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label shows no
   text is a choice named with no text, as Chromium names it, open or closed, and its value
-  is read. `Listbox`'s selected option draws its check mark as CSS generated content, so a
-  person sees the same mark, and the option's `textContent` no longer ends in `✓`.
+  is read. The selected option's check mark is left out of its name, as Chromium leaves it
+  out.
 - `@charcuterie/ui`, a fix for people: inside `Picker`, the list shows the accepted value.
   The selected option, and the option the list opens on, come from the picker's `value`
   prop. So when a parent ignores a choice, the reopened list no longer shows that choice as
-  selected. A standalone `Listbox` keeps its behavior.
+  selected. A `value` that matches no option selects none, and the list opens on its first
+  option, as before. A standalone `Listbox` keeps its behavior.
 - `@charcuterie/logic/agent/react`: new `readAgentMark(element, selectors)` says whether an
   element renders under a selector in the composed tree, as the engine's own mark checks read.
   It is for a composite whose part sits outside its anchor, such as a portaled panel. Call it
-  only from a descriptor callback. Until a bridge exists it returns `true`. New
+  only from a descriptor callback. Until a bridge exists it returns `true`.
+  `readAgentName(element, { excluding })` takes a new option: an element inside `element`
+  that the name leaves out whole, by identity, so none of its text is shown and none counts
+  as hidden. It is for a component's own decoration, such as a selected option's
+  `aria-hidden` check mark. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
   element, for a component that registers its own entry for it; call it from the entry's
   `getElement`; it throws outside an agent read. Inside a provider, `useNativeAgentControl`

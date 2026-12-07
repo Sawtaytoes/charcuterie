@@ -293,27 +293,11 @@ test.each([
       const listbox = await body.findByRole("listbox")
 
       await waitFor(() => {
-        const selected = within(listbox).getAllByRole(
-          "option",
-          { selected: true },
-        )
-
         expect(
-          selected.map((option) => option.textContent),
-        ).toEqual([expected])
-
-        // The check a person sees is drawn, not text of the option's.
-        expect(
-          selected.map(
-            (option) =>
-              getComputedStyle(
-                option.querySelector(
-                  '[aria-hidden="true"]',
-                ) as Element,
-                "::before",
-              ).content,
-          ),
-        ).toEqual(['"✓"'])
+          within(listbox)
+            .getAllByRole("option", { selected: true })
+            .map((option) => option.textContent),
+        ).toEqual([`${expected}✓`])
 
         expect(document.activeElement).toBe(
           within(listbox).getByRole("option", {
@@ -340,3 +324,69 @@ test.each([
     }
   },
 )
+
+test("a value that matches no option selects none, opens the list on its first option, and Arrow Down moves on, as before the agent bridge", async () => {
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  root.render(
+    <Picker
+      label="Size"
+      onChange={() => undefined}
+      options={[
+        { label: "Alpha", value: "alpha" },
+        { label: "Beta", value: "beta" },
+      ]}
+      placeholder="Pick one"
+      value="missing"
+    />,
+  )
+
+  const canvas = within(container)
+
+  const body = within(document.body)
+
+  try {
+    await userEvent.click(
+      await waitFor(() =>
+        expectAgentDrivable(canvas, {
+          name: "Size: Pick one",
+          role: "button",
+        }),
+      ),
+    )
+
+    const listbox = await body.findByRole("listbox")
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(listbox).getByRole("option", {
+          name: "Alpha",
+        }),
+      )
+    })
+
+    expect(
+      within(listbox).queryAllByRole("option", {
+        selected: true,
+      }),
+    ).toEqual([])
+
+    await userEvent.keyboard("{ArrowDown}")
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(listbox).getByRole("option", {
+          name: "Beta",
+        }),
+      )
+    })
+  } finally {
+    root.unmount()
+
+    container.remove()
+  }
+})

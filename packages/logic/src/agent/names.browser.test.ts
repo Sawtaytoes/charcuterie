@@ -33,6 +33,9 @@ const readAgentName = (element: Element) =>
 const readNameInRead = (
   element: Element,
   roots: readonly ShadowRoot[],
+  readName: (
+    element: Element,
+  ) => AgentName = readNameFromDom,
 ) => {
   const registry = createAgentRegistry({
     generation: "test",
@@ -48,7 +51,7 @@ const readNameInRead = (
     {
       component: "Tabs",
       getChoices: () => {
-        name = readNameFromDom(element)
+        name = readName(element)
 
         return []
       },
@@ -159,6 +162,82 @@ test("hidden text gives nothing: hidden, aria-hidden, and data-agent-hidden", ()
   expect(readAgentName(find(container, "#subject"))).toBe(
     "Card ending",
   )
+})
+
+test("an element it excludes is left out whole: its text is not shown, and its hidden text does not count as hidden, outside a read and inside one", () => {
+  const container = mount(`
+    <div role="option" id="textless"><span aria-hidden="true" id="textless-check">✓</span></div>
+    <div role="option" id="named">Alpha<span aria-hidden="true" id="named-check">✓</span></div>
+    <button id="shown">Save <span id="shown-part">draft</span></button>
+  `)
+
+  const textless = find(container, "#textless")
+
+  const textlessCheck = find(container, "#textless-check")
+
+  // Without it, the check is hidden text, so the option reads hidden.
+  expect(readNameFromDom(textless)).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
+
+  expect(readNameFromDom(textless, textlessCheck)).toEqual({
+    hasHiddenText: false,
+    text: "",
+  })
+
+  expect(
+    readNameFromDom(
+      find(container, "#named"),
+      find(container, "#named-check"),
+    ),
+  ).toEqual({ hasHiddenText: false, text: "Alpha" })
+
+  // Shown text it excludes is left out too.
+  expect(
+    readNameFromDom(
+      find(container, "#shown"),
+      find(container, "#shown-part"),
+    ),
+  ).toEqual({ hasHiddenText: false, text: "Save" })
+
+  // Inside a read, the name read without the check is kept apart from
+  // the element's own, in both orders.
+  expect(
+    readNameInRead(textless, [], (element) => {
+      const own = readNameFromDom(element)
+
+      expect(
+        readNameFromDom(element, textlessCheck),
+      ).toEqual({
+        hasHiddenText: false,
+        text: "",
+      })
+
+      return own
+    }),
+  ).toEqual({ hasHiddenText: true, text: "" })
+
+  expect(
+    readNameInRead(textless, [], (element) => {
+      const excluded = readNameFromDom(
+        element,
+        textlessCheck,
+      )
+
+      expect(readNameFromDom(element)).toEqual({
+        hasHiddenText: true,
+        text: "",
+      })
+
+      return excluded
+    }),
+  ).toEqual({ hasHiddenText: false, text: "" })
+
+  // Something that is not a DOM element excludes nothing.
+  expect(
+    readNameFromDom(textless, {} as unknown as Element),
+  ).toEqual({ hasHiddenText: true, text: "" })
 })
 
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {

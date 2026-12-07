@@ -26,7 +26,10 @@ export type AgentName = {
   text: string
 }
 
-type NameReader = (element: Element) => AgentName
+type NameReader = (
+  element: Element,
+  excluding?: Element,
+) => AgentName
 
 let installed: NameReader | null = null
 
@@ -51,14 +54,22 @@ export const installNameReader = (reader: NameReader) => {
  *
  * A closed shadow root's slots are found through the roots its
  * region names: see `getShadowRoots` on `AgentRegion`.
+ *
+ * `excluding` is an element inside `element` that the name leaves out
+ * whole, by identity, as if it were not there: none of its text is
+ * shown, and none counts as hidden. It is for a component's own
+ * decoration that Chromium leaves out of the name too, such as a
+ * selected option's `aria-hidden` check mark, which would otherwise
+ * make an option with no other text read as a hidden choice.
  */
 export const readAgentName = (
   element: Element,
+  { excluding }: { excluding?: Element } = {},
 ): AgentName =>
   // Before a bridge exists, nothing can be known, so it counts as
   // hidden. A new object each call, so no caller can change another's.
   installed
-    ? installed(element)
+    ? installed(element, excluding)
     : { hasHiddenText: true, text: "" }
 
 type ControlTextReader = (

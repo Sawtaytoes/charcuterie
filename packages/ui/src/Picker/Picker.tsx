@@ -131,7 +131,8 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * The trigger renders `value`, and so does the list: its selected
  * option, and the option it opens on, are the caller's `value`, never a
  * choice the caller did not accept. A caller that ignores `onChange`
- * keeps the old value on every surface.
+ * keeps the old value on every surface. A `value` that matches no
+ * option selects none, and the list opens on its first option.
  *
  * ### What an agent sees
  *
@@ -252,7 +253,9 @@ export const Picker = ({
 
   return (
     <PickerListbox
-      acceptedValue={value ?? null}
+      // The chosen option's value, or `null` when `value` matches none,
+      // so the list opens on its first option, as it did before.
+      acceptedValue={currentOption?.value ?? null}
       agentLink={link}
       // A disabled control must not open, and hiding the panel is a
       // truer way to say that than trusting the trigger's click alone —

@@ -298,6 +298,7 @@ export const PickerListbox = ({
             >
               {options.map((option) => (
                 <ListboxOption
+                  checkRef={agentLink?.track.check}
                   isSelected={shownValue === option.value}
                   item={option}
                   itemSize={itemSize}

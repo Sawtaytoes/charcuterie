@@ -702,6 +702,11 @@ type Naming = {
    */
   control?: Element
   element: Element
+  /**
+   * An element inside `element` that the name leaves out whole, by
+   * identity: no text of it is shown, and none counts as hidden.
+   */
+  excluded?: Element
   /** The label elements the element's own component tracks for it. */
   labelParts: readonly Element[]
   roots: ShadowRoots
@@ -812,11 +817,11 @@ const readTarget = (target: Element, walk: Walk): Piece => {
  * no source's privacy is decided.
  */
 const noteEachSource = (
-  { control, element, roots }: Naming,
+  { control, element, excluded, roots }: Naming,
   sources: Sources,
 ) => {
   const walk: Walk = {
-    excluded: null,
+    excluded: excluded ?? null,
     exposure: createExposure(control ?? element, roots),
     privacy: "none",
     sources,
@@ -925,7 +930,7 @@ const walkName = (
   const exposure = createExposure(control ?? element, roots)
 
   const walk: Walk = {
-    excluded: null,
+    excluded: naming.excluded ?? null,
     exposure,
     privacy: sources.isQuiet ? "none" : "own",
     sources,
@@ -1145,15 +1150,29 @@ const toPartKey = createKeys()
 
 const toPartPageKey = createKeys()
 
-const toVariants = ({ control, labelParts }: Naming) =>
+/** A name read without one element, kept apart from the element's own. */
+const toExcludedKey = createKeys()
+
+const toExcludedPageKey = createKeys()
+
+const toVariants = ({
+  control,
+  excluded,
+  labelParts,
+}: Naming) =>
   control
     ? {
         name: toPartKey(control),
         page: toPartPageKey(control),
       }
-    : labelParts.length > 0
-      ? { name: "controlName", page: "controlPageName" }
-      : { name: "name", page: "pageName" }
+    : excluded
+      ? {
+          name: toExcludedKey(excluded),
+          page: toExcludedPageKey(excluded),
+        }
+      : labelParts.length > 0
+        ? { name: "controlName", page: "controlPageName" }
+        : { name: "name", page: "pageName" }
 
 /**
  * Logs a name and every source it was built from, so the end of the
@@ -1314,13 +1333,19 @@ const getIsDomElement = (
  * text was left out. Anything that is not a DOM element has no name,
  * and counts as hidden. Inside a read, it uses the read's closed roots,
  * logs every source, and the read checks each one again at its end.
+ * `excluding`, a DOM element, is left out of it whole, by identity.
  */
 export const readNameFromDom = (
   element: Element,
+  excluding?: Element,
 ): AgentName =>
   getIsDomElement(element)
     ? readName({
         element,
+        ...(excluding !== undefined &&
+        getIsDomElement(excluding)
+          ? { excluded: excluding }
+          : {}),
         labelParts: [],
         roots: getReadRoots(),
       })

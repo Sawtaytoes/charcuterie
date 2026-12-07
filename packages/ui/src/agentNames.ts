@@ -35,10 +35,14 @@ export const requireAgentPart = <Value>(
  *
  * A member with no element throws: the read records a failure and
  * withholds what depends on it, rather than guessing a name.
+ * `excluding`, the member's own decoration, such as a selected
+ * option's check mark, is left out of the name whole.
  */
 export const readElementName = (
   element: Element | null | undefined,
-): AgentName => readAgentName(requireAgentPart(element))
+  excluding?: Element,
+): AgentName =>
+  readAgentName(requireAgentPart(element), { excluding })
 
 /*
  * `trackAgentElement` and `requireAgentElement` below are kept at this

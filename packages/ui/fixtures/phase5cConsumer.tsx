@@ -1,6 +1,7 @@
 /**
  * A strict consumer of what phase 5c of the agent bridge adds: the
- * seam's `readAgentMark` and `readAgentControlParts`,
+ * seam's `readAgentMark` and `readAgentControlParts`, the `excluding`
+ * option of `readAgentName`,
  * `renderButtonElement` at `Button`'s source path, and the props that
  * `Listbox.tsx`'s `PickerListbox` and `CatalogPicker`'s panel and option
  * take for the picker's one agent entry. These exist only at this head,
@@ -12,10 +13,14 @@
  * only through the props that take it.
  */
 
-import type { AgentControlParts } from "@charcuterie/logic/agent/react"
+import type {
+  AgentControlParts,
+  AgentName,
+} from "@charcuterie/logic/agent/react"
 import {
   readAgentControlParts,
   readAgentMark,
+  type readAgentName,
 } from "@charcuterie/logic/agent/react"
 import type {
   ButtonProps,
@@ -57,6 +62,13 @@ export const arePhase5cTypesExact: [
     (element: Element) => AgentControlParts
   >,
   IsExact<
+    typeof readAgentName,
+    (
+      element: Element,
+      options?: { excluding?: Element },
+    ) => AgentName
+  >,
+  IsExact<
     AgentControlParts,
     {
       getDescription: () => string | undefined
@@ -86,7 +98,7 @@ export const arePhase5cTypesExact: [
     typeof Listbox,
     (props: ListboxProps) => ReactNode
   >,
-] = [true, true, true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true, true]
 
 /** Outside a bridge, nothing is known, so every element counts as marked. */
 export const isMarked: boolean = readAgentMark(

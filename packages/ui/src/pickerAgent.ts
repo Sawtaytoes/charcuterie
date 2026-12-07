@@ -25,9 +25,10 @@ import {
  * Made only inside a provider: outside one, a picker makes no link, so
  * it passes no ref callback and writes nothing.
  *
- * - `track.trigger`, `track.value`, and `track.panel` hold the trigger,
- *   the text on it that shows the chosen choice, and the portaled
- *   panel. Each is made with the link and kept, so React attaches it
+ * - `track.trigger`, `track.value`, `track.panel`, and `track.check`
+ *   hold the trigger, the text on it that shows the chosen choice, the
+ *   portaled panel, and the selected option's check mark, which an
+ *   option's name leaves out, as Chromium does. Each is made with the link and kept, so React attaches it
  *   once, and each returns no cleanup.
  * - `choices` holds each rendered member's element by its value, while
  *   it is mounted: `Listbox`'s own map of its options, which it keeps
@@ -47,7 +48,11 @@ export type PickerAgentLink = {
   >
 }
 
-type PickerAgentPart = "panel" | "trigger" | "value"
+type PickerAgentPart =
+  | "check"
+  | "panel"
+  | "trigger"
+  | "value"
 
 /**
  * A callback that holds the element it is given under `key`, until
@@ -109,6 +114,7 @@ export const readPickerAgentLink = (
     choices: new Map(),
     elements,
     track: {
+      check: createTracker(elements, "check"),
       panel: createTracker(elements, "panel"),
       trigger: createTracker(elements, "trigger"),
       value: createTracker(elements, "value"),
@@ -188,8 +194,9 @@ export type PickerAgentChosen = PickerAgentMember & {
  *   choice and never as a name: a chosen member whose text is all
  *   hidden is a hidden choice, and the value is withheld. A chosen
  *   member the trigger shows no text for, on purpose, is named with no
- *   text. Every rendered member is read from its own element: one whose
- *   content gives no text is named with none, as Chromium names it.
+ *   text. Every rendered member is read from its own element, without
+ *   the selected option's check mark: one whose content gives no text
+ *   is named with none, as Chromium names it.
  * - **The panel anchors its own part.** It is portaled, so its DOM marks
  *   are not the trigger's. As a composite's part, a panel under
  *   `data-agent-hidden` gives nothing, its secret mark included, and a
@@ -273,7 +280,12 @@ export const describePicker = ({
             choices.push(
               toRenderedChoice({
                 isDisabled: item.isDisabled,
-                name: readElementName(element),
+                // Without the check mark: `aria-hidden`, so Chromium
+                // leaves it out, and no hidden text of the option's.
+                name: readElementName(
+                  element,
+                  link.elements.get("check"),
+                ),
                 value: member,
               }),
             )

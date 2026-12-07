@@ -688,6 +688,7 @@ test("a row that leaves the panel leaves nothing behind in the picker's link", a
   ])
 
   expect(Object.keys(link.track).sort()).toEqual([
+    "check",
     "panel",
     "trigger",
     "value",

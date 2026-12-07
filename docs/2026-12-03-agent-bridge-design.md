@@ -2080,11 +2080,16 @@ registers nothing.
      option with no text. Every rendered option is read from its own element, with its marks
      and the read's recheck, as any other option is: one whose content gives no text is a
      choice named `""`, not a read failure, and one marked hidden, by its text or as a whole,
-     is left out. The selected option's check mark is drawn as CSS generated content, not a
-     text node, so it is no text of the option's: Chromium leaves it out for its
-     `aria-hidden`, and the engine finds no text in it. Before, the read took the check
-     mark's `✓` for hidden text, so opening the picker turned the accepted choice into a
-     hidden one and withheld the value. A person sees the same mark. The trigger renders no
+     is left out. The selected option's check mark is master's `aria-hidden` text node,
+     unchanged. The list tracks it in the link, and the read names each option through
+     `readAgentName`'s new `excluding` option, which leaves that one element out by
+     identity: none of its text is shown, and none counts as hidden, as Chromium leaves it
+     out of the option's name. Before, the read took the check mark's `✓` for hidden text,
+     so opening the picker turned the accepted choice into a hidden one and withheld the
+     value. The third review drew the mark as CSS generated content instead, but a
+     consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
+     the build emits the glyph as `\u2713`; there the mark measured 0 x 0. So the option's
+     DOM, its `textContent`, and its look are master's again, for every `Listbox`. The trigger renders no
      value text for an empty string, on purpose, so while no rendered option names the
      chosen one, its choice is named with no text; text missing for any other reason still
      fails closed. One limit is the engine's, and fails closed: a visible choice that repeats
@@ -2151,7 +2156,9 @@ registers nothing.
 3. **The list shows the accepted value.** `Listbox.tsx`'s list is one function,
    `PickerListbox`, which `Picker` renders with two internal props: `acceptedValue`, the
    picker's `value` prop, for the selected option and for the option it opens on, and
-   `agentLink`, the picker's link, only inside a provider. `Listbox` is the same function,
+   `agentLink`, the picker's link, only inside a provider. `acceptedValue` is the value
+   of the option that matches `value`, or `null` when none does, so a `value` that matches
+   no option selects none, and the list opens on its first option, as on master. `Listbox` is the same function,
    typed with its public props alone, so its generated docs and its type are unchanged. No
    context carries either prop. Before, the list kept its own selection after a click. So when a parent
    ignored a choice, the trigger showed the old value, while the reopened list showed the
@@ -2178,9 +2185,9 @@ registers nothing.
 
    | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
    | --- | --- | --- | --- |
-   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,040 bytes, 100,695 gzip | +755 gzip |
-   | Controls | 247,923 bytes, 77,324 gzip | 247,981 bytes, 77,350 gzip | +26 gzip |
-   | Pickers | 308,585 bytes, 98,229 gzip | 311,540 bytes, 99,322 gzip | +1,093 gzip |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,161 bytes, 100,701 gzip | +761 gzip |
+   | Controls | 247,923 bytes, 77,324 gzip | 248,018 bytes, 77,361 gzip | +37 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 311,661 bytes, 99,357 gzip | +1,128 gzip |
 
    The cost is the pickers' builder and link, which ship with the component, and the name
    helpers they import. The first review's fixes added 116 gzip to settings, 18 to
@@ -2188,7 +2195,8 @@ registers nothing.
    118 on pickers, and the catalog's own clear button about 74 on pickers; the rendered
    order and the other fixes are the rest. The second review's fixes added 71 gzip to
    settings and 94 to pickers, and none to controls; the third review's took 4 from settings
-   and 23 from pickers. A one-off read of 500 closed pickers inside a provider took a median
+   and 23 from pickers. The fourth review's, the engine's `excluding` option and the
+   tracked check mark, added 6 to settings, 11 to controls, and 35 to pickers. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
 6. **Tests.**
@@ -2226,11 +2234,24 @@ registers nothing.
      closed and then open, in a plain and a private picker, and an open option marked
      hidden, by its text or as a whole. Every test added in the third review fails against
      `e99c2d7`.
+   - `ListboxOption.consumer.test.tsx` renders a selected option from the packed `dist`, in
+     a frame whose only CSS is what a consumer's Tailwind builds from `dist`, as
+     "Building an app" documents, through `fixtures/consumerStyles.css`. It checks that the
+     option's own layout applies, as a positive control, and that the check mark has a
+     nonzero size and the text `✓`. `names.browser.test.ts` checks `readAgentName`'s
+     `excluding`: an excluded element's hidden text does not count as hidden, its shown text
+     is left out, and inside a read the name without it is kept apart from the element's
+     own, in both orders. `Picker.test.tsx` checks that a `value` that matches no option
+     opens the list on its first option, and that Arrow Down moves on. Every test added in
+     the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
+     the search box focused, with its first row active and none selected, on master as on
+     this head, so it needed no change.
    - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
      bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
      list's selected and focused option, and an accepting parent the new one. The selected
-     option's text no longer ends in `✓`; the test reads the check from its generated
-     content instead.
+     option's text ends in `✓`, as on master. `CatalogPicker.agent.test.tsx`'s test of a
+     member that leaves the panel now expects the link's tracked check mark among its fixed
+     parts.
    - Three `Field.agent.test.tsx` tests, which name a field by a picker's trigger, now also
      expect the picker's own entry, named by its own label. The fields' names are still
      withheld whole. In the one with a plain `Size` picker, that picker's own choice is no
@@ -2241,7 +2262,8 @@ registers nothing.
      `Listbox` with no provider and expects master's own hooks: no seam hook, no context
      more, and writes only into the list's own map of its options. `agentOwnSources.test.tsx` and the server render test
      cover both pickers.
-   - `phase5cConsumer.tsx` pins `readAgentMark`, `readAgentControlParts`,
+   - `phase5cConsumer.tsx` pins `readAgentMark`, `readAgentControlParts`, `readAgentName`
+     with its `excluding` option,
      `renderButtonElement`, `PickerListbox`, the new optional props, and `Listbox`'s
      unchanged type against this head alone, and expects `@charcuterie/ui/src/pickerAgent.ts`
      not to resolve. The three earlier fixtures
