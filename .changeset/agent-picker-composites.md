@@ -22,7 +22,9 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   trigger keeps the ref it had before, and a standalone `Listbox` does exactly what it did.
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s
-  `PickerListbox`; `CatalogPickerPanel`'s `agentLink`; and `pickerAgent.ts`.
+  `PickerListbox`; and `CatalogPickerPanel`'s `agentLink`. The package's `exports` refuses
+  `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label renders
+  nothing is named with no text, as Chromium names it, and its value is read.
 - `@charcuterie/ui`, a fix for people: inside `Picker`, the list shows the accepted value.
   The selected option, and the option the list opens on, come from the picker's `value`
   prop. So when a parent ignores a choice, the reopened list no longer shows that choice as
@@ -33,5 +35,7 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   only from a descriptor callback. Until a bridge exists it returns `true`. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
   element, for a component that registers its own entry for it; call it from the entry's
-  `getElement`. Inside a provider, `useNativeAgentControl` around a child that registers its
-  own entry tracks that child's element for its parts and registers nothing.
+  `getElement`; it throws outside an agent read. Inside a provider, `useNativeAgentControl`
+  around a child that registers its own entry tracks that child's element for its parts and
+  registers nothing. It holds only a DOM element: a custom child's imperative handle, of any
+  shape, reaches the caller's ref unchanged, with its cleanup.

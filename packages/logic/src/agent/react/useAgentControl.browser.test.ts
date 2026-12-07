@@ -10,6 +10,7 @@ import {
   act,
   cloneElement,
   createElement,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react"
@@ -2169,5 +2170,135 @@ test("around a child that is not a native control, the hook registers nothing, a
     await page.unmount()
 
     expect(caller.current).toBeNull()
+  }
+})
+
+test("readAgentControlParts reads only inside an agent read: after a provider has rendered, a call outside one throws", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(PartHost),
+    registry,
+  )
+
+  // Inside a read, the parts are the field's.
+  expect(findEntry(registry, "Owner")).toMatchObject({
+    description: "Shown on invoices",
+    error: "Required",
+  })
+
+  const owner = [
+    ...page.container.querySelectorAll("button"),
+  ].find((button) => button.textContent === "Owner")
+
+  if (!owner) {
+    throw new Error("The owner rendered no button.")
+  }
+
+  // The provider has installed the seam, but no read is running.
+  expect(() => readAgentControlParts(owner)).toThrow(
+    /inside an agent read/,
+  )
+
+  await page.unmount()
+})
+
+/** A custom child whose ref gets `handle`, never its element. */
+const HandleChild = ({
+  handle,
+  ref,
+}: {
+  handle: unknown
+  ref?: Ref<unknown>
+}) => {
+  useImperativeHandle(ref, () => handle, [handle])
+
+  return createElement("input", { "aria-label": "Code" })
+}
+
+/** A field around a custom child, with the caller's own ref, as `Field` is. */
+const HandleHost = ({
+  callerRef,
+  handle,
+}: {
+  callerRef: Ref<unknown>
+  handle: unknown
+}) => {
+  const child = createElement(HandleChild, { handle })
+
+  const ref = useNativeAgentControl(
+    callerRef as Ref<Element>,
+    "Field",
+    child,
+    {},
+  )
+
+  return cloneElement(child, { ref })
+}
+
+const HANDLE_FUNCTION = () => "handle"
+
+test("around a custom child whose imperative handle is zero, a number, an object, or a function, the hook holds no element and forwards the handle, and any cleanup, unchanged, with a provider or without", async () => {
+  for (const handle of [
+    0,
+    7,
+    { focus: () => undefined },
+    HANDLE_FUNCTION,
+  ]) {
+    for (const registry of [
+      undefined,
+      createAgentRegistry({ generation: "test" }),
+    ]) {
+      // An object ref gets the handle, then `null`.
+      const objectRef = { current: null as unknown }
+
+      const objectPage = await mount(
+        createElement(HandleHost, {
+          callerRef: objectRef,
+          handle,
+        }),
+        registry,
+      )
+
+      expect(objectRef.current).toBe(handle)
+
+      if (registry) {
+        // No element, no entry: a read finds nothing and fails nothing.
+        expect(readEntries(registry)).toEqual([])
+      }
+
+      await objectPage.unmount()
+
+      expect(objectRef.current).toBeNull()
+
+      // A callback ref that returns a cleanup gets the handle, then
+      // its cleanup, never `null`, as React 19 calls it.
+      const calls: unknown[][] = []
+
+      const callbackPage = await mount(
+        createElement(HandleHost, {
+          callerRef: (value: unknown) => {
+            calls.push(["set", value])
+
+            return () => {
+              calls.push(["cleanup", value])
+            }
+          },
+          handle,
+        }),
+        registry,
+      )
+
+      expect(calls).toEqual([["set", handle]])
+
+      await callbackPage.unmount()
+
+      expect(calls).toEqual([
+        ["set", handle],
+        ["cleanup", handle],
+      ])
+    }
   }
 })

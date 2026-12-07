@@ -18,7 +18,8 @@ import {
 
 /**
  * **Internal** to `Picker` and `CatalogPicker`: not part of the public
- * API, though the package ships every source file.
+ * API. The package ships every source file, and its `exports` refuses
+ * this one.
  *
  * The elements of one picker, held by ref, for its one agent entry.
  * Made only inside a provider: outside one, a picker makes no link, so
@@ -77,8 +78,12 @@ const createTracker = <Key, Value extends Element>(
   }
 }
 
-/** One link for each picker, by an identity its own state keeps. */
-const links = new WeakMap<object, PickerAgentLink>()
+/**
+ * One link for each picker, by an identity its own state keeps. Made
+ * by the first read of a link, inside a provider, so a page with no
+ * provider never makes it.
+ */
+let links: WeakMap<object, PickerAgentLink> | undefined
 
 /**
  * The link for the picker whose identity is `owner`: its visibility
@@ -90,6 +95,8 @@ const links = new WeakMap<object, PickerAgentLink>()
 export const readPickerAgentLink = (
   owner: object,
 ): PickerAgentLink => {
+  links ??= new WeakMap()
+
   const kept = links.get(owner)
 
   if (kept) {
@@ -143,9 +150,17 @@ export const withAgentRef = <Instance extends Element>(
 
 type MergeableRef = Parameters<typeof mergeRefs>[0]
 
-/** A member a picker may render: its value, and whether it is disabled. */
+/**
+ * A member a picker may render: its value, whether it is disabled, and
+ * whether its label renders nothing, on purpose. Such a member shows no
+ * text, on the trigger or as an option, where the selected option shows
+ * only its decorative check mark, so Chromium names its option with no
+ * text. Its choice is named the same, with no text, never as a hidden
+ * one.
+ */
 export type PickerAgentMember = {
   isDisabled?: boolean
+  isLabelEmpty?: boolean
   value: string
 }
 
@@ -169,7 +184,9 @@ export type PickerAgentMember = {
  *   panel is closed, or does not render the chosen member, the chosen
  *   choice is named by that text, from the trigger's own content, as a
  *   choice and never as a name: a chosen member whose text is all
- *   hidden is a hidden choice, and the value is withheld.
+ *   hidden is a hidden choice, and the value is withheld. A member
+ *   whose label renders nothing is named with no text, open or closed,
+ *   as Chromium names its option.
  * - **The panel anchors its own part.** It is portaled, so its DOM marks
  *   are not the trigger's. As a composite's part, a panel under
  *   `data-agent-hidden` gives nothing, its secret mark included, and a
@@ -253,7 +270,9 @@ export const describePicker = ({
             choices.push(
               toRenderedChoice({
                 isDisabled: item.isDisabled,
-                name: readElementName(element),
+                name: item.isLabelEmpty
+                  ? EMPTY_NAME
+                  : readElementName(element),
                 value: member,
               }),
             )
@@ -269,9 +288,12 @@ export const describePicker = ({
         choices.push(
           toRenderedChoice({
             isDisabled: chosen.isDisabled,
-            name: readElementName(
-              link.elements.get("value"),
-            ),
+            // A label that renders nothing, which the trigger shows
+            // as no text, names the choice as its option does, with no
+            // text. Any other missing text fails closed.
+            name: chosen.isLabelEmpty
+              ? EMPTY_NAME
+              : readElementName(link.elements.get("value")),
             value,
           }),
         )
@@ -317,3 +339,5 @@ export const describePicker = ({
 }
 
 const HIDDEN = "[data-agent-hidden]"
+
+const EMPTY_NAME = { hasHiddenText: false, text: "" }

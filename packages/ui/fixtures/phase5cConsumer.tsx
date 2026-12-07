@@ -7,7 +7,9 @@
  * so `publishedTypes.test.ts` compiles this file against the head
  * alone. Each type is pinned exactly, so a change to one is a decision,
  * not an accident, once it publishes. `Listbox`'s own type is pinned
- * too: it is unchanged.
+ * too: it is unchanged. `pickerAgent.ts`, the pickers' internal link,
+ * is refused by the package's `exports`, so its type is named here
+ * only through the props that take it.
  */
 
 import type { AgentControlParts } from "@charcuterie/logic/agent/react"
@@ -26,8 +28,16 @@ import type {
   ListboxProps,
   PickerListbox,
 } from "@charcuterie/ui/src/Listbox/Listbox.tsx"
-import type { PickerAgentLink } from "@charcuterie/ui/src/pickerAgent.ts"
 import type { ReactNode, Ref } from "react"
+
+/** The pickers' internal link, as `PickerListbox` takes it. */
+type AgentLink = Parameters<
+  typeof PickerListbox
+>[0]["agentLink"]
+
+export type Refused =
+  // @ts-expect-error: the package's `exports` refuses this path.
+  typeof import("@charcuterie/ui/src/pickerAgent.ts")
 
 /** `true` only when `Actual` and `Expected` are exactly one type. */
 type IsExact<Actual, Expected> =
@@ -58,10 +68,7 @@ export const arePhase5cTypesExact: [
     typeof renderButtonElement,
     (props: ButtonProps) => ReactNode
   >,
-  IsExact<
-    CatalogPickerPanelProps["agentLink"],
-    PickerAgentLink | null | undefined
-  >,
+  IsExact<CatalogPickerPanelProps["agentLink"], AgentLink>,
   IsExact<
     CatalogPickerOptionProps["ref"],
     Ref<HTMLButtonElement> | undefined
@@ -71,7 +78,7 @@ export const arePhase5cTypesExact: [
     (
       props: ListboxProps & {
         acceptedValue?: string | null
-        agentLink?: PickerAgentLink | null
+        agentLink?: AgentLink
       },
     ) => ReactNode
   >,

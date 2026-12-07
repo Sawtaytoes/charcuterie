@@ -2074,6 +2074,14 @@ registers nothing.
      both cases the chosen choice is named by the text the trigger shows, after the members
      the panel renders, which come in the order the page renders them. So a closed `CatalogPicker`'s one choice is its label alone, while the
      same item's row is named by its label, its description, and its group.
+   - **A `Picker` member whose label renders nothing is named with no text.** Such a member
+     is legal: its `textValue` names the trigger, as `"<label>: <textValue>"`, but the
+     trigger shows no text for it, and its option shows only its decorative, `aria-hidden`
+     check mark when selected, so Chromium names the option with no text. Its choice is named
+     the same, with no text, open or closed, and its value is published. Before, the closed
+     picker found no text to read and failed the read, and the open one read the check mark
+     as hidden text and withheld the value. Any other text that cannot be found still fails
+     closed.
    - **The portaled panel anchors its own part.** It does not render under the trigger, so
      the trigger's marks are not its marks. A panel under `data-agent-hidden` gives no
      members, and the chosen choice comes from the trigger. A shown panel under
@@ -2091,7 +2099,12 @@ registers nothing.
      parts with `readAgentControlParts(trigger)`, new in `@charcuterie/logic/agent/react`,
      from its `getElement`, and reports them as a `Field`'s own text control does: a secret
      entry reports only `hasError`. Before, the picker's entry had no description and no
-     error.
+     error. `readAgentControlParts` runs only inside an agent read, as a descriptor callback
+     does, and throws anywhere else, after a provider has rendered too. The host holds only a
+     DOM element, from any realm. A custom child whose ref gets an imperative handle, such as
+     a number, an object, or a function, mounts as it did before: the handle is held as
+     nothing and reaches the caller's ref unchanged, with any cleanup, `0` included. Before
+     the second review, a number handle crashed the page inside a provider.
    - **`CatalogPicker`'s clear button is part of the picker.** While the panel searches, its
      "Clear search" button used to register as a `button` entry of its own, even when
      `canRead` denied the picker or the trigger was under `data-agent-hidden`. The panel now
@@ -2105,12 +2118,14 @@ registers nothing.
      rendered member. A choice that spells a secret field's error is withheld, and so is the
      value it names.
 2. **Not `AgentCompositeScope`.** A picker builds its one entry with `useBuiltAgentEntry`
-   and holds its elements in a small link of its own, `pickerAgent.ts`, which is internal:
-   the package ships every source file, and the repo has no other convention for an
-   internal module, so its doc says so. The link is kept in
-   a `WeakMap` keyed by the picker's visibility core's `getState`, which the core makes once
-   for its life, so a picker needs no new hook, and two pickers in one composite never share
-   a link. `AgentCompositeScope` was not used for three reasons:
+   and holds its elements in a small link of its own, `pickerAgent.ts`, which is internal.
+   `@charcuterie/ui`'s `exports` refuses `./src/pickerAgent.ts`, with a `null` target
+   carved out of `./src/*`, which the docs check and the source rules already read as an
+   internal path; the module's doc says so too. The link is kept in a `WeakMap` keyed by
+   the picker's visibility core's `getState`, which the core makes once for its life, so a
+   picker needs no new hook, and two pickers in one composite never share a link. The
+   `WeakMap` itself is made by the first link a provider reads, so importing a picker makes
+   none. `AgentCompositeScope` was not used for three reasons:
    - it imports the live descriptor, which would add size to a page with no provider;
    - it would collect `CatalogPicker`'s own search field and rail as parts;
    - a standalone `Listbox` would need a hook to register its panel.
@@ -2149,15 +2164,16 @@ registers nothing.
 
    | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
    | --- | --- | --- | --- |
-   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 318,922 bytes, 100,628 gzip | +688 gzip |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,147 bytes, 100,699 gzip | +759 gzip |
    | Controls | 247,923 bytes, 77,324 gzip | 247,981 bytes, 77,350 gzip | +26 gzip |
-   | Pickers | 308,585 bytes, 98,229 gzip | 311,422 bytes, 99,251 gzip | +1,022 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 311,647 bytes, 99,345 gzip | +1,116 gzip |
 
    The cost is the pickers' builder and link, which ship with the component, and the name
    helpers they import. The first review's fixes added 116 gzip to settings, 18 to
    controls, and 178 to pickers. Of that, the `Field` parts are about 58 on settings and
    118 on pickers, and the catalog's own clear button about 74 on pickers; the rendered
-   order and the other fixes are the rest. A one-off read of 500 closed pickers inside a provider took a median
+   order and the other fixes are the rest. The second review's fixes added 71 gzip to
+   settings and 94 to pickers, and none to controls. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
 6. **Tests.**
@@ -2176,7 +2192,16 @@ registers nothing.
      fails against `879f8be`.
    - `useAgentControl.browser.test.ts` checks that the native-control hook around a child
      with its own entry registers nothing, and that the child's entry reads the parts
-     tracked for its element, in a plain and a secret region.
+     tracked for its element, in a plain and a secret region; that `readAgentControlParts`
+     throws outside a read after a provider has rendered; and that a custom child whose
+     handle is `0`, a number, an object, or a function forwards it, and its cleanup,
+     unchanged, with a provider and without. `Field.handle.agent.test.tsx` checks the same
+     in a stock `Field`, across a re-render that changes each handle.
+   - `pickerAgentImport.test.ts` imports `Picker` fresh, renders it with no provider, and
+     finds no `WeakMap` constructed in `pickerAgent.ts`; reading two links then makes one.
+   - `Picker.agent.test.tsx` checks a chosen option whose label is empty, open and closed,
+     against Chromium's names, and that a chosen member with text whose element is missing
+     still fails closed. Every test added in the second review fails against `fc2c272`.
    - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
      bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
      list's selected and focused option, and an accepting parent the new one.
@@ -2192,7 +2217,8 @@ registers nothing.
      cover both pickers.
    - `phase5cConsumer.tsx` pins `readAgentMark`, `readAgentControlParts`,
      `renderButtonElement`, `PickerListbox`, the new optional props, and `Listbox`'s
-     unchanged type against this head alone. The three earlier fixtures
+     unchanged type against this head alone, and expects `@charcuterie/ui/src/pickerAgent.ts`
+     not to resolve. The three earlier fixtures
      compile against this head, and against the published 2.17.0 and 4.33.0.
 
 ## Sources

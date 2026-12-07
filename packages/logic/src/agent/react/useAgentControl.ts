@@ -273,9 +273,9 @@ export const trackAgentControlPart = (
  * as for a `Field`'s own text control, a secret entry reports only
  * whether it has an error, all of the parts' text stays private, and a
  * part outside the control's own sources gives nothing. An element no
- * `Field` tracks has no description and no error. Like every
- * descriptor callback, it runs only inside a provider: outside one it
- * throws.
+ * `Field` tracks has no description and no error. It runs only inside
+ * an agent read, as a descriptor callback: anywhere else, before or
+ * after a provider renders, it throws.
  */
 export const readAgentControlParts = (
   element: Element,

@@ -26,7 +26,10 @@ import { Button } from "../Button/Button.tsx"
 import { readChromiumText } from "../chromiumName.testHelpers.ts"
 import { Field } from "../Field/Field.tsx"
 import { PickerListbox } from "../Listbox/Listbox.tsx"
-import { readPickerAgentLink } from "../pickerAgent.ts"
+import {
+  describePicker,
+  readPickerAgentLink,
+} from "../pickerAgent.ts"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -615,3 +618,79 @@ test.each([
     await page.unmount()
   },
 )
+
+test("a chosen option whose label is empty on purpose is named as its option is, with no text, open or closed, and its value is published; trigger text missing for any other reason still fails closed", async () => {
+  const options: readonly PickerOption[] = [
+    { label: "", textValue: "Alpha", value: "alpha" },
+    { label: "Beta", value: "beta" },
+  ]
+
+  const page = await renderForAgent(
+    <Region options={options} value="alpha" />,
+  )
+
+  const trigger = findTrigger(page.canvas)
+
+  // The trigger shows no text for the option, and says it by name.
+  expect((await readChromiumText(trigger)).name).toBe(
+    "Region: Alpha",
+  )
+
+  expect(findEntry(page.bridge(), "Region")).toEqual({
+    actions: ["setValue"],
+    choices: [{ label: "", value: "alpha" }],
+    component: "Picker",
+    kind: "singlePicker",
+    label: "Region",
+    ref: expect.any(String),
+    value: "alpha",
+  })
+
+  // Open, its option has the same name, none, in Chromium's tree.
+  const listbox = await openList(trigger)
+
+  expect(await readChromiumOptions(listbox)).toEqual([
+    { label: "", value: "" },
+    { label: "Beta", value: "" },
+  ])
+
+  // Its selected option shows only a decorative check mark, which is
+  // no hidden choice: the value is still published.
+  expect(findEntry(page.bridge(), "Region")).toEqual({
+    actions: ["setValue"],
+    choices: [
+      { label: "", value: "alpha" },
+      { label: "Beta", value: "beta" },
+    ],
+    component: "Picker",
+    kind: "singlePicker",
+    label: "Region",
+    ref: expect.any(String),
+    value: "alpha",
+  })
+
+  await closeList()
+
+  await page.unmount()
+
+  // A chosen member with text whose element is missing still fails
+  // closed: only a label empty on purpose names the choice with none.
+  const describe = (isLabelEmpty: boolean) =>
+    describePicker({
+      chosen: { isLabelEmpty, value: "alpha" },
+      component: "Picker",
+      isOpen: false,
+      label: "Region",
+      link: readPickerAgentLink({}),
+      members: [{ value: "alpha" }],
+      value: "alpha",
+    })
+
+  expect(() => describe(false).getChoices?.()).toThrow(
+    "An agent read is missing a part.",
+  )
+
+  expect(describe(true).getChoices?.()).toEqual([
+    { label: "", value: "alpha" },
+  ])
+})

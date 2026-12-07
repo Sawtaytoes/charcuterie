@@ -1,6 +1,6 @@
 import type { Ref } from "react"
 
-import { noteControlParts } from "../marks.ts"
+import { getPassToken, noteControlParts } from "../marks.ts"
 import {
   readAgentControlText,
   readAgentMark,
@@ -31,9 +31,11 @@ type Slot = AgentControlPart | "control"
 /** One attachment of an element, compared by identity. */
 type Attachment = { element: Element }
 
-type TrackerCallback = (
-  element: Element | null,
-) => undefined
+/**
+ * A ref callback. It may get any value a ref can: a DOM element, or a
+ * child's imperative handle, which may be any value at all.
+ */
+type TrackerCallback = (value: unknown) => undefined
 
 /**
  * Each control's attached elements, by its latest-ref, which is its
@@ -71,18 +73,29 @@ const partCallbacks = new WeakMap<
 >()
 
 /**
- * Sets the caller's own ref as React would have: an object gets
- * `current`, and a callback gets the element, then either its returned
- * cleanup or `null`. Returns the cleanup to call on detach.
+ * A DOM element from any realm, such as a frame's, where `instanceof
+ * Element` is false: told by its node type, as the composed tree does.
+ */
+const getIsElement = (value: unknown): value is Element =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as { nodeType?: unknown }).nodeType === 1
+
+/**
+ * Sets the caller's own ref as React would have, with the value React
+ * gave, unchanged: an object gets `current`, and a callback gets the
+ * value, then either its returned cleanup or `null`. React detaches a
+ * ref with `null`, so any other value, `0` or `""` included, attaches.
+ * Returns the cleanup to call on detach.
  */
 const forward = (
-  ref: Ref<Element> | undefined,
-  element: Element | null,
+  ref: Ref<unknown> | undefined,
+  value: unknown,
   cleanup: unknown,
 ): unknown => {
   if (typeof ref === "function") {
-    if (element) {
-      return ref(element)
+    if (value !== null) {
+      return ref(value)
     }
 
     if (typeof cleanup === "function") {
@@ -97,7 +110,7 @@ const forward = (
   if (ref) {
     // Only `current`: a React ref object gets no other field, since the
     // development server renderer seals it.
-    ;(ref as { current: unknown }).current = element
+    ;(ref as { current: unknown }).current = value
   }
 
   return undefined
@@ -105,21 +118,28 @@ const forward = (
 
 /**
  * A ref callback that holds the element in `slot` for the control
- * `latest` tracks, and forwards it to the caller's `ref`. It returns no
- * cleanup, so React 18 logs no warning, and React 18 and React 19 both
- * detach it with a call with `null`. Each attachment is its own
- * record, so a stale detach never removes a newer attachment.
+ * `latest` tracks, and forwards what it gets to the caller's `ref`. It
+ * returns no cleanup, so React 18 logs no warning, and React 18 and
+ * React 19 both detach it with a call with `null`. Each attachment is
+ * its own record, so a stale detach never removes a newer attachment.
+ *
+ * Only a DOM element is held, from any realm, such as a frame's. A
+ * custom child's imperative handle, which may be a number, an object,
+ * or a function, is held as nothing, as a missing element is, and is
+ * forwarded unchanged.
  */
 const createTracker = (
   latest: AgentEntryRef,
   slot: Slot,
-  ref?: Ref<Element>,
+  ref?: Ref<unknown>,
 ): TrackerCallback => {
   let attachment: Attachment | undefined
 
   let cleanup: unknown
 
-  return (element) => {
+  return (value) => {
+    const element = getIsElement(value) ? value : undefined
+
     const slots =
       attachments.get(latest) ?? new Map<Slot, Attachment>()
 
@@ -150,7 +170,7 @@ const createTracker = (
       attachments.delete(latest)
     }
 
-    cleanup = forward(ref, element, cleanup)
+    cleanup = forward(ref, value, cleanup)
 
     return undefined
   }
@@ -384,6 +404,14 @@ export const CONTROL_TRACKING: Pick<
     }
   },
   readControlParts: (element) => {
+    // Inside a read only, as a descriptor callback: a call anywhere
+    // else would read parts no read checks.
+    if (getPassToken() === null) {
+      throw new Error(
+        "readAgentControlParts runs only inside an agent read.",
+      )
+    }
+
     const slots = attachments.get(
       controlsByElement.get(element) as AgentEntryRef,
     )
@@ -461,7 +489,7 @@ export const CONTROL_TRACKING: Pick<
     const callback = createTracker(
       latest,
       "control",
-      ref as Ref<Element> | undefined,
+      ref as Ref<unknown> | undefined,
     )
 
     controlCallbacks.set(latest, { callback, ref })
