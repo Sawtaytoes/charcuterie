@@ -1,4 +1,8 @@
 import { useUniqueId } from "@charcuterie/logic"
+import {
+  trackAgentControlPart,
+  useAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type { IntentName } from "@charcuterie/tokens"
 import type {
   ComponentPropsWithRef,
@@ -119,6 +123,16 @@ export type SliderProps = Omit<
  * scrubber whose owner only commits `onChangeEnd` would render the thumb
  * pinned under the finger at the old position — the drag would look
  * broken while behaving correctly.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the track is one `number` entry,
+ * owned by the DOM: its value is `aria-valuenow`, its range is
+ * `aria-valuemin`, `aria-valuemax`, and `step`, and its name is its
+ * label, with hidden text removed. The label is its own label part, so
+ * a secret region around the slider keeps its name. Outside a
+ * provider, none of this runs, and the track keeps its own ref, as
+ * before.
  */
 export const Slider = ({
   className,
@@ -276,6 +290,21 @@ export const Slider = ({
     clampToRange(shown, min, max),
   )
 
+  // Outside a provider, the track's own ref object, and no part.
+  const agentRef = useAgentControl(
+    trackRef,
+    "Slider",
+    "number",
+    step,
+  )
+
+  // The slider's own label, by identity: its `aria-labelledby` names
+  // its own source, so the agent keeps the name.
+  const labelRef =
+    agentRef === trackRef
+      ? undefined
+      : trackAgentControlPart(agentRef, "label")
+
   return (
     <div
       {...divProps}
@@ -299,11 +328,12 @@ export const Slider = ({
             <span
               className="text-content-secondary"
               id={labelId}
+              ref={labelRef}
             >
               {label}
             </span>
           ) : (
-            <VisuallyHidden id={labelId}>
+            <VisuallyHidden id={labelId} ref={labelRef}>
               {label}
             </VisuallyHidden>
           )}
@@ -315,7 +345,7 @@ export const Slider = ({
           ) : null}
         </div>
       ) : (
-        <VisuallyHidden id={labelId}>
+        <VisuallyHidden id={labelId} ref={labelRef}>
           {label}
         </VisuallyHidden>
       )}
@@ -361,7 +391,7 @@ export const Slider = ({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        ref={trackRef}
+        ref={agentRef}
         role="slider"
         tabIndex={isDisabled ? -1 : 0}
       >

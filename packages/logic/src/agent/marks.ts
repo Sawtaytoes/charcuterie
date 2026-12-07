@@ -186,10 +186,18 @@ type OtherSample = {
 }
 
 type PageLog = {
+  /**
+   * The names noted while a callback ran under `captureNames`, so an
+   * entry's or a place's label can find the page's form of the name it
+   * returned, and whether a name it read is withheld.
+   */
+  captured: NotedName[] | null
   first: Map<AgentElement, Sample>
   /** Text a name left out because it was hidden, for this read only. */
   hiddenTexts: Set<string>
   isInconsistent: boolean
+  /** Where tracked parts go while one is collected: see `captureParts`. */
+  partSink: AgentElement[] | null
   /** By source, then by how it was read: a name's text, an attribute. */
   others: Map<object, Map<unknown, OtherSample>>
   /** The closed roots the read's regions name, resolved once. */
@@ -243,6 +251,107 @@ export const noteHiddenText = (text: string) => {
 /** The hidden text the running read's names left out so far. */
 export const getHiddenTexts = (): ReadonlySet<string> =>
   log?.hiddenTexts ?? new Set()
+
+/**
+ * Notes the description and error elements a tracked control's
+ * component renders for it, for the entry whose `getElement` is
+ * running: see `captureParts`. A read that finds the entry secret keeps
+ * all of their text private, with no page callback. Called from the
+ * control's `getElement`, which a composite calls for each control
+ * that contributes to it. Outside a read, it does nothing.
+ */
+export const noteControlParts = (
+  parts: readonly AgentElement[],
+) => {
+  log?.partSink?.push(...parts)
+}
+
+/**
+ * Runs `read`, an entry's `getElement`, and adds every part noted while
+ * it ran to `sink`, a composite's contributing controls' too, even when
+ * it throws. An enclosing capture gets them as well. Outside a read,
+ * none are noted.
+ */
+export const captureParts = <Value>(
+  sink: AgentElement[],
+  read: () => Value,
+): Value => {
+  const current = log
+
+  if (!current) {
+    return read()
+  }
+
+  const outer = current.partSink
+
+  current.partSink = sink
+
+  try {
+    return read()
+  } finally {
+    current.partSink = outer
+    outer?.push(...sink)
+  }
+}
+
+/** What the read noted when it named an element. */
+export type NotedName = {
+  /** The element named. */
+  element: AgentElement
+  /** All of its text came from the element's own `<label>` text. */
+  isFromLabels: boolean
+  /**
+   * It points at a source that is not its own, or an own source outside
+   * it sits under a secret or hidden mark it is not under, so it is
+   * withheld whole: see `names.ts`.
+   */
+  isWithheld: boolean
+  /**
+   * The elements between each own source outside the element and the
+   * element's own chain. The engine withholds the name's output form
+   * when one is a masked place, once every masked place is known.
+   */
+  maskSources: readonly AgentElement[]
+  /** The name as the page gives it, private text included. */
+  pageText: string
+  /** The name an agent may see. */
+  text: string
+}
+
+/**
+ * Notes a name for the callback running under `captureNames`, if any.
+ * Outside a read, it does nothing.
+ */
+export const noteName = (name: NotedName) => {
+  log?.captured?.push(name)
+}
+
+/**
+ * Runs `read`, and returns its result with every name noted while it
+ * ran, in order. Outside a read, none are.
+ */
+export const captureNames = <Value>(
+  read: () => Value,
+): { names: readonly NotedName[]; value: Value } => {
+  const current = log
+
+  if (!current) {
+    return { names: [], value: read() }
+  }
+
+  const outer = current.captured
+
+  const names: NotedName[] = []
+
+  current.captured = names
+
+  try {
+    return { names, value: read() }
+  } finally {
+    current.captured = outer
+    outer?.push(...names)
+  }
+}
 
 /**
  * Marks an element takes from its DOM ancestors, itself included, and
@@ -395,10 +504,12 @@ export const watchPage = <Value>(
   const outer = log
 
   const current: PageLog = {
+    captured: null,
     first: new Map(),
     hiddenTexts: new Set(),
     isInconsistent: false,
     others: new Map(),
+    partSink: null,
     roots: [],
   }
 

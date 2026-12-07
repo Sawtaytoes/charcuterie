@@ -13,14 +13,26 @@ import {
   AgentRegistryProvider,
   createAgentRegistry,
 } from "@charcuterie/logic/agent/react"
-import { createElement } from "react"
+import type { RefObject } from "react"
+import { createElement, createRef } from "react"
 import { renderToString } from "react-dom/server"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { Button } from "./Button/Button.tsx"
+import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
+import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import type { FieldProps } from "./Field/Field.tsx"
+import { Field } from "./Field/Field.tsx"
+import type { IconButtonProps } from "./IconButton/IconButton.tsx"
+import { IconButton } from "./IconButton/IconButton.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
+import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
+import { Slider } from "./Slider/Slider.tsx"
+import { Switch } from "./Switch/Switch.tsx"
 import { Tabs } from "./Tabs/Tabs.tsx"
+import { TextLink } from "./TextLink/TextLink.tsx"
 
 test("inside a provider, the development server renderer renders Tabs, Accordion, RadioGroup, and SegmentedControl, and nothing registers", () => {
   // The development build is the one that seals a ref.
@@ -81,6 +93,102 @@ test("inside a provider, the development server renderer renders Tabs, Accordion
   )
 
   expect(html).toContain("Push settings")
+
+  expect(createAgentBridge(registry).snapshot()).toEqual([])
+})
+
+/** An element every control's `ref` accepts. */
+type AnyControlElement = HTMLAnchorElement &
+  HTMLButtonElement
+
+/** Phase 5b's DOM-owned controls, each with a caller's ref where it takes one. */
+const renderControls = (
+  ref: RefObject<AnyControlElement | null>,
+) => [
+  createElement(Button, { key: "button", ref }, "Save"),
+  createElement(
+    IconButton,
+    {
+      key: "icon",
+      label: "Refresh",
+      ref,
+    } as IconButtonProps,
+    "R",
+  ),
+  createElement(Checkbox, {
+    description: "Daily",
+    key: "checkbox",
+    label: "Email me",
+  }),
+  createElement(Switch, { key: "switch", label: "Pause" }),
+  createElement(Slider, {
+    key: "slider",
+    label: "Volume",
+    value: 40,
+  }),
+  createElement(
+    Field,
+    {
+      description: "Shown on invoices",
+      error: "Required",
+      key: "field",
+      label: "Project name",
+      ref,
+    } as FieldProps,
+    createElement("input", { defaultValue: "Atlas" }),
+  ),
+  createElement(
+    TextLink,
+    { href: "/help", key: "text-link", ref },
+    "Help",
+  ),
+  createElement(
+    ButtonLink,
+    { href: "/billing", key: "button-link", ref },
+    "Billing",
+  ),
+  createElement(
+    UnstyledLink,
+    { href: "/docs", key: "unstyled-link", ref },
+    "Docs",
+  ),
+  createElement(Tabs, {
+    activeHref: "/general",
+    key: "routed-tabs",
+    label: "Sections",
+    tabs: [
+      { href: "/general", label: "General" },
+      { href: "/members", label: "Members" },
+    ],
+  }),
+]
+
+test("inside a provider, the development server renderer renders the DOM-owned controls, and nothing registers or reaches a ref", () => {
+  expect(process.env.NODE_ENV).not.toBe("production")
+
+  const registry = createAgentRegistry()
+
+  const ref = createRef<AnyControlElement>()
+
+  const html = renderToString(
+    createElement(
+      AgentRegistryProvider,
+      { registry },
+      ...renderControls(ref),
+    ),
+  )
+
+  for (const text of [
+    "Save",
+    "Email me",
+    "Atlas",
+    "/help",
+    "/members",
+  ]) {
+    expect(html).toContain(text)
+  }
+
+  expect(ref.current).toBeNull()
 
   expect(createAgentBridge(registry).snapshot()).toEqual([])
 })

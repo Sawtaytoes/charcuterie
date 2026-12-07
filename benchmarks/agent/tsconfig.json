@@ -11,6 +11,8 @@
   "include": [
     "harness/**/*.ts",
     "src/**/*.ts",
+    "size/**/*.ts",
+    "size/**/*.tsx",
     "src/**/*.tsx",
     "vitest.config.ts"
   ]

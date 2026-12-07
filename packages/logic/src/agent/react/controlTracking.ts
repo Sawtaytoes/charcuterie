@@ -1,0 +1,452 @@
+import type { Ref } from "react"
+
+import { noteControlParts } from "../marks.ts"
+import {
+  readAgentControlText,
+  readAgentMark,
+} from "../nameReader.ts"
+import type {
+  AgentEntryDescriptor,
+  AgentRange,
+} from "../types.ts"
+import type {
+  AgentEntryRef,
+  AgentProvidedSeam,
+} from "./AgentScopeContext.ts"
+import type {
+  AgentControlKind,
+  AgentControlPart,
+} from "./useAgentControl.ts"
+
+/**
+ * The work `useAgentControl` does only inside a provider: its
+ * descriptor, read from the control's own element, and the ref
+ * callbacks that hold that element and its parts. Only
+ * `AgentRegistryProvider` reaches this module, through the seam it
+ * installs, so a page that renders no provider never loads it.
+ */
+
+type Slot = AgentControlPart | "control"
+
+/** One attachment of an element, compared by identity. */
+type Attachment = { element: Element }
+
+type TrackerCallback = (
+  element: Element | null,
+) => undefined
+
+/**
+ * Each control's attached elements, by its latest-ref, which is its
+ * own for its whole life, then by slot. Never by id: an element that
+ * repeats an id must not stand in for the one the control rendered.
+ */
+const attachments = new WeakMap<
+  AgentEntryRef,
+  Map<Slot, Attachment>
+>()
+
+/** Each control's ref callback, kept while the caller's ref stays the same. */
+const controlCallbacks = new WeakMap<
+  AgentEntryRef,
+  { callback: TrackerCallback; ref: unknown }
+>()
+
+/** The control a ref callback tracks, so its parts can find it. */
+const owners = new WeakMap<object, AgentEntryRef>()
+
+/** Each control's part callbacks, one for each part, kept for its life. */
+const partCallbacks = new WeakMap<
+  AgentEntryRef,
+  Map<AgentControlPart, TrackerCallback>
+>()
+
+/**
+ * Sets the caller's own ref as React would have: an object gets
+ * `current`, and a callback gets the element, then either its returned
+ * cleanup or `null`. Returns the cleanup to call on detach.
+ */
+const forward = (
+  ref: Ref<Element> | undefined,
+  element: Element | null,
+  cleanup: unknown,
+): unknown => {
+  if (typeof ref === "function") {
+    if (element) {
+      return ref(element)
+    }
+
+    if (typeof cleanup === "function") {
+      cleanup()
+    } else {
+      ref(null)
+    }
+
+    return undefined
+  }
+
+  if (ref) {
+    // Only `current`: a React ref object gets no other field, since the
+    // development server renderer seals it.
+    ;(ref as { current: unknown }).current = element
+  }
+
+  return undefined
+}
+
+/**
+ * A ref callback that holds the element in `slot` for the control
+ * `latest` tracks, and forwards it to the caller's `ref`. It returns no
+ * cleanup, so React 18 logs no warning, and React 18 and React 19 both
+ * detach it with a call with `null`. Each attachment is its own
+ * record, so a stale detach never removes a newer attachment.
+ */
+const createTracker = (
+  latest: AgentEntryRef,
+  slot: Slot,
+  ref?: Ref<Element>,
+): TrackerCallback => {
+  let attachment: Attachment | undefined
+
+  let cleanup: unknown
+
+  return (element) => {
+    const slots =
+      attachments.get(latest) ?? new Map<Slot, Attachment>()
+
+    if (attachment && slots.get(slot) === attachment) {
+      slots.delete(slot)
+    }
+
+    attachment = element ? { element } : undefined
+
+    if (attachment) {
+      slots.set(slot, attachment)
+    }
+
+    if (slots.size > 0) {
+      attachments.set(latest, slots)
+    } else {
+      attachments.delete(latest)
+    }
+
+    cleanup = forward(ref, element, cleanup)
+
+    return undefined
+  }
+}
+
+const isTrue = (element: Element, name: string) =>
+  element.getAttribute(name) === "true"
+
+/** A finite number from an attribute, or `undefined`. */
+const toNumber = (text: string | null) => {
+  const number =
+    text === null || text.trim() === ""
+      ? Number.NaN
+      : Number(text)
+
+  return Number.isFinite(number) ? number : undefined
+}
+
+/** The value the element shows, as its kind's wire shape. */
+const readValue = (
+  kind: AgentControlKind,
+  element: Element,
+): unknown => {
+  switch (kind) {
+    case "checkbox":
+      // An `<input>` holds its own checkedness; a `role="switch"`
+      // button says it with `aria-checked`.
+      return "checked" in element
+        ? element.checked === true
+        : isTrue(element, "aria-checked")
+    case "link":
+      return element.getAttribute("href") ?? undefined
+    case "number": {
+      // A number `<input>` holds its own number; a `role="slider"`
+      // says it with `aria-valuenow`. An empty field has no value.
+      const number =
+        "valueAsNumber" in element
+          ? Number(element.valueAsNumber)
+          : toNumber(element.getAttribute("aria-valuenow"))
+
+      return number !== undefined && Number.isFinite(number)
+        ? number
+        : undefined
+    }
+    default:
+      return String((element as { value?: unknown }).value)
+  }
+}
+
+const readRange = (
+  element: Element,
+  step: number | undefined,
+): AgentRange => {
+  const min = toNumber(
+    element.getAttribute("min") ??
+      element.getAttribute("aria-valuemin"),
+  )
+
+  const max = toNumber(
+    element.getAttribute("max") ??
+      element.getAttribute("aria-valuemax"),
+  )
+
+  const ownStep =
+    step ?? toNumber(element.getAttribute("step"))
+
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    ...(ownStep === undefined ? {} : { step: ownStep }),
+  }
+}
+
+/** The `<input>` types whose value is free text. */
+const TEXT_INPUT_TYPES = new Set([
+  "email",
+  "password",
+  "search",
+  "tel",
+  "text",
+  "url",
+])
+
+/**
+ * Every `<input>` type HTML knows. Any other value, `""` included,
+ * renders a text input, as a missing one does.
+ */
+const INPUT_TYPES = new Set([
+  ...TEXT_INPUT_TYPES,
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "number",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+  "time",
+  "week",
+])
+
+/**
+ * A part's text, from its own sources, with hidden text removed, or
+ * `undefined`. A part that points at text outside it, or sits in a
+ * region its control is not in, gives none.
+ */
+const readPartText = (
+  control: Element,
+  part: Element | undefined,
+) =>
+  (part && readAgentControlText(control, part, []).text) ||
+  undefined
+
+export const CONTROL_TRACKING: Pick<
+  AgentProvidedSeam,
+  | "describeControl"
+  | "toNativeControlKind"
+  | "trackControl"
+  | "trackControlPart"
+> = {
+  describeControl: (
+    { component, kind, step },
+    getLatest,
+  ): AgentEntryDescriptor => {
+    /*
+     * The elements, captured once a read. A read calls `getElement`
+     * first, once, and then the other fields, with no page callback
+     * between, so every field reads the same elements.
+     */
+    let element: Element | undefined
+
+    let description: Element | undefined
+
+    let error: Element | undefined
+
+    let label: Element | undefined
+
+    const requireElement = () => {
+      if (!element) {
+        throw new Error("An agent read is missing a part.")
+      }
+
+      return element
+    }
+
+    return {
+      component,
+      // Read from the element: what a person sees and what a form
+      // submits.
+      getDescription: () =>
+        readPartText(requireElement(), description),
+      getElement: () => {
+        const slots = attachments.get(getLatest())
+
+        element = slots?.get("control")?.element
+
+        description = slots?.get("description")?.element
+
+        error = slots?.get("error")?.element
+
+        label = slots?.get("label")?.element
+
+        // One that is missing fails closed: the read withholds the
+        // entry rather than read it without its marks.
+        const own = requireElement()
+
+        // A read that finds the entry secret keeps all of its
+        // description's and error's text private, never reading it.
+        noteControlParts(
+          [description, error].filter(
+            (part) => part !== undefined,
+          ),
+        )
+
+        return own
+      },
+      getError: () => readPartText(requireElement(), error),
+      getHasError: () => error !== undefined,
+      getIsDisabled: () => {
+        const own = requireElement()
+
+        // `inert` on any element it renders under in the composed
+        // tree, a shadow host's included.
+        return (
+          own.matches(":disabled") ||
+          isTrue(own, "aria-disabled") ||
+          readAgentMark(own, "[inert]")
+        )
+      },
+      getIsReadOnly: () => {
+        const own = requireElement()
+
+        return (
+          (own as { readOnly?: unknown }).readOnly ===
+            true || isTrue(own, "aria-readonly")
+        )
+      },
+      kind,
+      // Always the element's own name, from its own sources in the
+      // DOM, its label part included, with hidden text removed: a label
+      // prop's text names the control only where the page shows it.
+      getLabel: () => {
+        const own = requireElement()
+
+        return readAgentControlText(
+          own,
+          own,
+          label ? [label] : [],
+        ).text
+      },
+      ownership: "dom",
+      ...(kind === "number"
+        ? {
+            getRange: () =>
+              readRange(requireElement(), step),
+          }
+        : {}),
+      // A button has no value.
+      ...(kind === "button"
+        ? {}
+        : {
+            read: () => readValue(kind, requireElement()),
+          }),
+    }
+  },
+  toNativeControlKind: (control, slotProps) => {
+    const element =
+      typeof control === "object" && control !== null
+        ? (control as { props?: unknown; type?: unknown })
+        : undefined
+
+    if (element?.type === "textarea") {
+      return "text"
+    }
+
+    if (element?.type !== "input") {
+      return null
+    }
+
+    // The clone's precedence: a `type` the spread copies, an own and
+    // enumerable one, wins, even one whose value is `undefined`, which
+    // renders a text input.
+    const type =
+      slotProps &&
+      Object.prototype.propertyIsEnumerable.call(
+        slotProps,
+        "type",
+      )
+        ? (slotProps as { type?: unknown }).type
+        : (element.props as { type?: unknown } | null)?.type
+
+    // As the browser reads it: ASCII letters in any case, as HTML
+    // folds an enumerated attribute, and a type HTML does not know is
+    // text. `toLowerCase` would fold a Kelvin sign into `k`.
+    const named = String(type ?? "text").replace(
+      /[A-Z]/g,
+      (letter) => letter.toLowerCase(),
+    )
+
+    const inputType = INPUT_TYPES.has(named)
+      ? named
+      : "text"
+
+    return inputType === "number"
+      ? "number"
+      : TEXT_INPUT_TYPES.has(inputType)
+        ? "text"
+        : null
+  },
+  trackControl: (latest, ref) => {
+    const kept = controlCallbacks.get(latest)
+
+    if (kept && kept.ref === ref) {
+      return kept.callback
+    }
+
+    const callback = createTracker(
+      latest,
+      "control",
+      ref as Ref<Element> | undefined,
+    )
+
+    controlCallbacks.set(latest, { callback, ref })
+
+    owners.set(callback, latest)
+
+    return callback
+  },
+  trackControlPart: (control, part) => {
+    // A ref this module never made, such as a caller's own outside a
+    // provider, tracks nothing.
+    const latest =
+      typeof control === "function"
+        ? owners.get(control)
+        : undefined
+
+    if (!latest) {
+      return undefined
+    }
+
+    const parts =
+      partCallbacks.get(latest) ??
+      new Map<AgentControlPart, TrackerCallback>()
+
+    partCallbacks.set(latest, parts)
+
+    const callback =
+      parts.get(part) ?? createTracker(latest, part)
+
+    parts.set(part, callback)
+
+    return callback
+  },
+}

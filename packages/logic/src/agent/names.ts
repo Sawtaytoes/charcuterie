@@ -6,7 +6,8 @@
  *
  * In order, the first that gives text wins:
  *
- * 1. `aria-labelledby`: the text of each target, in order.
+ * 1. `aria-labelledby`: the text of each target, in order, when every
+ *    target is one of the element's own sources (see below).
  * 2. `aria-label`.
  * 3. The `<label>` elements of a labelable control.
  * 4. The element's own content, as a button's or a link's name is.
@@ -28,10 +29,70 @@
  * `aria-labelledby` target name a control while hidden; this does not,
  * because hidden text is private.
  *
+ * **A name comes from the element's own sources alone**, decided by
+ * element identity, never by what an element looks like. Its own
+ * sources are its own content, its own `aria-label`, an `<img>`'s
+ * `alt` inside it, its `<label>` elements, and, for a control the seam
+ * tracks, the label parts its component renders for it, such as a
+ * switch's label (see `readControlText`). An `aria-labelledby` target
+ * that is the element, inside it, or one of those labels is its own
+ * too. A composite's choice is named by its own member element, such
+ * as a tab, from that element's own sources.
+ *
+ * **Any other `aria-labelledby` target withholds the whole name.** It
+ * is borrowed: the name is `""` and withheld (`isWithheld` in
+ * `noteName`), and it never falls to another source. Only the private
+ * text it would have shown, text under `data-agent-hidden` or
+ * `data-agent-secret` and other hidden text, joins the hidden set:
+ * plain borrowed text is simply not used, so it blanks nothing else.
+ * Whether the borrowed text is private is never asked for the
+ * decision, so no name waits on what the read finds later, such as
+ * another control's label parts: another control's read of an
+ * element sees none of them, so it is withheld. The page's own name,
+ * which only `canRead` sees, still reads every target.
+ * Phase 6 may let an app opt in to borrowing.
+ *
+ * **An own source outside the element must not cross a mark.** When
+ * its `<label>` or a label part sits under `data-agent-secret` or
+ * `data-agent-hidden` that the element is not under too, the whole
+ * name is withheld the same way. A masked place is not decided here:
+ * each name notes the elements outside the control that its own
+ * sources sit in (`maskSources` in `noteName`), and the engine
+ * withholds it once the pass has run every owner and knows every
+ * masked place, so a place masked later in the pass never changes
+ * what an earlier read sampled.
+ *
+ * **A tracked description or error is its own rendered text, read
+ * relative to its control** (see `readPart`). It is not a name: no
+ * `aria-labelledby`, `aria-label`, `<label>`, or `alt` on it or inside
+ * it is followed. Its marks are judged as a label part's are, from the
+ * registered control: a part under `data-agent-secret` or
+ * `data-agent-hidden` that the control is not under gives nothing, and
+ * all of its text is kept private; text marked or hidden inside a part
+ * is left out of it and kept. Its masks are decided by the engine, as
+ * a name's are. The engine never reads a secret entry's parts; it
+ * keeps all of their text private instead (`notePrivateFragments`):
+ * each element's own joined text and the whole joined run, never a
+ * bare text node that is a slice of a longer run.
+ *
+ * **Own text under `data-agent-secret` inside the element gives
+ * nothing.** A source inside the element, or inside one of its own
+ * labels, under an element with the mark that the element does not
+ * render under too gives no text: a control inside a secret region
+ * keeps its own name, and a secret span inside a tab's label is left
+ * out of it. Its text joins the hidden set, and a browser's name is
+ * unchanged.
+ *
+ * **The read notes each name for the engine** (see `noteName` in
+ * `marks.ts`): whether all of its text is the element's own `<label>`
+ * text, which the engine treats as its author's label, whether it is
+ * withheld, and the name as the page gives it, private text included,
+ * which only `canRead` sees.
+ *
  * **A control that cannot be named has an empty name.** A control that
  * is not on the page, does not render, or renders under
- * `data-agent-hidden` or `aria-hidden="true"` has a hidden name: an
- * `aria-labelledby` target outside it cannot make it public. Its
+ * `data-agent-hidden` or `aria-hidden="true"` has a hidden name: none
+ * of its sources can make it public. Its
  * sources are still walked, and all of their text joins the hidden
  * set, so hiding a name only ever adds to what a value must not spell.
  *
@@ -50,9 +111,13 @@
  *
  * **Every source is checked again when the read ends.** Inside a
  * read, each name, each text node, each attribute, each
- * `aria-labelledby` target and `<label>` it used, and whether each
- * source was shown is logged with the page's marks. At the end, each name is built again from the DOM
- * alone, and each source is read again. A source that left the
+ * `aria-labelledby` target and `<label>` it used, whether each source
+ * was exposed, and, under separate keys, whether each was secret and
+ * whether each part crossed a boundary, is logged with the page's
+ * marks. At the end, each name is built again from the DOM, the
+ * page's form of it too, and each source either form read is read
+ * again. A source that
+ * left the
  * document, a name whose text or hidden text differs now, or a source
  * that reads differently now or read differently twice, throws the
  * read away, as a changed mark does. A change inside a
@@ -70,6 +135,7 @@ import type {
 } from "./composedTree.ts"
 import {
   createExposure,
+  getComposedChain,
   getIsControlNameable,
   getIsElement,
   getIsNode,
@@ -79,10 +145,14 @@ import {
 import {
   getReadRoots,
   noteHiddenText,
+  noteName,
   samplePage,
 } from "./marks.ts"
 import type { AgentName } from "./nameReader.ts"
-import { installNameReader } from "./nameReader.ts"
+import {
+  installControlTextReader,
+  installNameReader,
+} from "./nameReader.ts"
 
 const TEXT_NODE = 3
 
@@ -112,15 +182,27 @@ type Sources = {
   attributes: Map<Element, Set<string>>
   /** Whether a source with text was hidden, so gave none. */
   hasHiddenText: boolean
+  /**
+   * Whether a source was shown but private, so gave none, or made the
+   * name withheld: the page's own name differs.
+   */
+  hasPrivateText: boolean
   /** The hidden text itself, each piece and each run, in order. */
   hiddenTexts: string[]
+  /**
+   * The page's own name is being built, for `canRead`: nothing is
+   * logged, and no text joins the read's hidden set.
+   */
+  isQuiet: boolean
 }
 
-const createSources = (): Sources => ({
+const createSources = (isQuiet = false): Sources => ({
   attributes: new Map(),
   elements: new Set(),
   hasHiddenText: false,
+  hasPrivateText: false,
   hiddenTexts: [],
+  isQuiet,
   texts: new Set(),
 })
 
@@ -145,35 +227,202 @@ const joinPieces = (
 })
 
 /**
+ * A source inside the control under `data-agent-secret` that the
+ * control does not render under too. A chain that cannot be read is
+ * secret.
+ */
+const getIsOwnSourceSecret = (
+  source: Node,
+  { controlChain, roots }: Exposure,
+) => {
+  try {
+    return getComposedChain(source, roots).elements.some(
+      (element) =>
+        !controlChain.has(element) &&
+        element.hasAttribute("data-agent-secret"),
+    )
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Text under `data-agent-secret` anywhere above it, the control's own
+ * region included: private text, which a withheld string's echo check
+ * keeps. A chain that cannot be read is secret.
+ */
+const getIsMarkedSecret = (
+  source: Node,
+  { roots }: Exposure,
+) => {
+  try {
+    return getComposedChain(source, roots).elements.some(
+      (element) =>
+        element.hasAttribute("data-agent-secret"),
+    )
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The elements a source outside the control renders under that the
+ * control does not: where a boundary between them can be. A chain
+ * that cannot be read gives `null`.
+ */
+const listOutsideChain = (
+  source: Element,
+  { controlChain, roots }: Exposure,
+): Element[] | null => {
+  try {
+    return getComposedChain(source, roots).elements.filter(
+      (element) => !controlChain.has(element),
+    )
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether an own source outside the control, such as its `<label>` or
+ * a part its component tracks, sits under `data-agent-secret` or
+ * `data-agent-hidden` that the control is not under. A chain that
+ * cannot be read crosses. Masked places are not decided here: the
+ * engine decides them once every one is known (see `maskSources` on
+ * `NotedName` in `marks.ts`).
+ */
+const getIsAcrossBoundary = (
+  source: Element,
+  exposure: Exposure,
+) =>
+  listOutsideChain(source, exposure)?.some(
+    (element) =>
+      element.hasAttribute("data-agent-secret") ||
+      element.hasAttribute("data-agent-hidden"),
+  ) ?? true
+
+/**
+ * A key of its own for each control, so whether a source is secret is
+ * logged apart from whether it is exposed.
+ */
+const createKeys = () => {
+  const keys = new WeakMap<Element, object>()
+
+  return (control: Element) => {
+    const key = keys.get(control) ?? {}
+
+    keys.set(control, key)
+
+    return key
+  }
+}
+
+const toOwnKey = createKeys()
+
+const toMarkedKey = createKeys()
+
+const toBoundaryKey = createKeys()
+
+/**
+ * Whether a source with text is private, logged under its own key, so
+ * the end of the read checks it again. A private one gives no text,
+ * and its text joins the hidden set. Inside the control (`own`), text
+ * under `data-agent-secret` the control is not under is private; in a
+ * withheld string (`withheld`), text under `data-agent-secret`
+ * anywhere is. Collecting hidden fragments (`nested`), text under a
+ * secret mark inside the element is private, decided the same way in
+ * a quiet walk: the collector checks its whole text again itself.
+ */
+const getIsPrivateSource = (
+  source: Node,
+  text: string,
+  walk: Walk,
+) => {
+  const { exposure, sources } = walk
+
+  // A line break gives only a separator, and is private as text is.
+  if (
+    walk.privacy === "none" ||
+    (text.trim() === "" && !getIsBreak(source))
+  ) {
+    return false
+  }
+
+  if (walk.privacy === "nested") {
+    return getIsOwnSourceSecret(source, exposure)
+  }
+
+  if (sources.isQuiet) {
+    return false
+  }
+
+  const [check, key] =
+    walk.privacy === "own"
+      ? [getIsOwnSourceSecret, toOwnKey]
+      : [getIsMarkedSecret, toMarkedKey]
+
+  const isSecret = check(source, exposure)
+
+  samplePage(
+    source,
+    key(exposure.control),
+    isSecret,
+    () => check(source, exposure) !== isSecret,
+  )
+
+  if (isSecret) {
+    sources.hasPrivateText = true
+  }
+
+  return isSecret
+}
+
+/**
  * `text` when its source is shown, and a note when hidden text is
- * lost. Whether the source is shown is logged too, so the end of the
- * read checks it again: two sources of the same text that swap which
- * one is hidden leave the name as it was.
+ * lost. Whether the source is exposed is logged too, apart from its
+ * privacy, so the end of the read checks it again: two sources of the
+ * same text that swap which one is hidden leave the name as it was.
  */
 const giveIfShown = (
   source: Node,
   text: string,
   walk: Walk,
 ): Piece => {
-  const { exposure } = walk
+  const { exposure, sources } = walk
 
-  const isShown = getIsSourceExposed(source, exposure)
+  const isExposed = getIsSourceExposed(source, exposure)
 
-  samplePage(
-    source,
-    exposure.control,
-    isShown,
-    () => getIsSourceExposed(source, exposure) !== isShown,
-  )
+  if (!sources.isQuiet) {
+    samplePage(
+      source,
+      exposure.control,
+      isExposed,
+      () =>
+        getIsSourceExposed(source, exposure) !== isExposed,
+    )
+  }
 
-  if (isShown) {
+  if (
+    isExposed &&
+    !getIsPrivateSource(source, text, walk)
+  ) {
     return {
       hidden: text.trim() === "" ? text : RUN_BREAK,
       shown: text,
     }
   }
 
-  noteHidden(walk.sources, text)
+  // A text node is often a slice of a longer run, such as the `8` a
+  // JSX interpolation renders on its own: the run and its element's
+  // joined text are kept instead (see `readContent`). An attribute's
+  // value is whole, so it is kept as it is.
+  if (source.nodeType === TEXT_NODE) {
+    if (normalize(text) !== "") {
+      walk.sources.hasHiddenText = true
+    }
+  } else {
+    noteHidden(walk.sources, text)
+  }
 
   return { hidden: text, shown: "" }
 }
@@ -187,7 +436,9 @@ const noteHidden = (sources: Sources, text: string) => {
 
     sources.hiddenTexts.push(hidden)
 
-    noteHiddenText(hidden)
+    if (!sources.isQuiet) {
+      noteHiddenText(hidden)
+    }
   }
 }
 
@@ -219,22 +470,29 @@ const addAttribute = (
 const getHasText = (value: string | null) =>
   (value ?? "").trim() !== ""
 
-const getIsInline = (element: Element) => {
-  try {
-    const display =
-      element.ownerDocument.defaultView?.getComputedStyle(
-        element,
-      ).display
+const getIsBreak = (node: Node) =>
+  getIsElement(node) && node.localName === "br"
 
-    return display === undefined || display === "inline"
+/** An element's computed display, or `undefined` when it cannot be read. */
+const readDisplay = (element: Element) => {
+  try {
+    return element.ownerDocument.defaultView?.getComputedStyle(
+      element,
+    ).display
   } catch {
-    return true
+    return undefined
   }
 }
 
 type Walk = {
   /** Skipped: the named control, inside one of its own labels. */
   excluded: Element | null
+  /**
+   * Set when an attribute gave shown text, such as a descendant's
+   * `aria-label` or an `<img>`'s `alt`: text that is not the label's
+   * own.
+   */
+  provenance?: { hasAttributeText: boolean }
   /** The element being named, and the read's roots. */
   exposure: Exposure
   /**
@@ -242,6 +500,32 @@ type Walk = {
    * does not stop the walk, since the text under it is on the page too.
    */
   isEveryFragment?: boolean
+  /**
+   * Reading a tracked part's own text: no `aria-label` or `alt` stands
+   * for an element's content, so the part's rendered text is all it
+   * gives.
+   */
+  isTextOnly?: boolean
+  /**
+   * Keeping all of a private element's text: each element's own joined
+   * text is kept as one piece, as its hidden runs always are.
+   */
+  isAllPrivate?: boolean
+  /**
+   * Below an element with `display: none`, which renders no box: no
+   * element in it sets words apart.
+   */
+  isUndisplayed?: boolean
+  /**
+   * How a source's privacy is decided: `own` leaves out text under a
+   * secret mark the control is not under; `withheld`, for a withheld
+   * string, keeps text under any secret mark as hidden text and shows
+   * the rest, which no output uses; `nested`, for hidden fragments,
+   * keeps text under a secret mark inside the element as hidden text;
+   * and `none` decides nothing, for the page's own name and private
+   * fragments.
+   */
+  privacy: "nested" | "none" | "own" | "withheld"
   sources: Sources
 }
 
@@ -274,15 +558,23 @@ const readContent = (
     return { hidden: "", shown: "" }
   }
 
+  // A line break sets words apart, as it does on the page: only when
+  // it is itself shown and not private, by the tests a text node
+  // passes, and logged for the end of the read as any source is.
+  if (getIsBreak(node)) {
+    return giveIfShown(node, " ", walk)
+  }
+
   // A descendant's own label stands for its content.
-  const ownLabel = isRoot
-    ? null
-    : getHasText(node.getAttribute("aria-label"))
-      ? "aria-label"
-      : node.localName === "img" &&
-          getHasText(node.getAttribute("alt"))
-        ? "alt"
-        : null
+  const ownLabel =
+    isRoot || walk.isTextOnly
+      ? null
+      : getHasText(node.getAttribute("aria-label"))
+        ? "aria-label"
+        : node.localName === "img" &&
+            getHasText(node.getAttribute("alt"))
+          ? "alt"
+          : null
 
   // While collecting fragments, the walk goes on below a label too:
   // the text under it is on the page.
@@ -297,12 +589,29 @@ const readContent = (
       walk,
     )
 
-    if (!walk.isEveryFragment) {
-      return piece
+    if (walk.provenance && piece.shown.trim() !== "") {
+      walk.provenance.hasAttributeText = true
     }
 
+    // The label stands for the content in a name, shown or hidden, but
+    // the content is read as well, below: hidden text under a shown
+    // label is on the page too, and is kept.
     labelled.push(piece)
   }
+
+  const display = readDisplay(node)
+
+  // An element that is not displayed renders no box, and nothing below
+  // it does: none of it sets words apart, as Chromium's name does not.
+  // Its hidden text is still kept.
+  const isUndisplayed =
+    walk.isUndisplayed === true ||
+    (!isRoot && display === "none")
+
+  const childWalk =
+    isUndisplayed && walk.isUndisplayed !== true
+      ? { ...walk, isUndisplayed: true }
+      : walk
 
   const root = getOwnRoot(node, walk.exposure.roots)
 
@@ -320,19 +629,56 @@ const readContent = (
       ? assigned
       : Array.from((root ?? node).childNodes)
 
-  const { hidden, shown } = joinPieces(
-    [
-      ...labelled,
-      ...children.map((child) =>
-        readContent(child, walk, false, depth + 1),
-      ),
-    ],
+  const content = joinPieces(
+    children.map((child) =>
+      readContent(child, childWalk, false, depth + 1),
+    ),
     "",
   )
 
-  return getIsInline(node)
-    ? { hidden, shown }
-    : { hidden: ` ${hidden} `, shown: ` ${shown} ` }
+  // A labelled element's attribute and its rendered text are two
+  // phrases, and the page can repeat either: each is kept on its own,
+  // as well as the two joined. In a name, the label alone gives text.
+  if (labelled.length > 0) {
+    for (const run of content.hidden.split(RUN_BREAK)) {
+      noteHidden(walk.sources, run)
+    }
+
+    if (!walk.isEveryFragment) {
+      const [piece = { hidden: "", shown: "" }] = labelled
+
+      return piece
+    }
+  }
+
+  const { hidden, shown } = joinPieces(
+    [...labelled, content],
+    "",
+  )
+
+  // Each element's own joined text is one piece: adjacent text nodes
+  // in it are one run, so a bold fragment the page repeats on its own
+  // is kept, and a bare slice of a longer run never is.
+  for (const run of hidden.split(RUN_BREAK)) {
+    noteHidden(walk.sources, run)
+  }
+
+  if (walk.isAllPrivate) {
+    noteHidden(walk.sources, shown)
+  }
+
+  // An element that is not inline sets its text apart by its computed
+  // display, whether or not it gives text, as Chromium's name does: a
+  // flex item that holds only a hidden line break still parts the words
+  // around it. One that is not displayed sets nothing apart.
+  if (display === undefined || display === "inline") {
+    return { hidden, shown }
+  }
+
+  return {
+    hidden: ` ${hidden} `,
+    shown: isUndisplayed ? shown : ` ${shown} `,
+  }
 }
 
 const normalize = (text: string) =>
@@ -347,6 +693,48 @@ const findById = (element: Element, id: string) => {
   return root.getElementById?.(id) ?? null
 }
 
+/** What one name computation reads. */
+type Naming = {
+  /**
+   * The registered control the text belongs to, when it is not the
+   * element named, as for a part: exposure and privacy are decided
+   * from it, as for the control's own name.
+   */
+  control?: Element
+  element: Element
+  /** The label elements the element's own component tracks for it. */
+  labelParts: readonly Element[]
+  roots: ShadowRoots
+}
+
+const listLabels = (element: Element) =>
+  Array.from(
+    (element as { labels?: ArrayLike<Element> | null })
+      .labels ?? [],
+  )
+
+/**
+ * Whether `node` is the element or inside it, in the composed tree. A
+ * chain that cannot be read is outside.
+ */
+const getIsInside = (
+  node: Element,
+  element: Element,
+  roots: ShadowRoots,
+) => {
+  if (node === element) {
+    return true
+  }
+
+  try {
+    return getComposedChain(node, roots).elements.includes(
+      element,
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * The name, or `""` for a control that cannot be named, whatever names
  * it from outside. Every source is walked either way: a hidden name
@@ -354,24 +742,63 @@ const findById = (element: Element, id: string) => {
  * withheld, and the end of the read checks each source again.
  */
 const computeName = (
-  element: Element,
-  roots: ShadowRoots,
+  naming: Naming,
   sources: Sources,
-): string => {
-  const text = walkName(element, roots, sources)
+): Named => {
+  const named = walkName(naming, sources)
 
-  if (getIsControlNameable(element, roots)) {
-    return text
+  if (getIsControlNameable(naming.element, naming.roots)) {
+    return named
   }
 
   // The text the name would have shown is hidden too.
-  noteHidden(sources, text)
+  noteHidden(sources, named.text)
 
-  noteEachSource(element, roots, sources)
+  noteEachSource(naming, sources)
 
   sources.hasHiddenText = true
 
-  return ""
+  return { ...named, isFromLabels: false, text: "" }
+}
+
+/**
+ * Whether an `aria-labelledby` target is one of the element's own
+ * sources: the element itself, inside it, one of its `<label>`
+ * elements, or a label part its component tracks. Decided by identity
+ * alone. Every other target is borrowed.
+ */
+const getIsOwnTarget = (
+  target: Element,
+  { element, labelParts, roots }: Naming,
+) =>
+  labelParts.includes(target) ||
+  listLabels(element).includes(target) ||
+  getIsInside(target, element, roots)
+
+/** The elements the element's `aria-labelledby` names, in order. */
+const listTargets = (element: Element) =>
+  (element.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .filter((id) => id !== "")
+    .flatMap((id) => {
+      const target = findById(element, id)
+
+      return target ? [target] : []
+    })
+
+/** A target's text: its `aria-label`, or else its content. */
+const readTarget = (target: Element, walk: Walk): Piece => {
+  walk.sources.elements.add(target)
+
+  addAttribute(walk.sources, target, "aria-label")
+
+  const ownLabel = (
+    target.getAttribute("aria-label") ?? ""
+  ).trim()
+
+  return ownLabel
+    ? giveIfShown(target, ownLabel, walk)
+    : readContent(target, walk, true, 0)
 }
 
 /**
@@ -381,16 +808,17 @@ const computeName = (
  * `aria-labelledby` targets, or one the name never reached, such as
  * an `aria-label` that `aria-labelledby` overrides. Each source's
  * hidden runs are kept too. A backstop, as every hidden-text check
- * is: hiding a name only ever adds to what a value must not spell.
+ * is: hiding a name only ever adds to what a value must not spell, so
+ * no source's privacy is decided.
  */
 const noteEachSource = (
-  element: Element,
-  roots: ShadowRoots,
+  { control, element, roots }: Naming,
   sources: Sources,
 ) => {
   const walk: Walk = {
     excluded: null,
-    exposure: createExposure(element, roots),
+    exposure: createExposure(control ?? element, roots),
+    privacy: "none",
     sources,
   }
 
@@ -400,25 +828,8 @@ const noteEachSource = (
     takeShown(piece, sources)
   }
 
-  for (const id of (
-    element.getAttribute("aria-labelledby") ?? ""
-  ).split(/\s+/)) {
-    const target = id === "" ? null : findById(element, id)
-
-    if (target) {
-      sources.elements.add(target)
-
-      addAttribute(sources, target, "aria-label")
-
-      const ownLabel =
-        target.getAttribute("aria-label") ?? ""
-
-      if (ownLabel.trim() !== "") {
-        note(giveIfShown(target, ownLabel, walk))
-      }
-
-      note(readContent(target, walk, true, 0))
-    }
+  for (const target of listTargets(element)) {
+    note(readTarget(target, walk))
   }
 
   addAttribute(sources, element, "aria-label")
@@ -431,10 +842,7 @@ const noteEachSource = (
     ),
   )
 
-  for (const label of Array.from(
-    (element as { labels?: ArrayLike<Element> | null })
-      .labels ?? [],
-  )) {
+  for (const label of listLabels(element)) {
     sources.elements.add(label)
 
     note(
@@ -448,53 +856,157 @@ const noteEachSource = (
   }
 
   note(readContent(element, walk, true, 0))
+
+  addAttribute(sources, element, "title")
+
+  note(
+    giveIfShown(
+      element,
+      element.getAttribute("title") ?? "",
+      walk,
+    ),
+  )
 }
 
-/** The name built from shown sources, recording every source it read. */
-const walkName = (
-  element: Element,
-  roots: ShadowRoots,
+/**
+ * A name; whether its text came from the element's `<label>` elements
+ * alone, which name it as an author's own label does; whether it is
+ * withheld whole; and the elements between each own source outside
+ * the element and the element's chain (see `NotedName` in `marks.ts`).
+ */
+type Named = {
+  isFromLabels: boolean
+  isWithheld: boolean
+  maskSources: readonly Element[]
+  text: string
+}
+
+/**
+ * A withheld string: none of it is shown. Only its private pieces,
+ * hidden text and text under `data-agent-secret`, which the walk that
+ * read them kept apart, join the hidden set. Plain text it would have
+ * borrowed is simply not used, so it blanks nothing else.
+ */
+const withhold = (
+  pieces: readonly Piece[],
   sources: Sources,
-): string => {
+): Named => {
+  for (const piece of [
+    joinPieces(pieces, " "),
+    ...pieces,
+  ]) {
+    takeShown(piece, sources)
+  }
+
+  // A withheld choice is a hidden one, and the page's name differs.
+  sources.hasHiddenText = true
+
+  sources.hasPrivateText = true
+
+  return {
+    isFromLabels: false,
+    isWithheld: true,
+    maskSources: [],
+    text: "",
+  }
+}
+
+/**
+ * The name built from shown sources, recording every source it read.
+ * Building the page's own name (`isQuiet`), it reads every source and
+ * withholds nothing.
+ */
+const walkName = (
+  naming: Naming,
+  sources: Sources,
+): Named => {
+  const { control, element, roots } = naming
+
+  const exposure = createExposure(control ?? element, roots)
+
   const walk: Walk = {
     excluded: null,
-    exposure: createExposure(element, roots),
+    exposure,
+    privacy: sources.isQuiet ? "none" : "own",
     sources,
+  }
+
+  // A withheld string's sources keep only their private text.
+  const withheldWalk: Walk = {
+    ...walk,
+    privacy: "withheld",
+  }
+
+  const isChecked = !sources.isQuiet
+
+  // The elements between each own source outside the element and the
+  // element's chain, for the engine's mask check.
+  const maskSources: Element[] = []
+
+  // A part outside its control, such as a field's description beside
+  // its input.
+  if (control && !getIsInside(element, control, roots)) {
+    maskSources.push(
+      ...(listOutsideChain(element, exposure) ?? []),
+    )
+  }
+
+  const noteOutside = (source: Element) => {
+    if (!getIsInside(source, element, roots)) {
+      maskSources.push(
+        ...(listOutsideChain(source, exposure) ?? []),
+      )
+    }
+  }
+
+  // An own source outside the element in a region it is not in.
+  const getIsAcross = (source: Element) =>
+    !getIsInside(source, element, roots) &&
+    getIsAcrossBoundary(source, exposure)
+
+  // What the element renders is on the page whatever names it: when
+  // another source names it, its content's hidden text is still kept,
+  // as when its content names it. An element with nothing rendered
+  // inside it, such as an input, is not walked.
+  const keepContent = () => {
+    if (
+      element.firstChild !== null ||
+      getOwnRoot(element, roots) !== null
+    ) {
+      takeShown(
+        readContent(element, walk, true, 0),
+        sources,
+      )
+    }
   }
 
   addAttribute(sources, element, "aria-labelledby")
 
-  const ids = (
-    element.getAttribute("aria-labelledby") ?? ""
-  )
-    .split(/\s+/)
-    .filter((id) => id !== "")
+  const targets = listTargets(element)
 
-  if (ids.length > 0) {
+  if (targets.length > 0) {
+    if (
+      isChecked &&
+      targets.some(
+        (target) =>
+          !getIsOwnTarget(target, naming) ||
+          getIsAcross(target),
+      )
+    ) {
+      keepContent()
+
+      return withhold(
+        targets.map((target) =>
+          readTarget(target, withheldWalk),
+        ),
+        sources,
+      )
+    }
+
     const byTarget = normalize(
       takeShown(
         joinPieces(
-          ids.map((id) => {
-            const target = findById(element, id)
-
-            if (!target) {
-              return { hidden: "", shown: "" }
-            }
-
-            sources.elements.add(target)
-
-            const ownLabel = (
-              target.getAttribute("aria-label") ?? ""
-            ).trim()
-
-            addAttribute(sources, target, "aria-label")
-
-            if (ownLabel) {
-              return giveIfShown(target, ownLabel, walk)
-            }
-
-            return readContent(target, walk, true, 0)
-          }),
+          targets.map((target) => readTarget(target, walk)),
           " ",
         ),
         sources,
@@ -502,7 +1014,16 @@ const walkName = (
     )
 
     if (byTarget) {
-      return byTarget
+      targets.forEach(noteOutside)
+
+      keepContent()
+
+      return {
+        isFromLabels: false,
+        isWithheld: false,
+        maskSources,
+        text: byTarget,
+      }
     }
   }
 
@@ -522,70 +1043,155 @@ const walkName = (
   )
 
   if (ariaLabel) {
-    return ariaLabel
-  }
+    keepContent()
 
-  const labels = Array.from(
-    (element as { labels?: ArrayLike<Element> | null })
-      .labels ?? [],
-  )
-
-  if (labels.length > 0) {
-    const byLabel = normalize(
-      takeShown(
-        joinPieces(
-          labels.map((label) => {
-            sources.elements.add(label)
-
-            return readContent(
-              label,
-              { ...walk, excluded: element },
-              true,
-              0,
-            )
-          }),
-          " ",
-        ),
-        sources,
-      ),
-    )
-
-    if (byLabel) {
-      return byLabel
+    return {
+      isFromLabels: false,
+      isWithheld: false,
+      maskSources,
+      text: ariaLabel,
     }
   }
 
-  return normalize(
+  const labels = listLabels(element)
+
+  if (labels.length > 0) {
+    const provenance = { hasAttributeText: false }
+
+    const readLabels = (labelWalk: Walk) =>
+      labels.map((label) => {
+        sources.elements.add(label)
+
+        return readContent(
+          label,
+          { ...labelWalk, excluded: element, provenance },
+          true,
+          0,
+        )
+      })
+
+    if (isChecked && labels.some(getIsAcross)) {
+      keepContent()
+
+      return withhold(readLabels(withheldWalk), sources)
+    }
+
+    const byLabel = normalize(
+      takeShown(joinPieces(readLabels(walk), " "), sources),
+    )
+
+    if (byLabel) {
+      labels.forEach(noteOutside)
+
+      keepContent()
+
+      // Only the labels' own text is the author's: a descendant's
+      // `aria-label` can say anything, such as what was typed.
+      return {
+        isFromLabels: !provenance.hasAttributeText,
+        isWithheld: false,
+        maskSources,
+        text: byLabel,
+      }
+    }
+  }
+
+  const byContent = normalize(
     takeShown(readContent(element, walk, true, 0), sources),
   )
+
+  // Last, the element's own `title`, as Chromium's name falls back to
+  // it: a control whose content is all hidden keeps a name.
+  return {
+    isFromLabels: false,
+    isWithheld: false,
+    maskSources,
+    text: byContent || readTitle(element, walk),
+  }
+}
+
+/** An element's own `title`, when it is shown, logged as a source. */
+const readTitle = (element: Element, walk: Walk) => {
+  addAttribute(walk.sources, element, "title")
+
+  const title = element.getAttribute("title") ?? ""
+
+  return getHasText(title)
+    ? normalize(
+        takeShown(
+          giveIfShown(element, title, walk),
+          walk.sources,
+        ),
+      )
+    : ""
 }
 
 const getIsConnected = (node: Node) => node.isConnected
 
+const getIsSameElements = (
+  one: readonly Element[],
+  other: readonly Element[],
+) =>
+  one.length === other.length &&
+  one.every((element, index) => element === other[index])
+
+/**
+ * The keys a name is logged under: a control's own name, read with its
+ * label parts, apart from the same element's name read without them,
+ * and a part's text, read for its control, apart from both. The page's
+ * form of each has a key of its own.
+ */
+const toPartKey = createKeys()
+
+const toPartPageKey = createKeys()
+
+const toVariants = ({ control, labelParts }: Naming) =>
+  control
+    ? {
+        name: toPartKey(control),
+        page: toPartPageKey(control),
+      }
+    : labelParts.length > 0
+      ? { name: "controlName", page: "controlPageName" }
+      : { name: "name", page: "pageName" }
+
 /**
  * Logs a name and every source it was built from, so the end of the
- * read checks each one again from the DOM alone.
+ * read checks each one again from the DOM. The page's form, which only
+ * `canRead` sees, is logged and checked again too, with its sources.
  */
 const sampleName = (
-  element: Element,
-  roots: ShadowRoots,
+  naming: Naming,
   name: AgentName,
+  { isFromLabels, isWithheld, maskSources }: Named,
   sources: Sources,
+  page: { sources: Sources; text: string } | null,
 ) => {
   const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
 
+  const variants = toVariants(naming)
+
   // The hidden text is compared too: a callback can hide more text in
   // a shadow root, which the document's observer cannot see, and a
-  // value that spells it must then be withheld.
+  // value that spells it must then be withheld. So is where the name
+  // came from, which decides how the read checks it.
   samplePage(
-    element,
-    "name",
-    `${name.hasHiddenText}:${name.text}:${hiddenTexts}`,
+    naming.element,
+    variants.name,
+    `${isFromLabels}:${isWithheld}:${name.hasHiddenText}:${name.text}:${hiddenTexts}`,
     () => {
       const again = createSources()
 
+      const named = computeName(naming, again)
+
       return (
-        computeName(element, roots, again) !== name.text ||
+        named.text !== name.text ||
+        named.isFromLabels !== isFromLabels ||
+        named.isWithheld !== isWithheld ||
+        !getIsSameElements(
+          named.maskSources,
+          maskSources,
+        ) ||
         again.hasHiddenText !== name.hasHiddenText ||
         again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts
       )
@@ -593,6 +1199,19 @@ const sampleName = (
   )
 
   sampleSources(sources)
+
+  if (page) {
+    samplePage(
+      naming.element,
+      variants.page,
+      page.text,
+      () =>
+        computeName(naming, createSources(true)).text !==
+        page.text,
+    )
+
+    sampleSources(page.sources)
+  }
 }
 
 /**
@@ -646,89 +1265,305 @@ const sampleSources = (sources: Sources) => {
 }
 
 /**
- * The element's name, as an agent may see it: built from shown text
- * only, with whitespace collapsed, and whether hidden text was left
- * out. Anything that is not a DOM element has no name, and counts as
- * hidden. Inside a read, it uses the read's closed roots, logs every
- * source, and the read checks each one again at its end.
+ * A name, logged and noted for the engine: whether it is its author's
+ * label, whether it is withheld, its mask sources, and the name as the
+ * page gives it, built again only when it differs, from sources that
+ * are logged too.
+ */
+const readName = (naming: Naming): AgentName => {
+  const sources = createSources()
+
+  const named = computeName(naming, sources)
+
+  const name = {
+    hasHiddenText: sources.hasHiddenText,
+    text: named.text,
+  }
+
+  const pageSources = createSources(true)
+
+  const page = sources.hasPrivateText
+    ? {
+        sources: pageSources,
+        text: computeName(naming, pageSources).text,
+      }
+    : null
+
+  sampleName(naming, name, named, sources, page)
+
+  noteName({
+    element: naming.element,
+    isFromLabels: named.isFromLabels && named.text !== "",
+    isWithheld: named.isWithheld,
+    maskSources: named.maskSources,
+    pageText: page ? page.text : named.text,
+    text: named.text,
+  })
+
+  return name
+}
+
+const getIsDomElement = (
+  value: unknown,
+): value is Element =>
+  getIsNode(value) && getIsElement(value)
+
+/**
+ * The element's name, as an agent may see it: built from its own
+ * shown sources only, with whitespace collapsed, and whether hidden
+ * text was left out. Anything that is not a DOM element has no name,
+ * and counts as hidden. Inside a read, it uses the read's closed roots,
+ * logs every source, and the read checks each one again at its end.
  */
 export const readNameFromDom = (
   element: Element,
+): AgentName =>
+  getIsDomElement(element)
+    ? readName({
+        element,
+        labelParts: [],
+        roots: getReadRoots(),
+      })
+    : UNKNOWN_NAME
+
+/**
+ * A control's own text, for a control the seam tracks: its name, read
+ * with the label parts its component tracks as its own sources, or
+ * one of its parts' text, such as its description, with its marks
+ * decided from the control, as the control's own name's are. A part
+ * that is itself under `data-agent-secret` or `data-agent-hidden` the
+ * control is not under gives nothing, and all of its text is private.
+ */
+export const readControlText = (
+  control: Element,
+  source: Element,
+  labelParts: readonly Element[],
 ): AgentName => {
-  if (!getIsNode(element) || !getIsElement(element)) {
+  if (
+    !getIsDomElement(control) ||
+    !getIsDomElement(source)
+  ) {
     return UNKNOWN_NAME
   }
 
   const roots = getReadRoots()
 
-  const sources = createSources()
-
-  const text = computeName(element, roots, sources)
-
-  const name = {
-    hasHiddenText: sources.hasHiddenText,
-    text,
+  if (source === control) {
+    return readName({
+      element: control,
+      labelParts: labelParts.filter(getIsDomElement),
+      roots,
+    })
   }
 
-  sampleName(element, roots, name, sources)
-
-  return name
+  return readPart(control, source, roots)
 }
 
 /**
- * Keeps the hidden text inside `element`, each piece and each run, for
- * the rest of the read, with no name built and no page callback
- * called. For a DOM source the engine knows but whose names no output
- * reads: a secret entry's element, whose choices are never read, and
- * a masked place's element, whose label is never read under the
- * default policy. A value elsewhere that spells that text is then
- * withheld, as it would be had the names been read. A backstop: a
- * name read from outside both elements is not covered.
- *
- * Inside a read, it logs every source, and the read checks each one
- * again at its end. Anything that is not a DOM element gives nothing.
+ * A tracked part's own rendered text, for its control: never a name.
+ * No `aria-labelledby`, `aria-label`, `<label>`, or `alt` on the part
+ * or inside it is followed, so what a person reads in the part is all
+ * it gives. Its marks are decided from the control, as a label part's
+ * are: a part under `data-agent-secret` or `data-agent-hidden` the
+ * control is not under gives nothing, and all of its text is kept
+ * private; marked or hidden text inside it is left out and kept. Its
+ * place outside the control is noted for the engine's mask check, and
+ * every source is checked again when the read ends.
  */
-export const noteHiddenFragments = (element: unknown) => {
-  if (!getIsNode(element) || !getIsElement(element)) {
+const readPart = (
+  control: Element,
+  part: Element,
+  roots: ShadowRoots,
+): AgentName => {
+  const exposure = createExposure(control, roots)
+
+  const getIsAcross = () =>
+    getIsAcrossBoundary(part, exposure)
+
+  const isAcross = getIsAcross()
+
+  samplePage(
+    part,
+    toBoundaryKey(control),
+    isAcross,
+    () => getIsAcross() !== isAcross,
+  )
+
+  if (isAcross) {
+    // All of the part's text, each piece and each run, is private.
+    notePrivateFragments(part)
+
+    return UNKNOWN_NAME
+  }
+
+  const read = (sources: Sources) => {
+    const piece = readContent(
+      part,
+      {
+        excluded: null,
+        exposure,
+        isTextOnly: true,
+        privacy: "own",
+        sources,
+      },
+      true,
+      0,
+    )
+
+    return normalize(takeShown(piece, sources))
+  }
+
+  // Where the part sits outside its control, for the engine's mask
+  // check.
+  const listMaskSources = () =>
+    getIsInside(part, control, roots)
+      ? []
+      : (listOutsideChain(part, exposure) ?? [])
+
+  const sources = createSources()
+
+  const text = read(sources)
+
+  const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
+
+  const maskSources = listMaskSources()
+
+  // The chain is compared too: a part a callback moves into a masked
+  // place inside a shadow root, which the document's observer cannot
+  // see, must not keep the chain it was read with.
+  samplePage(
+    part,
+    toPartKey(control),
+    `${sources.hasHiddenText}:${text}:${hiddenTexts}`,
+    () => {
+      const again = createSources()
+
+      return (
+        read(again) !== text ||
+        again.hasHiddenText !== sources.hasHiddenText ||
+        again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts ||
+        !getIsSameElements(listMaskSources(), maskSources)
+      )
+    },
+  )
+
+  sampleSources(sources)
+
+  noteName({
+    element: part,
+    isFromLabels: false,
+    isWithheld: false,
+    maskSources,
+    pageText: text,
+    text,
+  })
+
+  return { hasHiddenText: sources.hasHiddenText, text }
+}
+
+/** All the text inside `element`, and its hidden runs, kept hidden. */
+const collectFragments = (
+  element: Element,
+  roots: ShadowRoots,
+  sources: Sources,
+  isAll: boolean,
+) => {
+  const piece = readContent(
+    element,
+    {
+      excluded: null,
+      exposure: createExposure(element, roots),
+      isAllPrivate: isAll,
+      isEveryFragment: true,
+      // A part's private text is what it renders, read as the part is
+      // read for output: no `aria-label` or `alt` stands for its
+      // content.
+      isTextOnly: isAll,
+      // Hidden text is kept, and text under a secret mark inside the
+      // element is too. With `isAll`, all of it is kept anyway.
+      privacy: isAll ? "none" : "nested",
+      sources,
+    },
+    true,
+    0,
+  )
+
+  // All of it: the whole joined text, and, through the walk, each
+  // element's own joined text.
+  if (isAll) {
+    noteHidden(sources, piece.shown)
+  }
+
+  takeShown(piece, sources)
+
+  return sources.hiddenTexts.join(RUN_BREAK)
+}
+
+/**
+ * Keeps text inside `element`, each piece and each run, for the rest of
+ * the read, with no name built and no page callback called: its hidden
+ * text, or with `isAll`, all of it. A value or any other free text
+ * elsewhere that spells it is then withheld. Inside a read, it logs
+ * every source, and the read checks each one again at its end.
+ * Anything that is not a DOM element gives nothing.
+ */
+const keepFragments = (
+  element: unknown,
+  isAll: boolean,
+) => {
+  if (!getIsDomElement(element)) {
     return
   }
 
   const roots = getReadRoots()
 
-  const collect = (sources: Sources) => {
-    takeShown(
-      readContent(
-        element,
-        {
-          excluded: null,
-          exposure: createExposure(element, roots),
-          isEveryFragment: true,
-          sources,
-        },
-        true,
-        0,
-      ),
-      sources,
-    )
-
-    return sources.hiddenTexts.join(RUN_BREAK)
-  }
-
   const sources = createSources()
 
-  const hiddenTexts = collect(sources)
+  const hiddenTexts = collectFragments(
+    element,
+    roots,
+    sources,
+    isAll,
+  )
 
   samplePage(
     element,
-    "hiddenFragments",
+    isAll ? "privateFragments" : "hiddenFragments",
     hiddenTexts,
-    () => collect(createSources()) !== hiddenTexts,
+    () =>
+      collectFragments(
+        element,
+        roots,
+        createSources(true),
+        isAll,
+      ) !== hiddenTexts,
   )
 
   sampleSources(sources)
 }
 
+/**
+ * Keeps the hidden text inside `element`. For a DOM source the engine
+ * knows but whose names no output reads: a secret entry's element,
+ * whose choices are never read, and a masked place's element, whose
+ * label is never read under the default policy. A backstop: a name
+ * read from outside both elements is not covered.
+ */
+export const noteHiddenFragments = (element: unknown) => {
+  keepFragments(element, false)
+}
+
+/**
+ * Keeps all of the text inside `element` as private: for a secret
+ * entry's tracked description and error, whose text is never read.
+ */
+export const notePrivateFragments = (element: unknown) => {
+  keepFragments(element, true)
+}
+
 /** Makes the seam's `readAgentName` read names. Idempotent. */
 export const installAgentNames = () => {
   installNameReader(readNameFromDom)
+
+  installControlTextReader(readControlText)
 }

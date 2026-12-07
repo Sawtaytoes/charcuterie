@@ -4,6 +4,7 @@ import type {
   AgentEntryRef,
   AgentProvidedSeam,
 } from "./AgentScopeContext.ts"
+import { CONTROL_TRACKING } from "./controlTracking.ts"
 import { ELEMENT_TRACKING } from "./elementTracking.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
 import { usePlaceScope } from "./usePlaceScope.ts"
@@ -62,6 +63,7 @@ const AgentOwnedPlace = (
  * it: see `AgentProvidedSeam`.
  */
 export const PROVIDED_SEAM: AgentProvidedSeam = {
+  ...CONTROL_TRACKING,
   ...ELEMENT_TRACKING,
   OwnedPlace: AgentOwnedPlace,
   readEntryNode,

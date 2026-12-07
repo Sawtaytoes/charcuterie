@@ -63,3 +63,16 @@ test("a strict consumer of the seam 2.15.0 added still compiles", () => {
     ),
   ).toEqual([])
 }, 60_000)
+
+test("a strict consumer of the control hooks phase 5b adds compiles against this head", () => {
+  expect(
+    compileStrict(
+      join(
+        import.meta.dirname,
+        "..",
+        "fixtures",
+        "phase5bConsumer.tsx",
+      ),
+    ),
+  ).toEqual([])
+}, 60_000)

@@ -234,35 +234,25 @@ describe("expectAgentNamesUnique", () => {
   })
 
   test("a name that fits past the snapshot's limit is still seen", async () => {
-    // 100 fields, then two buttons: the snapshot shows 100 entries.
-    const registry = createAgentRegistry({
-      generation: "test",
-    })
+    // Real queries under a snapshot capped after its first entry, as
+    // one past the limit is: "Tip" and "Custom tip" are both past it.
+    // The next test reads a real cap.
+    const bridge = createPage(["Save", "Tip", "Custom tip"])
 
-    for (let index = 0; index < 100; index += 1) {
-      registry.register({
-        component: "Field",
-        kind: "text",
-        label: `Field ${index}`,
-        ownership: "dom",
-        read: () => "",
-      })
+    const [first, ...rest] = bridge.snapshot()
+
+    if (!first) {
+      throw new Error("The page has no entries")
     }
 
-    registry.register(button("Tip"))
-
-    registry.register(button("Custom tip"))
-
-    const bridge = createAgentBridge(registry)
-
-    expect(
-      bridge
-        .snapshot()
-        .some((entry) => entry.ref === "more"),
-    ).toBe(true)
-
     await expect(
-      expectAgentNamesUnique(bridge),
+      expectAgentNamesUnique({
+        query: bridge.query,
+        snapshot: () => [
+          first,
+          { count: rest.length, ref: "more", use: "query" },
+        ],
+      }),
     ).rejects.toThrow(/"Tip" is not the only fit for "Tip"/)
   })
 

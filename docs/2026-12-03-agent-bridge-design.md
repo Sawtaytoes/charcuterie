@@ -337,12 +337,21 @@ bridge.
 1. **A string label prop**, when the component has one: `Tabs`' `label`, `Picker`'s `label`,
    `Dialog`'s and `Popover`'s `heading`, a `Menu`'s anchor-mode `label`, and a `Field`'s label
    when it is a string.
-2. **Otherwise, the element's accessible name**, computed by a narrow function that covers the
-   ways Charcuterie names things: `aria-labelledby`, then `aria-label`, then the `<label>` that
-   points at or wraps the control, then the text of a button or link. **Hidden text is removed
-   before the name is built**: an `aria-labelledby` target inside `data-agent-hidden`,
-   `aria-hidden="true"`, or a `hidden` element contributes nothing. A name that becomes empty
-   leaves the entry unnamed, and the dev check reports it.
+2. **Otherwise, the element's name from its own sources**, computed by a narrow function that
+   covers the ways Charcuterie names things. Its own sources, decided by element identity, are
+   its own content, its own `aria-label` and `title`, an `alt` inside it, the `<label>` elements
+   that point at it or wrap it, and the label parts its component tracks for it, such as
+   `Field`'s `<label>` or `Slider`'s and `Switch`'s label. In order, the first that gives text
+   wins: an `aria-labelledby` whose every target is one of those own sources, then
+   `aria-label`, then its `<label>` elements and label parts, then its own content, then its own
+   `title`. Any other `aria-labelledby` target is borrowed, and withholds the whole name: it
+   never falls to a later source. An own
+   source outside the element that sits under a mark, or in a masked place, the element is not
+   under withholds it too. **Hidden text is removed before the name is built**, and so is
+   text under `data-agent-secret` the element does not render under. A name that becomes
+   empty leaves the entry unnamed, and the dev check reports it. `canRead` alone sees the
+   page's own name, every source included. "What changed when phase 5b was built" has the
+   whole rule.
 
 A `Picker`'s accessible name holds its current value (`"Region: Europe"`), because WCAG 2.5.3
 wants the visible text in the name. An agent should address the stable `"Region"`. The
@@ -1737,6 +1746,298 @@ decision.
      `parent`, and `registry` for each scope's return type, `Parameters<typeof
      useAgentEntry>[0]["kind"]` for both entry hooks, and the element tracking at `ui`'s source
      path.
+
+## What changed when phase 5b was built
+
+Phase 5b registers the DOM-owned controls. It reads and registers only: no verb acts until
+phase 7. `Picker`, `CatalogPicker`, row scopes, and `DataTable`'s `getRowLabel` are later
+parts of phase 5. None of it changes a decision.
+
+1. **Each control is one entry, owned by the DOM, with its design kind.**
+
+   | Component | Kind | Value it reads |
+   | --- | --- | --- |
+   | `Button`, `IconButton` | `button` | none |
+   | `Checkbox` | `checkbox` | the input's `checked` |
+   | `Switch` | `checkbox` | the switch's `aria-checked` |
+   | `Slider` | `number` | `aria-valuenow`, with `aria-valuemin`, `aria-valuemax`, and its `step` |
+   | `Field` around a `<textarea>`, or an `<input>` it renders as `text`, `search`, `email`, `url`, `tel`, or `password` | `text` | the element's `value` |
+   | `Field` around an `<input>` it renders as `number` | `number` | `valueAsNumber`, with `min`, `max`, and `step` |
+   | `TextLink`, `ButtonLink`, `UnstyledLink` | `link` | `href` |
+   | a routed `Tabs` | `link`, one for each tab, with component `Tabs` | `href` |
+
+   - The entry reads its element when an agent reads, never in a render. Its name is always
+     the element's accessible name through `readAgentName`, from its own sources, with hidden
+     text removed. A `Field`'s `label` names it only while the page shows that label: a label
+     hidden with `display: none` names nothing.
+   - **Own sources only.** All DOM-derived agent text, an entry's name, a composite's choice
+     labels, a place's label, a description, and an error, comes only from sources that belong
+     to the component that registered it, by element identity, never by what an element looks
+     like:
+     - the element's own content, its own `aria-label`, and an `alt` inside it;
+     - the `<label>` elements that point at it or wrap it;
+     - the label, description, and error parts its component tracks: `Slider` and `Switch`
+       pass the label they point `aria-labelledby` at, `Field` passes its `<label>`, and
+       `Field` and `Checkbox` pass their description and error;
+     - for a composite, each choice's own member element and that element's own sources, so a
+       tab names its choice, and a panel's place is named by its own tab.
+
+     An `aria-labelledby` target that is the element, inside it, one of its `<label>`
+     elements, or one of its label parts is its own.
+   - **Any borrowed reference withholds the whole name, choice, or place.** Any other
+     `aria-labelledby` target is borrowed. The string is withheld whole: a name is `""` with
+     `isNameWithheld`, a choice is a hidden choice, and a place has no label and sets
+     `isPlaceWithheld` or `isPlacePartlyWithheld`. This rule is for names, choices, and places
+     only. A tracked description or error is not a name: it is read as its own rendered text,
+     and its naming attributes are ignored (see below).
+     The name never falls to a later source, such as the control's own `aria-label` or
+     `<label>`. No part of it is filtered, and whether it is private is never asked: it is
+     simply not used. So no string depends on what the read finds later, or on the order
+     entries mount. Another control's read of an element, such as a composite's choice named
+     by a slider, sees none of that slider's label parts, so it is withheld too. Only the
+     private text in it joins the hidden set (see "Private text is withheld everywhere"
+     below): a withheld heading `Email` blanks nothing else that says `Email`.
+   - **Own sources still respect marks.** When an own source outside the element, its
+     `<label>` or a tracked part, sits under `data-agent-secret` or `data-agent-hidden` that the
+     element is not under too, the whole string is withheld the same way. A caller's
+     `trackAgentControlPart(ref, "label")` is held to the same rule.
+   - **Own sources in a masked place are withheld at the end of the pass.** Masked places are
+     the places under an entry whose value no output shows, or a hidden one. A string whose
+     own source outside its control sits in one is withheld as a borrowed one is. The read
+     does not decide this while it reads a name, since a later owner can mask a place that
+     holds a `<label for>` of an earlier control, such as a stock tab. Each name, description,
+     error, choice name, and place label notes which elements outside its control its own
+     sources sit in, and final projection withholds it once every owner has run and every
+     masked place is known. `canRead` sees the page form, which never depends on masks, so a
+     late mask changes no policy answer and causes no second pass. A known limit, left for
+     phase 6: when a label in a later masked panel withholds an earlier tab's selected choice,
+     the panels can still tell which tab is open, since what a panel holds keeps its `place`
+     and its `isShown`.
+   - **A tracked description or error is the part's own rendered text, read relative to its
+     control.** It is never a name computation: no `aria-labelledby`, `aria-label`, `<label>`,
+     or `alt` on the part or inside it is followed, so what a person reads in the part is all
+     it gives. Its marks are judged from the registered control, as a label part's are, never
+     from the part itself: a part under `data-agent-secret` or `data-agent-hidden` that the
+     control is not under gives nothing, and marked or hidden text inside a part is left out of
+     it, as it is for a name. This holds for parts outside the control and for marked spans
+     inside it. A part outside the control notes where it sits for the mask check, and every
+     source it read is checked again when the read ends.
+   - **Descriptions and errors come only from tracked parts**, by element identity. The
+     `aria-describedby` attribute is not read for output: an external id in it contributes
+     nothing and withholds nothing, so a `Field` whose `aria-describedby` lists its own
+     description and error and an id elsewhere still shows its own description and error, and
+     never the text that id points at. `aria-labelledby`, `aria-label`, or `aria-describedby`
+     on a tracked part is not followed either.
+   - **Private text is withheld wherever the page repeats it: the echo check.** Each read keeps
+     the private text it left out: text under `data-agent-secret` or `data-agent-hidden`, other
+     hidden text, all of the text of a part marked whole, and all of the text of a secret
+     entry's tracked description and error. The engine keeps a secret entry's parts from the
+     part elements its `getElement` noted, a composite's contributing controls' included,
+     without calling `getDescription` or `getError`. Private text is kept as each element's own
+     joined text, with adjacent text nodes in it coalesced into one run, and as the whole part's
+     joined text, so a bold fragment the page repeats on its own is caught as well as the whole
+     sentence. A bare text node that is a slice of a longer run in the same element is never
+     kept, so the `8` that `Must be {8} characters` renders on its own blanks nothing. A
+     part's private text is collected as the part is read for output: its rendered text alone,
+     so an `aria-label` or `alt` inside it neither adds a word nor hides the text it labels.
+     Every builder of private text reads its source the way output reads that source: names
+     with their naming attributes, and tracked parts as rendered text. A control named by
+     another source, such as its own `aria-label`, still keeps its content's hidden text, as
+     one named by its content does: an `IconButton`'s hidden icon text is private too. So is
+     hidden text below a descendant's own shown label, such as a `role="img"` span's, though
+     the label alone gives the name. A hidden element's naming attribute and its rendered text
+     are kept as two phrases, as well as joined. The hidden text kept from a secret entry's
+     element, whose choices are never read, includes text under a `data-agent-secret` mark
+     nested inside that element.
+   - **Words are set apart as Chromium's own name sets them apart.** A `<br>` sets words
+     apart, in parts and in names, only when it is itself shown and not private, by the tests a
+     text node passes, and it is checked again when the read ends. An element that is not
+     inline, by its computed display, sets its text apart whether or not it gives any. So a
+     flex item that holds only a hidden `<br>` still sets words apart:
+     `One<span aria-hidden="true"><br></span>Two` in a stock `Button`, a flex box, is
+     `One Two`, and `North<span></span>South` there is `North South`. The same markup in an
+     inline span, such as in a field's description, gives `OneTwo`. An element with
+     `display: none`, such as one with the `hidden` attribute, renders no box, so neither it nor
+     anything inside it sets words apart: `Left<span hidden>…</span>Right` is `LeftRight`. Its
+     hidden text is still kept. The page's own name keeps a private `<br>`, as it keeps private
+     text. Tests check these names against Chromium's
+     accessibility tree, read through the DevTools Protocol.
+   - At final projection, a value, a choice's value, a choice's
+     label, a description, an error, or a place label that spells any of it, as whole words or
+     as all of it, is withheld: a value or choice value with `isValueWithheld`, a choice as a
+     hidden choice, a description or error left out with `hasError` kept, and a place label as
+     one withheld. Rule 19's guard checks every computed name against it too, and the whole-path
+     guard checks each joined place path, so `Area > Vault` is withheld when `Area Vault` is
+     private. Plain text a name declined to borrow is not private and joins nothing.
+   - **The echo check is a backstop, like rule 6's scrubber, not one of rules 1 to 5.** Rules 1
+     to 5 decide what the bridge itself may emit. The echo check only catches private text that
+     the page itself renders again somewhere that is not private, and only when it matches a
+     kept piece or joined run as whole words, or as all of the text. Text the page rewords,
+     splits differently, or spells inside a longer word is not caught. **Secret values are not
+     in the echo set.** Rule 6's scrubber replaces an exact secret value of 4 or more characters
+     in every emitted string, descriptions, errors, choices, and places included. A shorter
+     secret value is covered only by rule 19, and only in computed names. Adding secret values
+     as echo phrases would blank whole descriptions over a one-character secret.
+   - **Own text inside the element keeps phase 4's rules.** Hidden text gives nothing. Text
+     under `data-agent-secret` inside the element that the element does not render under too
+     gives nothing either, and joins the hidden set: a control inside a secret region keeps its
+     own name, and a tab labelled `Restricted <span data-agent-secret>Zone</span>` is named
+     `Restricted`.
+   - **`canRead` sees the page's own names**, as rule 11 of phase 2 says, for owners and leaves
+     alike: every source, borrowed text and private text included, hidden text left out. The
+     page form and the own-source form of a name come from the same callback call, so a name
+     the callback read that is withheld gives `canRead` its page form, and so does one whose
+     every word is private and that shows as `""`, such as a `Button` whose text is all under
+     `data-agent-secret`. Each source the page form read is checked again at the end of the
+     read, as the output form's are, so a fallback `aria-label` that a later callback changes
+     inside a shadow root throws the pass away, and an owner whose
+     `aria-labelledby` points at `Restricted Owner` is denied by a policy on that name even
+     though its own `aria-label` says something else. A place's label carries both forms in the
+     same way. So an exact deny on `Restricted Zone` still denies what that tab's panel holds.
+   - **What this costs an app.** Markup that names a control only through an `aria-labelledby`
+     outside it no longer gives the agent a name: the agent uses the ref and the place. This
+     is the safe direction. Every stock component names itself from its own sources in every
+     viewport, which `agentOwnSources.test.tsx` checks. A component that later registers a
+     control named from outside, such as a `Menu` named by its trigger, makes that element its
+     own tracked part. Phase 6's policy work may let an app opt in to borrowing.
+   - **The read stays one pass.** Each callback runs once a read, an owner's all finish before
+     any entry under it calls one, and each name and each source is sampled under its own key.
+     Nothing sampled depends on a masked place, since masks are applied at final projection, so
+     a place a later owner masks leaves every earlier sample valid and causes no second pass.
+     So a read whose samples all agree at its end, as they do on a page that does not change
+     while it is read, takes one pass. A read whose samples disagree, because the DOM or a
+     callback changed during it, is read again once, and then fails closed. A control's own name, read with its label parts, is sampled apart from another
+     control's read of the same element.
+   - **A name from the element's own visible `<label>` text is its author's label**, as
+     `Field`'s `label` string was before the DOM read it. Rule 19 checks a computed name for
+     every secret at any length, so a one-character password would blank any computed name
+     that holds the character, even after the field is cleared. A label name is not computed,
+     so only a secret long enough to scrub changes it. A descendant's `aria-label` or an
+     image's `alt` inside the label can say anything, such as what was typed, so a label name
+     with one is computed. A name from `aria-labelledby`, `aria-label`, or the element's own
+     text is still checked as rule 19 says.
+   - A control is disabled when it matches `:disabled`, has `aria-disabled="true"`, or renders
+     under `inert` in the composed tree, a shadow host included. The seam asks the engine
+     through `readAgentMark`, which the engine installs, as it installs `readAgentName`; before
+     a bridge exists it fails closed. The engine logs each answer with the page's marks, so
+     `inert` that a later callback sets inside a shadow root throws the read away. A control
+     is read only when it is `readOnly` or has `aria-readonly="true"`. The engine then offers
+     no verbs.
+   - `Field`'s kind is the type its clone renders, with the clone's precedence: a `type` the
+     spread copies, an own and enumerable one, wins, even one whose value is `undefined`,
+     which renders a text input. The type is read as the browser reads it: ASCII letters in any
+     case, as HTML folds an enumerated attribute, and a type HTML does not know, `""` included,
+     is `text`. `checKbox` with a Kelvin sign is `text`, not a checkbox.
+   - `Field`'s and `Checkbox`'s description, and `Field`'s error, are the text of the elements
+     the component renders for them, held by ref. A secret entry reports only whether it has
+     an error. A password `<input>`, or a secret `autocomplete` token, is secret, as the engine
+     already decided.
+   - `IconButton` renders its button itself, through `Button`'s new `useButtonElement`, so its
+     one element is one entry with component `IconButton`. `AnchorLink` registers nothing,
+     since the link that renders it registers already. `Field` around any other child, such as
+     a checkbox `<input>` it leaves a checkbox, a `Picker`, or a `Button`, registers nothing.
+   - **`Picker`'s and `CatalogPicker`'s triggers register nothing until phase 5c.** Each
+     trigger's name says the chosen value, which only the picker may report, under its choice
+     policy. Their accessible names are unchanged. `CopyButton` is a `Button`, and
+     `SearchInput`'s clear button is an `IconButton`, so each registers. `BadgeButton`,
+     `RangeSlider`, `MarkdownEditor`, and `SearchInput`'s own `<input>` do not register yet.
+   - Phase 4's note 7, that a routed `Tabs` registers nothing, is now done: its tabs register as
+     links.
+   - A link that an app's `RouterLinkProvider` renders gets a `ref` only when the caller gave
+     one or a provider registers it, so with no provider it gets exactly the props it got
+     before the bridge. Inside a provider, a router link that does not pass `ref` to its `<a>`
+     leaves the element unattached, so its entry is withheld: it fails closed.
+   - The links inside `HtmlView`'s retained HTML are `TextLink`s, so they register too, under
+     the same output rules as every name. `html-view` and both editors now reach the seam,
+     which reaches only `react`; `sourceRules.test.ts` records it.
+2. **Three seam hooks: `useAgentControl`, `useBuiltAgentControl`, and
+   `useNativeAgentControl`.** Each takes the caller's own ref and returns the ref to put on
+   the element. Without a provider, each returns the caller's ref itself and does the same
+   work as `useAgentEntry`: one context read, one ref, and two layout effects. The arguments
+   are plain values, so a list of links builds nothing for each link, and `Field` makes no
+   closure. `useAgentControl` with a `null` kind registers nothing, inside a provider too.
+   `useBuiltAgentControl`'s function runs only inside a provider, and returning `null`
+   registers nothing. `useNativeAgentControl` takes the child element and the slot props
+   the clone spreads over it, and tells their kind apart only inside a provider.
+   - Inside a provider, the returned ref is a callback, the same one while the caller's ref
+     stays the same, so React attaches it once. It holds the element in a module `WeakMap`
+     keyed by the entry's latest-ref, and passes it on to the caller's ref as React would: an
+     object gets `current`, and a callback gets the element, then its cleanup or `null`. It
+     returns no cleanup, so React 18 logs no warning. Each attachment is its own record, so a
+     stale detach never removes a newer one, and a missing element fails closed.
+   - `trackAgentControlPart` takes the returned ref and a part, `description`, `error`, or
+     `label`, and returns the part's ref callback. A `label` part is the control's own name
+     source. A component calls it only when the hook returned a ref, so a page with no
+     provider does no more than test that ref.
+   - The DOM reader, the ref tracking, and the native kind check live in `controlTracking.ts`,
+     which only the provider reaches. `providerOnlyCode.test.ts` pins it.
+3. **The bar holds.** `agentOptOut.test.tsx` checks each control against the code before the
+   bridge plus the seam hook: the exact hook order, no map writes through the unmount, no
+   ref callback, no build, no part asked for, and the caller's own ref passed through by
+   identity, in the same callback sequence as a plain element under `StrictMode`. An injected
+   router link gets exactly its pre-bridge props, with no `ref` key unless the caller gave
+   one. A routed `Tabs` keeps its items' props and hook order. Each picker's trigger calls the
+   seam hook once a render with no kind and keeps the overlay's own ref. A server render
+   inside a provider registers nothing and sets no ref, in development and production.
+4. **Measured cost.** `benchmarks/agent/size/controls.html` renders one of each control above,
+   with no provider: a routed `Tabs`, a text `Field`, a number `Field`, `Checkbox`, `Switch`,
+   `Slider`, `TextLink`, `ButtonLink`, `UnstyledLink`, `IconButton`, and `Button`.
+   `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`, builds it and the
+   settings screen with Vite in production mode and prints their JavaScript, uncompressed and
+   gzipped at level 9.
+
+   | Screen | Phase 5a (`6048d8b`) | Phase 5b | Over phase 5a |
+   | --- | --- | --- | --- |
+   | Settings | 316,437 bytes, 99,623 gzip | 317,193 bytes, 99,940 gzip | +317 gzip |
+   | Controls | 246,862 bytes, 76,868 gzip | 247,923 bytes, 77,324 gzip | +456 gzip |
+
+   Each component's part was measured with `node size/measure.ts --source
+   size/controls.html`, which builds the library from source, by restoring that component's
+   phase 5a file. From source, the screen is 76,912 gzip bytes before and 77,348 after
+   (+436). The seam hook module's part is what is left of that total, since gzip does not
+   add exactly. Restoring every `ui` file gives the phase 5a size exactly, so the seam's new
+   code costs a page nothing until a component uses it. `Button` cannot be restored alone,
+   since `IconButton` and the picker triggers import its new `useButtonElement`; restoring
+   those files with it gives 36 bytes for `Button` and `IconButton` together, the sum of their
+   rows.
+
+   | Part | Gzip bytes |
+   | --- | --- |
+   | The seam hook module, once for every control | 173 |
+   | `Field` | 47 |
+   | `Slider` | 32 |
+   | `TabLink` (a routed `Tabs`) | 30 |
+   | `Button` | 28 |
+   | `TextLink` | 26 |
+   | `Checkbox` | 23 |
+   | `ButtonLink` | 23 |
+   | `UnstyledLink` | 23 |
+   | `Switch` | 23 |
+   | `IconButton` | 8 |
+   | Total, from source | 436 |
+
+   `Field`, `Slider`, and `Switch` each pass their label as a `label` part, which is 1, 22,
+   and 9 of their bytes. The settings and controls builds have no code from `controlTracking`, and the same
+   controls screen inside a provider has it. The first review's reconstruction of the
+   controls screen measured +417 against this branch's first head, and the first draft here
+   measured +397; the committed screen is the figure from now on.
+5. **Tests.** The bridge tests are `*.agent.test.tsx` files and the seam's browser tests.
+   Open question 3 has no recommended default, so no Gherkin scenario is added. Each test of
+   a hidden or read-denied control has a visible, readable control beside it that registers,
+   so an empty registry cannot pass it.
+   - React 18.3 and React 19.2, development and production, were checked outside the
+     repository: the seam hooks on native elements, and `ui`'s controls under React 19, since
+     `ui` needs React 19. Every entry read as expected, the caller's refs got the element and
+     then `null`, an unmount emptied the registry, and nothing was logged. A server render
+     registered nothing and set no ref.
+   - The fixtures pin each changed component's type exactly, at the root and at its source
+     path, `Picker` and `CatalogPicker` included, and compile against 2.15.0 and 4.32.0,
+     against 2.16.0 and 4.32.1, and against this head. The pickers' emitted declarations are
+     byte for byte those of 4.32.0 and 4.32.1. `phase5bConsumer.tsx` pins the new seam
+     exports and `useButtonElement` against this head alone.
+   - `expectAgentNamesUnique`'s test of a name past the snapshot's limit caps a three-entry
+     snapshot over real queries. It catches the same ambiguity in a few milliseconds, where
+     a page of 102 entries took up to 6 s on CI; the test beside it still reads a real cap.
 
 ## Sources
 

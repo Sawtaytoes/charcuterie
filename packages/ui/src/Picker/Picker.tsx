@@ -9,7 +9,8 @@ import type {
   ReactNode,
 } from "react"
 
-import { Button } from "../Button/Button.tsx"
+import type { ButtonProps } from "../Button/Button.tsx"
+import { useButtonElement } from "../Button/Button.tsx"
 import type { IntentAppearance } from "../intentStyles.ts"
 import type { ListboxItem } from "../Listbox/Listbox.tsx"
 import { Listbox } from "../Listbox/Listbox.tsx"
@@ -68,6 +69,15 @@ export type PickerProps = Omit<
   size?: ControlSize
   value?: string
 }
+
+/**
+ * The trigger: `Button`'s element, registered as nothing. Its name says
+ * the chosen value, which only the Picker itself may report to an
+ * agent, under its choice policy, once it registers (phase 5c of the
+ * agent bridge). A person sees and hears the same button.
+ */
+const TriggerButton = (props: ButtonProps): ReactNode =>
+  useButtonElement(props, "Picker", null)
 
 /**
  * A `Listbox` with the trigger already attached — the shape every app
@@ -194,7 +204,7 @@ export const Picker = ({
       placement={placement}
       selectedValue={value}
       trigger={
-        <Button
+        <TriggerButton
           {...buttonProps}
           appearance={appearance}
           aria-label={`${label}: ${triggerText}`}
@@ -224,7 +234,7 @@ export const Picker = ({
               {triggerContent}
             </span>
           ) : null}
-        </Button>
+        </TriggerButton>
       }
     />
   )

@@ -2,6 +2,10 @@ import {
   useClonedChild,
   useUniqueId,
 } from "@charcuterie/logic"
+import {
+  trackAgentControlPart,
+  useNativeAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type {
   ComponentPropsWithRef,
   ReactElement,
@@ -182,6 +186,22 @@ export type FieldProps = ForwardedControlProps &
  * `hidden` that takes the label with it — wants `FieldGroup`, which
  * wraps rather than clones and whose rest props land on its own
  * `<fieldset>`.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, a `Field` around a native text
+ * control, an `<input>` of a text type or a `<textarea>`, registers it
+ * as one `text` entry, and a number `<input>` as one `number` entry,
+ * each owned by the DOM. Its name is the control's accessible name,
+ * read from the page with hidden text removed, so a `label` names it
+ * only while the page shows that label. Its
+ * error and description are the text of the elements this component
+ * renders for them, and its `<label>` is the control's own label. A
+ * password field, or a secret `autocomplete`, is secret, so it reports
+ * that it has an error and never the error's text. Around any other
+ * child, such as a `Picker`, a `Field` registers nothing, and a
+ * `Picker` does not register itself yet either. Outside a provider,
+ * none of this runs.
  */
 export const Field = ({
   children,
@@ -227,6 +247,16 @@ export const Field = ({
     .filter(Boolean)
     .join(" ")
 
+  // Plain values: outside a provider, nothing is built, and the
+  // control gets no ref of the field's, as before the agent bridge.
+  // Inside one, the seam reads the type the clone below renders.
+  const agentRef = useNativeAgentControl(
+    undefined,
+    "Field",
+    children,
+    receivedSlotProps,
+  )
+
   const clonedControl = useClonedChild(
     children,
     mergeSlotProps(receivedSlotProps, {
@@ -243,6 +273,7 @@ export const Field = ({
       // — a `role="combobox"`, or anything composite.
       "aria-required": isRequired || undefined,
       id: controlId,
+      ref: agentRef,
       required: isRequired || undefined,
     }),
   )
@@ -257,6 +288,13 @@ export const Field = ({
       <label
         className="font-medium text-content-primary text-sm"
         htmlFor={controlId}
+        // The control's own label, by identity: a control that points
+        // `aria-labelledby` here names its own source, so the agent
+        // keeps the name.
+        ref={
+          agentRef &&
+          trackAgentControlPart(agentRef, "label")
+        }
         /**
          * `htmlFor` names the control for every **labelable**
          * element — `<input>`, `<textarea>`, `<select>`, `<button>`
@@ -306,6 +344,10 @@ export const Field = ({
         <p
           className="text-content-secondary text-sm"
           id={descriptionId}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "description")
+          }
         >
           {description}
         </p>
@@ -315,6 +357,10 @@ export const Field = ({
         <p
           className="text-intent-danger-content text-sm"
           id={errorId}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "error")
+          }
         >
           {error}
         </p>
