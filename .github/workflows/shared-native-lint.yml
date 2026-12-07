@@ -95,11 +95,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # The full history: the steps below diff against the base commit.
         with: { fetch-depth: 0 }
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.charcuterieRepository || 'Sawtaytoes/charcuterie' }}
           ref: ${{ inputs.charcuterieRef || 'workflows-v1' }}
@@ -159,7 +159,7 @@ jobs:
           echo "files=yes" >> "$GITHUB_OUTPUT"
 
       - if: ${{ steps.changed.outputs.files != '' }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "3.13" }
 
       - if: ${{ steps.changed.outputs.files != '' }}
@@ -181,10 +181,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { fetch-depth: 0 }
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.charcuterieRepository || 'Sawtaytoes/charcuterie' }}
           ref: ${{ inputs.charcuterieRef || 'workflows-v1' }}
@@ -240,7 +240,7 @@ jobs:
           echo "files=yes" >> "$GITHUB_OUTPUT"
 
       - if: ${{ steps.changed.outputs.files != '' }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: "24" }
 
       - if: ${{ steps.changed.outputs.files != '' }}

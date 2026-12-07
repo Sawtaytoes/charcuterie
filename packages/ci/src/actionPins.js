@@ -1,0 +1,209 @@
+// Every remote `uses:` in a shared workflow names a full commit SHA, with the
+// tag it came from in a trailing comment:
+//
+//   - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+//
+// Why: a Forgejo caller runs these workflows on a Forgejo runner, which keeps
+// a Git clone of every action. For a tag it fetches into that clone at the
+// start of every job; a job cancelled during that fetch leaves a stale
+// `shallow.lock`, and every later job on that runner that needs the action
+// fails before its first step (forgejo/runner#1792). For a SHA already in the
+// clone the runner skips the fetch. Decision:
+// docs/decisions/2026-12-07-shared-workflows-pin-every-action-to-a-commit-sha.md
+//
+// The check parses the YAML, so it reads only real `uses` keys
+// (jobs.<id>.uses, jobs.<id>.steps[].uses, runs.steps[].uses) in any YAML
+// form, and never text inside a `run:` block. The tag comment must be a real
+// YAML comment on the value's line, found through the parser's comment tokens,
+// so a `#` inside a quoted value does not count.
+
+import {
+  isAlias,
+  isMap,
+  isScalar,
+  isSeq,
+  Parser,
+  parseDocument,
+  visit,
+} from "yaml"
+
+const SHA_PIN = /^[^@\s]+@[0-9a-f]{40}$/
+const DOCKER_PIN = /^docker:\/\/\S+@sha256:[0-9a-f]{64}$/
+const TAG_COMMENT = /^#\s*\S/
+const MERGE_TAG = "tag:yaml.org,2002:merge"
+
+/**
+ * Why a `uses` value is refused, or `null` when it is accepted.
+ * `hasTagComment` says whether a non-empty YAML comment follows the value
+ * on the value's own line.
+ */
+export const unpinnedReason = (value, hasTagComment) => {
+  if (typeof value !== "string" || !value.trim()) {
+    return "names no action"
+  }
+
+  const name = value.trim()
+
+  if (name.startsWith("./")) return null
+
+  if (name.startsWith("docker://")) {
+    return DOCKER_PIN.test(name)
+      ? null
+      : `names a Docker image without a sha256 digest: ${name}`
+  }
+
+  if (!SHA_PIN.test(name)) {
+    return `names an action by a tag or branch, not a full commit SHA: ${name}`
+  }
+
+  return hasTagComment
+    ? null
+    : `is pinned but has no trailing '# <tag>' comment: ${name}`
+}
+
+const lineOf = (text, offset) =>
+  text.slice(0, offset).split("\n").length
+
+const stepUses = (steps) =>
+  isSeq(steps)
+    ? steps.items
+        .filter(isMap)
+        .map((step) => step.get("uses", true))
+        .filter((node) => node !== undefined)
+    : []
+
+const usesNodes = (root) => {
+  if (!isMap(root)) return []
+
+  const jobs = root.get("jobs", true)
+  const jobUses = isMap(jobs)
+    ? jobs.items
+        .map(({ value }) => value)
+        .filter(isMap)
+        .flatMap((job) => [
+          job.get("uses", true),
+          ...stepUses(job.get("steps", true)),
+        ])
+        .filter((node) => node !== undefined)
+    : []
+
+  const runs = root.get("runs", true)
+
+  return [
+    ...jobUses,
+    ...(isMap(runs)
+      ? stepUses(runs.get("steps", true))
+      : []),
+  ]
+}
+
+// The offsets of every non-empty comment, from the parser's concrete syntax
+// tree. A `#` inside a quoted scalar is not a comment token.
+const commentOffsets = (text) => {
+  const offsets = []
+
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(walk)
+      return
+    }
+
+    if (node === null || typeof node !== "object") return
+
+    if (
+      node.type === "comment" &&
+      typeof node.offset === "number"
+    ) {
+      if (TAG_COMMENT.test(node.source)) {
+        offsets.push(node.offset)
+      }
+      return
+    }
+
+    Object.values(node).forEach(walk)
+  }
+
+  for (const token of new Parser().parse(text)) {
+    walk(token)
+  }
+
+  return offsets
+}
+
+// A `uses` inside a merged mapping (`<<: *step`) or behind an alias
+// (`- *checkout`) is not a direct key, so the check fails closed on every
+// merge key and every alias instead of resolving them. A merge key is a
+// plain `<<` or any key tagged `!!merge`; a quoted, untagged "<<" is an
+// ordinary key.
+const structuralProblems = (document) => {
+  const problems = []
+
+  visit(document, {
+    Alias: (_, alias) => {
+      problems.push({
+        offset: alias.range[0],
+        reason: `uses a YAML alias (*${alias.source}), which can hide a \`uses\`; write the value out`,
+      })
+    },
+    Pair: (_, pair) => {
+      const isMergeKey =
+        isScalar(pair.key) &&
+        (pair.key.tag === MERGE_TAG ||
+          (pair.key.value === "<<" &&
+            pair.key.type === "PLAIN"))
+
+      if (isMergeKey) {
+        problems.push({
+          offset: pair.key.range[0],
+          reason:
+            "uses a YAML merge key (<<), which can hide a `uses`; write the keys out",
+        })
+      }
+    },
+  })
+
+  return problems
+}
+
+/** Problems in one workflow file, as `name:line: reason` strings. */
+export const findUnpinnedUses = (name, text) => {
+  const document = parseDocument(text)
+
+  if (document.errors.length > 0) {
+    return [
+      `${name}: is not valid YAML: ${document.errors[0].message.replaceAll("\n", " ")}`,
+    ]
+  }
+
+  const comments = commentOffsets(text)
+
+  const usesProblems = usesNodes(document.contents)
+    .filter((node) => !isAlias(node))
+    .flatMap((node) => {
+      const [start, valueEnd] = node.range ?? [0, 0]
+      const isOneLine = !text
+        .slice(start, valueEnd)
+        .includes("\n")
+      const lineEnd = text.indexOf("\n", valueEnd)
+      const hasTagComment =
+        isOneLine &&
+        comments.some(
+          (offset) =>
+            offset >= valueEnd &&
+            (lineEnd === -1 || offset < lineEnd),
+        )
+      const reason = unpinnedReason(
+        isScalar(node) ? node.value : undefined,
+        hasTagComment,
+      )
+
+      return reason ? [{ offset: start, reason }] : []
+    })
+
+  return [...structuralProblems(document), ...usesProblems]
+    .sort((left, right) => left.offset - right.offset)
+    .map(
+      ({ offset, reason }) =>
+        `${name}:${lineOf(text, offset)}: ${reason}`,
+    )
+}

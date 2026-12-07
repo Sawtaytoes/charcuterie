@@ -27,8 +27,9 @@ name: Shared — docs-only changes
 on:
   workflow_call:
     # No `checkoutVersion` input: `uses:` cannot take an expression, so the
-    # action version has to be literal. v7 is what both hosts resolve —
-    # github.com and data.forgejo.org.
+    # action version has to be literal. It is the commit of the v7 tag, the
+    # same on both hosts (github.com and data.forgejo.org). Every action in a
+    # shared workflow is pinned to a commit SHA; see packages/ci/src/actionPins.js.
     inputs:
       runsOn:
         description: >-
@@ -63,7 +64,7 @@ jobs:
       isDocsOnly: ${{ steps.detect.outputs.isDocsOnly }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # The full history: the diff below needs the base commit present.
         with: { fetch-depth: 0 }
 
