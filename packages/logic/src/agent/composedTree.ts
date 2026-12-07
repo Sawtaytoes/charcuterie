@@ -399,9 +399,8 @@ const getIsHtml = (element: Element, localName: string) =>
  * Layout cannot say, so this does, and shows less when unsure:
  *
  * - A closed `<details>` draws its first `<summary>` alone.
- * - `content-visibility: auto` skips its content offscreen. No API says
- *   when, so only one in the viewport draws it: stricter than the
- *   browser, which also draws what is near.
+ * - `content-visibility: auto` skips its content offscreen, and then
+ *   draws none of it (see `getIsSkipping`).
  * - A `<title>` or a `<desc>` gives its own text, and nothing an
  *   element inside it holds.
  */
@@ -419,10 +418,48 @@ const getIsDrawnIn = (child: Node, parent: Element) => {
 
   return (
     readStyle(parent).contentVisibility !== "auto" ||
-    readOncePerRead(parent, "inViewport", () =>
-      getIsInViewport(parent),
+    !readOncePerRead(parent, "skipping", () =>
+      getIsSkipping(parent),
     )
   )
+}
+
+/**
+ * Whether a `content-visibility: auto` region skips its content now.
+ * Its content skips as one, so the first element in it with a box
+ * answers: it passes `checkVisibility`, and fails it once skipped
+ * content counts. The search stops at that element, so a nested
+ * region, which skips on its own, is never entered. A region with no
+ * element with a box in it is judged as Chromium judges it: drawn
+ * within one viewport's width and height of the viewport, a guess that
+ * a clipping scroller can prove wrong.
+ */
+const getIsSkipping = (region: Element) => {
+  const pending = [...region.children].reverse()
+
+  for (
+    let element = pending.pop();
+    element !== undefined;
+    element = pending.pop()
+  ) {
+    if (typeof element.checkVisibility !== "function") {
+      break
+    }
+
+    if (element.checkVisibility()) {
+      return !element.checkVisibility({
+        contentVisibilityAuto: true,
+      })
+    }
+
+    // Only a `display: contents` element, which has no box,
+    // holds one below it.
+    if (readStyle(element).display === "contents") {
+      pending.push(...[...element.children].reverse())
+    }
+  }
+
+  return !getIsNearViewport(region)
 }
 
 /**
@@ -530,19 +567,28 @@ const getIsLaidOut = (
   return boxed !== undefined && getHasBox(boxed, isUnderSvg)
 }
 
-/** Whether any of `element`'s box is in its window's viewport. */
-const getIsInViewport = (element: Element) => {
+/**
+ * Whether any of `element`'s box is within one viewport's width and
+ * height of its window's viewport, where Chromium draws a
+ * `content-visibility: auto` region's content.
+ */
+const getIsNearViewport = (element: Element) => {
   const view = element.ownerDocument.defaultView
+
+  if (view === null) {
+    return false
+  }
+
+  const { innerHeight, innerWidth } = view
 
   const { bottom, left, right, top } =
     element.getBoundingClientRect()
 
   return (
-    view !== null &&
-    bottom > 0 &&
-    right > 0 &&
-    top < view.innerHeight &&
-    left < view.innerWidth
+    bottom > -innerHeight &&
+    right > -innerWidth &&
+    top < 2 * innerHeight &&
+    left < 2 * innerWidth
   )
 }
 
@@ -653,56 +699,12 @@ const getIsInClosedDetails = (
 }
 
 /**
- * A panel that lays out nothing below it: one closed by `hidden`,
- * `display: none`, or `content-visibility: hidden`, or a
- * `content-visibility: auto` region skipping its content offscreen.
- * `child` is the node below it on the source's path.
+ * A closed panel, which lays out nothing below it: `hidden`,
+ * `display: none`, or `content-visibility: hidden`.
  */
-const getIsUnlaidPanel = (
-  element: Element,
-  child: Node | undefined,
-) => {
-  if (getIsClosed(element)) {
-    return true
-  }
-
-  const { contentVisibility } = readStyle(element)
-
-  return (
-    contentVisibility === "hidden" ||
-    (contentVisibility === "auto" &&
-      getIsSkipping(element, child))
-  )
-}
-
-/**
- * Whether a `content-visibility: auto` region skips its content now: an
- * element in it passes `checkVisibility`, and fails it once skipped
- * content counts. A region with no element in it is judged by the
- * viewport.
- */
-const getIsSkipping = (
-  region: Element,
-  child: Node | undefined,
-) =>
-  readOncePerRead(region, "skipping", () => {
-    const inside =
-      child !== undefined && getIsElement(child)
-        ? child
-        : region.firstElementChild
-
-    if (
-      !inside ||
-      typeof inside.checkVisibility !== "function" ||
-      !inside.checkVisibility()
-    ) {
-      return !getIsInViewport(region)
-    }
-
-    return !inside.checkVisibility({
-      contentVisibilityAuto: true,
-    })
-  })
+const getIsUnlaidPanel = (element: Element) =>
+  getIsClosed(element) ||
+  readStyle(element).contentVisibility === "hidden"
 
 /**
  * Whether a source under a closed panel, where the browser lays out
@@ -835,9 +837,8 @@ const readStyle = (element: Element) => {
  *   `getIsLaidOut` asks it: one in an SVG `defs` or `<switch>` branch
  *   the browser did not draw, one under a closed `<details>`, or
  *   light-DOM text a shadow root renders in no slot. Under a closed
- *   panel the control shares, or an offscreen `content-visibility:
- *   auto` region skipping its content, nothing is laid out, so there
- *   the DOM decides, failing closed (see `getIsUndrawnWithoutLayout`).
+ *   panel the control shares, nothing is laid out, so there layout is
+ *   not asked, and a source under an SVG element is hidden.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -887,9 +888,8 @@ export const getIsSourceExposed = (
     }
 
     // What the browser does not lay out is not shown, with one
-    // exception. Under a closed panel the control shares, or an
-    // offscreen `content-visibility: auto` region skipping its content,
-    // nothing is laid out, so layout cannot tell, and only there what layout would
+    // exception. Under a closed panel the control shares, nothing is
+    // laid out, so layout cannot tell, and only there what layout would
     // have caught is judged from the DOM, failing closed. With no layout
     // engine at all, nothing can be known to be shown.
     if (
@@ -898,16 +898,9 @@ export const getIsSourceExposed = (
         node.ownerDocument as Document,
       ) ||
         !elements.some(
-          (element, index) =>
+          (element) =>
             controlChain.has(element) &&
-            getIsUnlaidPanel(
-              element,
-              index > 0
-                ? elements[index - 1]
-                : element === node
-                  ? undefined
-                  : node,
-            ),
+            getIsUnlaidPanel(element),
         ) ||
         getIsUndrawnWithoutLayout(node, elements, roots))
     ) {

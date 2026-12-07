@@ -1107,24 +1107,33 @@ test("a drawn SVG element's title names it, and its desc names nothing unless a 
     <svg><a id="link" href="#details"><title>Details</title><rect width="10" height="10"></rect></a></svg>
   `)
 
-  for (const [selector, name] of [
+  const expected = [
     ["#by-title", "Glyph"],
     ["#link", "Details"],
     ["#with-desc", "Save"],
     ["#by-desc", "Described"],
-  ] as const) {
-    const element = find(container, selector)
+  ] as const
 
-    expect([selector, readNameFromDom(element)]).toEqual([
+  const elements = expected.map(([selector]) =>
+    find(container, selector),
+  )
+
+  // One batch: each protocol round trip is slow on a busy runner.
+  const chromium = await readChromiumTexts(elements)
+
+  expect(
+    elements.map((element, index) => [
+      expected[index]?.[0],
+      readNameFromDom(element),
+      chromium[index]?.name,
+    ]),
+  ).toEqual(
+    expected.map(([selector, name]) => [
       selector,
       { hasHiddenText: false, text: name },
-    ])
-
-    expect([
-      selector,
-      (await readChromiumText(element)).name,
-    ]).toEqual([selector, name])
-  }
+      name,
+    ]),
+  )
 })
 
 test("an HTML slot named through aria-labelledby gives what it renders, never its own aria-label, as in Chromium", async () => {
@@ -1339,19 +1348,28 @@ test("an SVG use that draws keeps its own aria-label, as in Chromium, and a swit
     false,
   ])
 
-  for (const selector of ["#plain-use", "#switched-use"]) {
-    expect([
-      selector,
-      (await readChromiumText(find(container, selector)))
-        .name,
-      readNameFromDom(find(container, selector)).text,
-    ]).toEqual([selector, "Graphic", "Graphic"])
-  }
+  const selectors = [
+    "#plain-use",
+    "#switched-use",
+    "#fallback",
+  ]
+
+  // One batch: each protocol round trip is slow on a busy runner.
+  const chromium = await readChromiumTexts(
+    selectors.map((selector) => find(container, selector)),
+  )
 
   expect(
-    (await readChromiumText(find(container, "#fallback")))
-      .name,
-  ).toBe("")
+    selectors.map((selector, index) => [
+      selector,
+      chromium[index]?.name,
+      readNameFromDom(find(container, selector)).text,
+    ]),
+  ).toEqual([
+    ["#plain-use", "Graphic", "Graphic"],
+    ["#switched-use", "Graphic", "Graphic"],
+    ["#fallback", "", ""],
+  ])
 
   expect(
     readNameFromDom(find(container, "#plain")),
@@ -1425,31 +1443,47 @@ const readNamesBothWays = async (container: ParentNode) => {
   }
 }
 
-test("a source is shown when the browser lays it out, for every display value and at zero size, as in Chromium", async () => {
-  const displays = [
+/** An option for each `display` value, named "Draft Save". */
+const mountDisplays = (displays: readonly string[]) =>
+  mount(`
+    <div role="listbox">
+      ${displays.map((display) => `<div id="display-${display}" role="option"><span style="display: ${display}">Draft</span> <span>Save</span></div>`).join("")}
+    </div>
+  `)
+
+test("a source is shown when the browser lays it out, for every inline-level display value, none, and at zero size, as in Chromium", async () => {
+  const container = mountDisplays([
     "inline",
-    "block",
     "inline-block",
-    "flex",
     "inline-flex",
+    "ruby",
+    "contents",
+    "none",
+    "math",
+  ])
+
+  find(container, "[role=listbox]").insertAdjacentHTML(
+    "beforeend",
+    `<div id="zero-size" role="option"><span style="display: inline-block; width: 0; height: 0; overflow: hidden">Draft</span> <span>Save</span></div>`,
+  )
+
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(engine).toEqual(chromium)
+})
+
+test("a source is shown when the browser lays it out, for every block-level display value, as in Chromium", async () => {
+  const container = mountDisplays([
+    "block",
+    "flex",
     "grid",
     "table",
     "table-cell",
     "table-row",
     "list-item",
-    "ruby",
     "flow-root",
-    "contents",
-    "none",
-    "math",
-  ]
-
-  const container = mount(`
-    <div role="listbox">
-      ${displays.map((display) => `<div id="display-${display}" role="option"><span style="display: ${display}">Draft</span> <span>Save</span></div>`).join("")}
-      <div id="zero-size" role="option"><span style="display: inline-block; width: 0; height: 0; overflow: hidden">Draft</span> <span>Save</span></div>
-    </div>
-  `)
+  ])
 
   const { chromium, engine } =
     await readNamesBothWays(container)
@@ -1531,6 +1565,52 @@ test("a source the browser did not lay out stays hidden under an onscreen conten
     hasHiddenText: true,
     text: "Visible",
   })
+})
+
+const WRAPPERS = {
+  bare: "Wrapped",
+  beside: `<span style="display: contents">Wrapped</span><i></i>`,
+  contents: `<span style="display: contents">Wrapped</span>`,
+  nested: `<span style="display: contents"><span style="display: contents">Wrapped</span></span>`,
+  normal: `<span>Wrapped</span>`,
+}
+
+const mountRegions = (where: string) =>
+  `<div role="listbox">${Object.entries(WRAPPERS)
+    .map(
+      ([kind, html]) =>
+        `<div id="${where}-${kind}" role="option"><div style="content-visibility: auto">${html}</div></div>`,
+    )
+    .join("")}</div>`
+
+test("text in a display: contents wrapper in a content-visibility: auto region is drawn wherever the region lays out its content, onscreen or near it, as in Chromium, and hidden where it skips", async () => {
+  const container = mount(`
+    ${mountRegions("onscreen")}
+    <div style="height: ${innerHeight + 40}px"></div>
+    ${mountRegions("near")}
+    <div style="height: ${innerHeight * 3}px"></div>
+    ${mountRegions("far")}
+  `)
+
+  // `content-visibility: auto` skips its content until a frame finds
+  // it near the viewport.
+  for (const _ of [1, 2]) {
+    await new Promise(requestAnimationFrame)
+  }
+
+  const { chromium, engine } =
+    await readNamesBothWays(container)
+
+  expect(engine).toEqual(chromium)
+
+  expect(engine).toEqual(
+    ["onscreen", "near", "far"].flatMap((where) =>
+      Object.keys(WRAPPERS).map((kind) => [
+        `${where}-${kind}`,
+        where === "far" ? "" : "Wrapped",
+      ]),
+    ),
+  )
 })
 
 test("under a closed panel, anything under SVG is hidden: a source in an option, and an option in a foreignObject, drawn or not", () => {

@@ -2191,18 +2191,23 @@ registers nothing.
      to 176 ms at `ab71d62`, and 129 to 145 ms now; with an SVG title in each option, about
      152 to 209, 220 to 244, and 201 to 232 ms. The rest is one text rect for each parent,
      which finds light-DOM text no slot renders. The Chromium helper now checks that every
-     element is still in the document after its last round trip. The thirteenth review asked that a control
-     below the fold keep its name in a long list that uses `content-visibility: auto`, so
-     an agent can find it. Such a region, while offscreen, skips its content and lays none
-     of it out, as a closed panel does, so the same fallback applies there, with the same
-     rules that fail closed. A region skips when an element in it passes `checkVisibility()`
-     and fails `checkVisibility({ contentVisibilityAuto: true })`; an onscreen region does
-     not, so layout still decides there. Chromium's own accessibility tree gives skipped
-     content no name, so here the engine shows more than Chromium does. A document with no
+     element is still in the document after its last round trip. A document with no
      browsing context, made by `document.implementation.createHTMLDocument`, has no window,
      so every source is hidden as not rendered; a window whose document element has no
      client rect, as jsdom's, has no layout engine, and every source is hidden there too.
-     The tests for both now run in Chromium, and `jsdom` is no longer a dependency. Before, the read took the check mark's `✓` for hidden text,
+     The tests for both now run in Chromium, and `jsdom` is no longer a dependency. A
+     `content-visibility: auto` region that skips its content hides every source in it, as
+     Chromium's accessibility tree does. Text, or a `display: contents` element, directly in
+     such a region has no box to ask, so the first element in the region with a box answers
+     for it: the region skips when that element passes `checkVisibility()` and fails
+     `checkVisibility({ contentVisibilityAuto: true })`. A region with no such element is
+     judged as Chromium lays one out, within one viewport's width and height of the
+     viewport; before, only one in the viewport drew such text, so text in a
+     `display: contents` element just below the fold was hidden where Chromium showed it.
+     Each protocol round trip took about 0.6 to 1 s on CI, so the Chromium helper now sends
+     every element's round trips in a batch at once, and the slowest parity tests, the
+     words-apart one and the display-values one, which took up to 22 and 19.6 s there, are
+     each split in two or four. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2418,10 +2423,14 @@ registers nothing.
      `chromiumTextHelper.browser.test.ts` checks an element taken out of the document during
      the helper's last round trip. All seven fail against `ab71d62`; the picker in a visible
      panel passes there too. `Picker.agent.test.tsx` checks a picker and buttons below the
-     fold, in an offscreen `content-visibility: auto` section, whose names are kept while an
-     SVG title and a closed `<details>` there stay hidden; it fails against `803d803`. The
-     test of a window with no layout fails against `ab71d62`; the test of a document with no
-     browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
+     fold, in an offscreen `content-visibility: auto` section, which give nothing there, as
+     in Chromium: the picker withholds its value, each button's name is empty with hidden
+     text, and an SVG title and a closed `<details>` there give nothing; it fails against
+     `c47da6c`. `names.browser.test.ts` checks text in a `display: contents` wrapper, a
+     nested one, and a plain one, and bare text, in a `content-visibility: auto` region
+     onscreen, just below the fold, and far below it, against Chromium; it fails against
+     `c47da6c`. The test of a window with no layout fails against `ab71d62`; the test of a
+     document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

@@ -178,7 +178,8 @@ const readOne = async (
 /**
  * Chromium's accessible name and description for each element, in
  * order, in as few protocol round trips as the protocol allows: two
- * for each element, and one or two for the batch. Throws when an
+ * for each element, sent for every element at once, and one or two for
+ * the batch. Throws when an
  * element is not in the document, before or after its read, when
  * Chromium cannot resolve it, or when Chromium gives it no node in its
  * accessibility tree: a name is never read from another element.
@@ -186,8 +187,9 @@ const readOne = async (
 export const readChromiumTexts = (
   elements: readonly Element[],
 ): Promise<ChromiumText[]> => {
-  // One batch at a time: concurrent reads in one page share the
-  // protocol session, and gave one element's name for another.
+  // One batch at a time, so a batch's last check sees no other
+  // batch's work. Within a batch, each element is asked through its own
+  // handle, never by a mark another read could move.
   const read = queue.then(async () => {
     // A detached element has no place in the tree Chromium names.
     if (!elements.every(({ isConnected }) => isConnected)) {
@@ -200,13 +202,14 @@ export const readChromiumTexts = (
 
     const objectIds = await resolveObjectIds(elements)
 
-    const texts: ChromiumText[] = []
-
-    for (const [index, element] of elements.entries()) {
-      texts.push(
-        await readOne(element, objectIds[index] as string),
-      )
-    }
+    // Every element's round trips at once: each is asked through its
+    // own handle, so no answer can be another element's, and the batch
+    // waits about as long as one element does.
+    const texts = await Promise.all(
+      elements.map((element, index) =>
+        readOne(element, objectIds[index] as string),
+      ),
+    )
 
     // After the last round trip: an element the page took out of the
     // document during a later element's read has no name to give.

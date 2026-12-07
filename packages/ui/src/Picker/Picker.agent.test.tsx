@@ -9,6 +9,7 @@
  * `Picker.test.tsx`; this file covers only the bridge.
  */
 
+import { readAgentName } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { act, createElement, useState } from "react"
 import { userEvent, within } from "storybook/test"
@@ -478,7 +479,7 @@ test.each([{ panel: "visible" }, { panel: "hidden" }])(
   },
 )
 
-test("a picker and buttons below the fold, in a content-visibility: auto section that skips its content, keep their names, while SVG and a closed details there stay hidden", async () => {
+test("a picker and buttons below the fold, in a content-visibility: auto section that skips its content, give nothing there, as in Chromium: the picker withholds its chosen value, each button's name is empty with hidden text, and an SVG title and a closed details give nothing", async () => {
   const page = await renderForAgent(
     <>
       <div style={{ height: "5000px" }} />
@@ -525,31 +526,40 @@ test("a picker and buttons below the fold, in a content-visibility: auto section
 
   const bridge = page.bridge()
 
-  expect(findEntry(bridge, "Region")).toMatchObject({
-    choices: [CHOSEN],
-    value: "atlas",
-  })
-
-  expect(
-    readEntries(bridge).map(({ component, label }) => [
-      component,
-      label,
-    ]),
-  ).toEqual([
-    ["Picker", "Region"],
-    ["Button", "Save draft"],
-    ["Button", "Icon action"],
-    ["Button", "Summary Details action"],
+  // Skipped content is not drawn, so the chosen option's name is
+  // hidden text: it is no choice, and the value is withheld. The
+  // picker's own label is the app's, not the page's.
+  expect(readEntries(bridge)).toEqual([
+    {
+      actions: ["setValue"],
+      component: "Picker",
+      isValueWithheld: true,
+      kind: "singlePicker",
+      label: "Region",
+      ref: expect.any(String),
+    },
+    ...["Save draft", "Icon action", "Details action"].map(
+      () => ({
+        actions: ["press"],
+        component: "Button",
+        kind: "button",
+        label: "",
+        ref: expect.any(String),
+      }),
+    ),
   ])
 
   expect(
     await readEveryOutput(bridge, ["Region", "Save draft"]),
   ).not.toMatch(/Icon title|Detail text/)
 
-  // Chromium leaves skipped content out of its tree: each name there
-  // is empty. The engine keeps what an agent needs to find below the
-  // fold.
+  // Chromium leaves skipped content out of its tree too.
   for (const button of buttons) {
+    expect(readAgentName(button)).toEqual({
+      hasHiddenText: true,
+      text: "",
+    })
+
     expect((await readChromiumText(button)).name).toBe("")
   }
 
