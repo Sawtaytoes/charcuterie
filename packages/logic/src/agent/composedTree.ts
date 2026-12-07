@@ -31,6 +31,10 @@ import {
   samplePage,
 } from "./marks.ts"
 import { installMarkReader } from "./nameReader.ts"
+import {
+  listenToRegionStates,
+  readRegionSkipped,
+} from "./regionStates.ts"
 
 export type { ShadowRoots }
 
@@ -213,10 +217,16 @@ const getComposedParent = (
   }
 
   if (parent.nodeType === DOCUMENT_FRAGMENT_NODE) {
+    // Each root a node renders through holds the regions above it,
+    // whose states only a listener in that root hears.
+    listenToRegionStates(parent as ShadowRoot)
+
     return (parent as ShadowRoot).host ?? null
   }
 
   if (parent.nodeType === DOCUMENT_NODE) {
+    listenToRegionStates(parent as Document)
+
     const view = (parent as Document).defaultView
 
     // A document with no window, such as a removed frame's, shows
@@ -404,11 +414,7 @@ const getIsHtml = (element: Element, localName: string) =>
  * - A `<title>` or a `<desc>` gives its own text, and nothing an
  *   element inside it holds.
  */
-const getIsDrawnIn = (
-  child: Node,
-  parent: Element,
-  above: readonly Element[],
-) => {
+const getIsDrawnIn = (child: Node, parent: Element) => {
   if (getIsHtml(parent, "details")) {
     return (
       parent.hasAttribute("open") ||
@@ -422,7 +428,7 @@ const getIsDrawnIn = (
 
   return (
     readStyle(parent).contentVisibility !== "auto" ||
-    !getIsSkipping(parent, above)
+    !getIsSkipping(parent)
   )
 }
 
@@ -434,14 +440,11 @@ const getIsDrawnIn = (
  * content counts. The search stops at that element, so a nested
  * region, which skips on its own, is never entered. A region that
  * renders no such element, such as one holding text alone, is drawn
- * only when it is strictly onscreen (see `getIsStrictlyOnscreen`).
- * `above` is the chain the region renders under. Asked once for each
- * region in a read.
+ * only when Chromium last said it does not skip (see
+ * `regionStates.ts`); with no word from Chromium, it skips. Asked once
+ * for each region in a read.
  */
-const getIsSkipping = (
-  region: Element,
-  above: readonly Element[],
-): boolean =>
+const getIsSkipping = (region: Element): boolean =>
   readOncePerRead(region, "skipping", () => {
     const pending = getRenderedChildren(region).reverse()
 
@@ -469,249 +472,8 @@ const getIsSkipping = (
       }
     }
 
-    return !getIsStrictlyOnscreen(region, above)
+    return readRegionSkipped(region) !== false
   })
-
-/** A box by its edges, in one document's viewport coordinates. */
-type Edges = {
-  bottom: number
-  left: number
-  right: number
-  top: number
-}
-
-const intersectEdges = (
-  one: Edges,
-  other: Edges,
-): Edges => ({
-  bottom: Math.min(one.bottom, other.bottom),
-  left: Math.max(one.left, other.left),
-  right: Math.min(one.right, other.right),
-  top: Math.max(one.top, other.top),
-})
-
-const getHasArea = ({ bottom, left, right, top }: Edges) =>
-  right > left && bottom > top
-
-/** A document's viewport, its scrollbars left out. */
-const readViewportEdges = (document: Document): Edges => {
-  const { clientHeight = 0, clientWidth = 0 } =
-    document.documentElement ?? {}
-
-  return {
-    bottom: clientHeight,
-    left: 0,
-    right: clientWidth,
-    top: 0,
-  }
-}
-
-/**
- * An element's padding box, where its overflow clips, from its border
- * box, scaled as an axis-aligned transform scales it. `null` when it
- * has no layout size to scale by.
- */
-const readPaddingEdges = (
-  element: Element,
-): Edges | null => {
-  const { offsetHeight, offsetWidth } = element as Partial<
-    Pick<HTMLElement, "offsetHeight" | "offsetWidth">
-  >
-
-  if (!offsetWidth || !offsetHeight) {
-    return null
-  }
-
-  const box = element.getBoundingClientRect()
-
-  const scaleX = box.width / offsetWidth
-
-  const scaleY = box.height / offsetHeight
-
-  const left = box.left + element.clientLeft * scaleX
-
-  const top = box.top + element.clientTop * scaleY
-
-  return {
-    bottom: top + element.clientHeight * scaleY,
-    left,
-    right: left + element.clientWidth * scaleX,
-    top,
-  }
-}
-
-/**
- * `edges`, in a frame document's viewport, in its frame element's
- * document's: placed at the frame's content box, and scaled as the
- * frame is. `null` when the frame has no layout size.
- */
-const mapFromFrame = (
-  edges: Edges,
-  frame: Element,
-): Edges | null => {
-  const padding = readPaddingEdges(frame)
-
-  if (!padding) {
-    return null
-  }
-
-  const box = frame.getBoundingClientRect()
-
-  const { offsetHeight, offsetWidth } = frame as HTMLElement
-
-  const scaleX = box.width / offsetWidth
-
-  const scaleY = box.height / offsetHeight
-
-  const style = readStyle(frame)
-
-  const left =
-    padding.left +
-    Number.parseFloat(style.paddingLeft) * scaleX
-
-  const top =
-    padding.top +
-    Number.parseFloat(style.paddingTop) * scaleY
-
-  return {
-    bottom: top + edges.bottom * scaleY,
-    left: left + edges.left * scaleX,
-    right: left + edges.right * scaleX,
-    top: top + edges.top * scaleY,
-  }
-}
-
-/** Values of `contain` that clip what an element paints. */
-const PAINT_CONTAINMENT = /\b(?:paint|strict|content)\b/
-
-/** Whether an element clips what renders below it to its box. */
-const getIsClipping = (style: CSSStyleDeclaration) =>
-  style.overflowX !== "visible" ||
-  style.overflowY !== "visible" ||
-  PAINT_CONTAINMENT.test(style.contain) ||
-  style.contentVisibility !== "visible"
-
-/**
- * A 2D transform that keeps edges along the axes, as a scale or a
- * translation does, so a box's edges map to edges.
- */
-const AXIS_ALIGNED_TRANSFORM =
-  /^matrix\([^,]+,\s*0,\s*0,\s*[^,]+,[^,]+,[^,]+\)$/
-
-/**
- * Whether an element changes what is drawn in a way edges cannot
- * follow: a clip path, a mask, a `clip`, a transform that turns or
- * skews, or a position that escapes the clips above it.
- */
-const getIsUnfollowable = (style: CSSStyleDeclaration) =>
-  style.clipPath !== "none" ||
-  (style.maskImage !== "" && style.maskImage !== "none") ||
-  (style.mask !== "" && style.mask !== "none") ||
-  style.clip !== "auto" ||
-  style.position === "fixed" ||
-  style.position === "sticky" ||
-  (style.rotate !== "" && style.rotate !== "none") ||
-  (style.transform !== "none" &&
-    !AXIS_ALIGNED_TRANSFORM.test(style.transform))
-
-/**
- * Whether a `content-visibility: auto` region that renders no element
- * to ask is certainly drawn. Chromium draws a region whose box meets
- * the viewport grown by a margin, after the clips above it; so a box
- * with an area that still meets the viewport, with no margin, after
- * every clip above it is drawn there too. Every clip is its element's
- * padding box, at most what Chromium clips to. What edges cannot
- * follow counts as undrawn: a clip path, a mask, a `clip`, a turning
- * transform, a fixed or sticky position, SVG, a region above that
- * skips, a frame above that cannot be read, and a custom element above
- * whose closed root, if it has one, the chain cannot see. So this can
- * show less than Chromium, never more: text alone in a region just
- * below the fold, which Chromium draws, is hidden.
- */
-const getIsStrictlyOnscreen = (
-  region: Element,
-  above: readonly Element[],
-) => {
-  if (getIsUnfollowable(readStyle(region))) {
-    return false
-  }
-
-  let { ownerDocument: document } = region
-
-  let edges = intersectEdges(
-    region.getBoundingClientRect(),
-    readViewportEdges(document),
-  )
-
-  let below: Element = region
-
-  for (const [index, element] of above.entries()) {
-    if (!getHasArea(edges)) {
-      return false
-    }
-
-    if (element.ownerDocument !== document) {
-      const mapped =
-        document.defaultView?.frameElement === element
-          ? mapFromFrame(edges, element)
-          : null
-
-      if (!mapped) {
-        return false
-      }
-
-      document = element.ownerDocument
-
-      edges = intersectEdges(
-        mapped,
-        readViewportEdges(document),
-      )
-    } else if (
-      below.parentElement === element &&
-      element.shadowRoot === null &&
-      element.localName.includes("-")
-    ) {
-      // A custom element may hold a closed root no region names, whose
-      // clips the chain cannot see.
-      return false
-    }
-
-    const style = readStyle(element)
-
-    if (getIsSvg(element) || getIsUnfollowable(style)) {
-      return false
-    }
-
-    if (
-      style.contentVisibility === "auto" &&
-      getIsSkipping(element, above.slice(index + 1))
-    ) {
-      return false
-    }
-
-    if (getIsClipping(style)) {
-      const padding = readPaddingEdges(element)
-
-      if (!padding) {
-        return false
-      }
-
-      edges = intersectEdges(edges, padding)
-    }
-
-    below = element
-  }
-
-  // The chain ends at the top window, unless a frame above could not
-  // be read.
-  const view = document.defaultView
-
-  return (
-    getHasArea(edges) &&
-    view !== null &&
-    view.parent === view
-  )
-}
 
 /**
  * The elements `element` renders, as far as can be seen: an open
@@ -751,11 +513,7 @@ const getIsContentDrawn = (
     }
 
     if (
-      !getIsDrawnIn(
-        child,
-        element,
-        elements.slice(index + 1),
-      ) ||
+      !getIsDrawnIn(child, element) ||
       // An element in a `<title>` or `<desc>`, at any depth, gives
       // nothing.
       elements
@@ -1240,8 +998,15 @@ const getIsComposedHidden = (
   }
 }
 
-/** Makes mark checks follow the composed tree. Idempotent. */
+/**
+ * Makes mark checks follow the composed tree, and listens to the
+ * document's region states from the bridge's start. Idempotent.
+ */
 export const installComposedTree = () => {
+  if (typeof document !== "undefined") {
+    listenToRegionStates(document)
+  }
+
   // Logged with the page's marks, so a mark a later callback in the
   // read sets, such as `inert` on a host inside a shadow root, which
   // the document's observer cannot see, throws the read away.

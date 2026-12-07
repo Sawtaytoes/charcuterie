@@ -72,10 +72,14 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   hides every source in it, as Chromium's accessibility tree does; one that lays out its
   content, onscreen or near it, shows it, as long as an element with a box that it renders
   can say so. Text in a region that renders no such element, bare or in `display: contents`
-  elements, as in `<li style="content-visibility: auto">Label</li>`, shows only while the
-  region is strictly onscreen, after every clip above it, and is hidden otherwise, even
-  where Chromium shows it: just below the fold, or under a clip path, a mask, a turning
-  transform, or a fixed or sticky element.
+  elements, as in `<li style="content-visibility: auto">Label</li>`, follows the state
+  Chromium last gave the region through `contentvisibilityautostatechange`: it shows only
+  while Chromium says the region does not skip. The bridge listens for that event from its
+  start in the document, and in each shadow root and frame document from a read's first
+  visit there. **Known gap:** a region that settled before its document or root was
+  listened to, and has not changed since, has no state, so its text is hidden until
+  Chromium next changes it. A region Chromium drew and then skipped keeps its name in
+  Chromium's accessibility tree, and is hidden here.
   The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
