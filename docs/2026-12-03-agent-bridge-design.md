@@ -1783,10 +1783,12 @@ parts of phase 5. None of it changes a decision.
 
      An `aria-labelledby` target that is the element, inside it, one of its `<label>`
      elements, or one of its label parts is its own.
-   - **Any borrowed reference withholds the whole string.** Any other `aria-labelledby` target
-     is borrowed, and so is one that a part points at. The string is withheld whole: a name is
-     `""` with `isNameWithheld`, a choice is a hidden choice, a place has no label and sets
-     `isPlaceWithheld` or `isPlacePartlyWithheld`, and a description or an error is left out.
+   - **Any borrowed reference withholds the whole name, choice, or place.** Any other
+     `aria-labelledby` target is borrowed. The string is withheld whole: a name is `""` with
+     `isNameWithheld`, a choice is a hidden choice, and a place has no label and sets
+     `isPlaceWithheld` or `isPlacePartlyWithheld`. This rule is for names, choices, and places
+     only. A tracked description or error is not a name: it is read as its own rendered text,
+     and its naming attributes are ignored (see below).
      The name never falls to a later source, such as the control's own `aria-label` or
      `<label>`. No part of it is filtered, and whether it is private is never asked: it is
      simply not used. So no string depends on what the read finds later, or on the order
@@ -1827,9 +1829,12 @@ parts of phase 5. None of it changes a decision.
      hidden text, all of the text of a part marked whole, and all of the text of a secret
      entry's tracked description and error. The engine keeps a secret entry's parts from the
      part elements its `getElement` noted, a composite's contributing controls' included,
-     without calling `getDescription` or `getError`. Private text is kept as each text node's
-     text alone and as the joined run, so a bold fragment the page repeats on its own is caught
-     as well as the whole sentence. At final projection, a value, a choice's value, a choice's
+     without calling `getDescription` or `getError`. Private text is kept as each element's own
+     joined text, with adjacent text nodes in it coalesced into one run, and as the whole part's
+     joined text, so a bold fragment the page repeats on its own is caught as well as the whole
+     sentence. A bare text node that is a slice of a longer run in the same element is never
+     kept, so the `8` that `Must be {8} characters` renders on its own blanks nothing. A
+     rendered `<br>` sets words apart, in parts and in names. At final projection, a value, a choice's value, a choice's
      label, a description, an error, or a place label that spells any of it, as whole words or
      as all of it, is withheld: a value or choice value with `isValueWithheld`, a choice as a
      hidden choice, a description or error left out with `hasError` kept, and a place label as

@@ -71,8 +71,9 @@
  * all of its text is kept private; text marked or hidden inside a part
  * is left out of it and kept. Its masks are decided by the engine, as
  * a name's are. The engine never reads a secret entry's parts; it
- * keeps all of their text private instead (`notePrivateFragments`),
- * each text node's text and the joined run.
+ * keeps all of their text private instead (`notePrivateFragments`):
+ * each element's own joined text and the whole joined run, never a
+ * bare text node that is a slice of a longer run.
  *
  * **Own text under `data-agent-secret` inside the element gives
  * nothing.** A source inside the element, or inside one of its own
@@ -401,7 +402,17 @@ const giveIfShown = (
     }
   }
 
-  noteHidden(walk.sources, text)
+  // A text node is often a slice of a longer run, such as the `8` a
+  // JSX interpolation renders on its own: the run and its element's
+  // joined text are kept instead (see `readContent`). An attribute's
+  // value is whole, so it is kept as it is.
+  if (source.nodeType === TEXT_NODE) {
+    if (normalize(text) !== "") {
+      walk.sources.hasHiddenText = true
+    }
+  } else {
+    noteHidden(walk.sources, text)
+  }
 
   return { hidden: text, shown: "" }
 }
@@ -485,6 +496,11 @@ type Walk = {
    */
   isTextOnly?: boolean
   /**
+   * Keeping all of a private element's text: each element's own joined
+   * text is kept as one piece, as its hidden runs always are.
+   */
+  isAllPrivate?: boolean
+  /**
    * How a source's privacy is decided: `own` leaves out text under a
    * secret mark the control is not under; `withheld`, for a withheld
    * string, keeps text under any secret mark as hidden text and shows
@@ -522,6 +538,11 @@ const readContent = (
     SKIPPED_ELEMENTS.has(node.localName)
   ) {
     return { hidden: "", shown: "" }
+  }
+
+  // A line break sets words apart, as it does on the page.
+  if (node.localName === "br") {
+    return { hidden: " ", shown: " " }
   }
 
   // A descendant's own label stands for its content.
@@ -584,6 +605,17 @@ const readContent = (
     ],
     "",
   )
+
+  // Each element's own joined text is one piece: adjacent text nodes
+  // in it are one run, so a bold fragment the page repeats on its own
+  // is kept, and a bare slice of a longer run never is.
+  for (const run of hidden.split(RUN_BREAK)) {
+    noteHidden(walk.sources, run)
+  }
+
+  if (walk.isAllPrivate) {
+    noteHidden(walk.sources, shown)
+  }
 
   return getIsInline(node)
     ? { hidden, shown }
@@ -1269,12 +1301,24 @@ const readPart = (
     return normalize(takeShown(piece, sources))
   }
 
+  // Where the part sits outside its control, for the engine's mask
+  // check.
+  const listMaskSources = () =>
+    getIsInside(part, control, roots)
+      ? []
+      : (listOutsideChain(part, exposure) ?? [])
+
   const sources = createSources()
 
   const text = read(sources)
 
   const hiddenTexts = sources.hiddenTexts.join(RUN_BREAK)
 
+  const maskSources = listMaskSources()
+
+  // The chain is compared too: a part a callback moves into a masked
+  // place inside a shadow root, which the document's observer cannot
+  // see, must not keep the chain it was read with.
   samplePage(
     part,
     toPartKey(control),
@@ -1285,7 +1329,8 @@ const readPart = (
       return (
         read(again) !== text ||
         again.hasHiddenText !== sources.hasHiddenText ||
-        again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts
+        again.hiddenTexts.join(RUN_BREAK) !== hiddenTexts ||
+        !getIsSameElements(listMaskSources(), maskSources)
       )
     },
   )
@@ -1296,9 +1341,7 @@ const readPart = (
     element: part,
     isFromLabels: false,
     isWithheld: false,
-    maskSources: getIsInside(part, control, roots)
-      ? []
-      : (listOutsideChain(part, exposure) ?? []),
+    maskSources,
     pageText: text,
     text,
   })
@@ -1318,6 +1361,7 @@ const collectFragments = (
     {
       excluded: null,
       exposure: createExposure(element, roots),
+      isAllPrivate: isAll,
       isEveryFragment: true,
       // Privacy decides no fragment: hidden text is kept, and
       // secret text is not shown text, so it stays as it is.
@@ -1328,15 +1372,10 @@ const collectFragments = (
     0,
   )
 
-  // All of it: the joined run, and each text node's text alone, so a
-  // fragment such as a bold word that the page repeats on its own is
-  // kept as well as the whole sentence.
+  // All of it: the whole joined text, and, through the walk, each
+  // element's own joined text.
   if (isAll) {
     noteHidden(sources, piece.shown)
-
-    for (const text of sources.texts) {
-      noteHidden(sources, text.nodeValue ?? "")
-    }
   }
 
   takeShown(piece, sources)

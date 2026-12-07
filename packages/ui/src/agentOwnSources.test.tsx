@@ -655,3 +655,81 @@ test("a joined stock place path that spells a secret field's error is withheld, 
 
   await page.unmount()
 })
+
+test("a secret field's validation message, interpolated or one string, blanks no unrelated stock name or help text, and a bold fragment of it stays private", async () => {
+  for (const error of [
+    // Three text nodes: "Must be ", "8", and " characters".
+    <>Must be {8} characters</>,
+    "Must be 8 characters",
+  ]) {
+    const page = await renderForAgent(
+      <>
+        <Field error={error} label="Password">
+          <input defaultValue="" type="password" />
+        </Field>
+        <Button>Page 8</Button>
+        <Button>Characters</Button>
+        <Field description="Pick 8 tags" label="Tags">
+          <input defaultValue="" />
+        </Field>
+        <Checkbox
+          description="Characters are counted"
+          label="Count"
+        />
+      </>,
+    )
+
+    const entries = readEntries(page.bridge())
+
+    expect(
+      entries
+        .filter((entry) => entry.component === "Button")
+        .map(({ label }) => label),
+    ).toEqual(["Page 8", "Characters"])
+
+    expect(
+      entries.find((entry) => entry.label === "Tags"),
+    ).toMatchObject({ description: "Pick 8 tags" })
+
+    expect(
+      entries.find((entry) => entry.label === "Count"),
+    ).toMatchObject({
+      description: "Characters are counted",
+    })
+
+    await page.unmount()
+  }
+
+  const page = await renderForAgent(
+    <>
+      <Field
+        error={
+          <>
+            Code <strong>Amber 9292</strong> expired
+          </>
+        }
+        label="Access code"
+      >
+        <input defaultValue="" type="password" />
+      </Field>
+      <Button>Amber 9292</Button>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge)
+      .filter((entry) => entry.component === "Button")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([["", true]])
+
+  expect(
+    await readEveryOutput(bridge, ["Amber"]),
+  ).not.toMatch(/9292/)
+
+  await page.unmount()
+})

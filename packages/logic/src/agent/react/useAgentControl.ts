@@ -217,14 +217,15 @@ export const useNativeAgentControl = <
 /**
  * A ref callback for a part of a control, such as the element that
  * holds its error, from the ref `useAgentControl` returned. The entry
- * reads the part's own text, with hidden text removed, as its
- * `description` or its `error`; a secret entry reports only whether
- * it has an error. A `label` part is one of the control's own name
- * sources: the control may point `aria-labelledby` at it. Any other
- * element a control's name, description, or error points at withholds
- * that text whole, and so does a part under `data-agent-secret` or
+ * reads a description or error part as its own rendered text, with
+ * hidden and marked text removed: no `aria-labelledby`, `aria-label`,
+ * or `alt` on it or inside it is followed. A secret entry reports only
+ * whether it has an error. A part under `data-agent-secret` or
  * `data-agent-hidden`, or inside a masked place, that the control is
- * not under too (see `names.ts`).
+ * not under too gives nothing. A `label` part is one of the control's
+ * own name sources: the control may point `aria-labelledby` at it. Any
+ * other element a control's name points at withholds the name whole
+ * (see `names.ts`).
  *
  * `undefined` for any other ref, such as the caller's own ref that the
  * hook returns outside a provider, so a part tracks nothing there.

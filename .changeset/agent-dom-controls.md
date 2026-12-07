@@ -32,9 +32,10 @@ The agent bridge reads the DOM-owned controls (phase 5b). Nothing acts yet.
   from the registering component's own sources, by element identity. They are the element's
   own content, `aria-label`, and `alt`, its `<label>` elements, the label, description, and
   error parts its component tracks, and, for a composite, each choice's own member element.
-  Any other `aria-labelledby` target withholds the whole string: a name is `""` with
-  `isNameWithheld: true`, a choice is hidden, a place has no label and sets
-  `isPlaceWithheld` or `isPlacePartlyWithheld`, and a description or an error is left out.
+  Any other `aria-labelledby` target withholds a whole name, choice, or place: a name is `""`
+  with `isNameWithheld: true`, a choice is hidden, and a place has no label and sets
+  `isPlaceWithheld` or `isPlacePartlyWithheld`. A description or an error is the tracked
+  part's own rendered text, and its naming attributes are ignored.
   Markup that named a control only through an external `aria-labelledby`, which phase 4 read,
   no longer gives the agent a name; the agent uses the ref and the place. An own `<label>` or
   part outside the control under `data-agent-secret` or `data-agent-hidden`, or inside a
