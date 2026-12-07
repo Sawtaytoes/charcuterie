@@ -12,6 +12,8 @@ import {
   test,
 } from "vitest"
 
+import { readChromiumText } from "../../testHelpers/chromiumText.ts"
+
 import { createAgentBridge } from "./createAgentBridge.ts"
 import { createAgentRegistry } from "./createAgentRegistry.ts"
 import type { AgentName } from "./nameReader.ts"
@@ -549,6 +551,258 @@ test("slots nested past the limit, with nothing excluded, give no text, make onl
       value: "draft label",
     },
   ])
+})
+
+/**
+ * An option in a listbox, in a closed root no region names, whose own
+ * open root renders `optionRoot`. The closed root's host holds
+ * `hostContent`, which its slot `#forward`, the option's one child,
+ * forwards into the option; with no `#forward`, the option's own slots
+ * show their fallback.
+ */
+const mountClosedOption = ({
+  forwardAttributes = "",
+  hasForward = true,
+  hostContent = "draft label",
+  optionRoot = "<slot></slot><span>Save</span>",
+}: {
+  forwardAttributes?: string
+  hasForward?: boolean
+  hostContent?: string
+  optionRoot?: string
+}) => {
+  const container = mount(`
+    <div id="closed-host">${hostContent}</div>
+    <button id="other">draft label</button>
+  `)
+
+  const closed = find(
+    container,
+    "#closed-host",
+  ).attachShadow({
+    mode: "closed",
+  })
+
+  const forward = hasForward
+    ? `<slot id="forward"${forwardAttributes}></slot>`
+    : ""
+
+  closed.innerHTML = `<div role="listbox"><div id="subject" role="option">${forward}</div></div>`
+
+  const subject = find(closed, "#subject")
+
+  subject.attachShadow({ mode: "open" }).innerHTML =
+    optionRoot
+
+  return { closed, container, subject }
+}
+
+/** The bridge's output for one picker whose one choice is `label`. */
+const snapshotOneChoice = (readLabel: () => string) => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      { label: readLabel(), value: "save" },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "save",
+  })
+
+  return createAgentBridge(registry).snapshot()
+}
+
+test.each([
+  { mark: 'aria-hidden="true"' },
+  { mark: "data-agent-hidden" },
+  { mark: "data-agent-secret" },
+])(
+  "a forwarding slot under $mark, in a closed root no region names, hides what it forwards",
+  async ({ mark }) => {
+    const { subject } = mountClosedOption({
+      forwardAttributes: ` ${mark}`,
+    })
+
+    expect(readNameFromDom(subject)).toEqual({
+      hasHiddenText: true,
+      text: "Save",
+    })
+
+    // Only Chromium's own mark changes its name.
+    expect((await readChromiumText(subject)).name).toBe(
+      mark === 'aria-hidden="true"'
+        ? "Save"
+        : "draft label Save",
+    )
+
+    const snapshot = snapshotOneChoice(
+      () => readNameFromDom(subject).text,
+    )
+
+    expect(JSON.stringify(snapshot)).not.toContain("draft")
+
+    expect(snapshot).toMatchObject([
+      { choices: [{ label: "Save" }] },
+    ])
+  },
+)
+
+test("an excluded element a closed root no region names assigns into the option is never read", () => {
+  const { closed, container, subject } = mountClosedOption({
+    hostContent: '<span id="excluded">draft label</span>',
+  })
+
+  // Its own chain does not reach the option without the closed root.
+  expect(closed.querySelector("#excluded")).toBeNull()
+
+  expectNeverRead(
+    container,
+    subject,
+    find(container, "#excluded"),
+  )
+})
+
+test("a fallback branch nested past the limit gives nothing, and its siblings keep their text, as Chromium's do", async () => {
+  const { container, subject } = mountClosedOption({
+    hasForward: false,
+    hostContent: "",
+    optionRoot:
+      "<slot>Visible sibling</slot><span>Save</span>",
+  })
+
+  const slot = find(
+    subject.shadowRoot as ShadowRoot,
+    "slot",
+  )
+
+  nestFallbackSlots(slot, 4200, "draft label")
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: true,
+    text: "Visible sibling Save",
+  })
+
+  // Chromium keeps the sibling too, and stops at the deep branch.
+  expect((await readChromiumText(subject)).name).toBe(
+    "Visible sibling",
+  )
+
+  // None of the deep branch is kept, so an unrelated choice with its
+  // text, and the value, stay shown.
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readNameFromDom(subject).text,
+        value: "save",
+      },
+      {
+        label: readAgentName(find(container, "#other")),
+        value: "draft label",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "draft label",
+  })
+
+  expect(
+    createAgentBridge(registry).snapshot(),
+  ).toMatchObject([
+    {
+      choices: [
+        { label: "Visible sibling Save", value: "save" },
+        { label: "draft label", value: "draft label" },
+      ],
+      value: "draft label",
+    },
+  ])
+})
+
+test.each([{ display: "block" }, { display: "contents" }])(
+  "a fallback slot whose display is $display sets its words apart, as Chromium does",
+  async ({ display }) => {
+    const { subject } = mountClosedOption({
+      hasForward: false,
+      hostContent: "",
+      optionRoot: `<slot>One<slot style="display: ${display}">Two</slot>Three</slot><span> Save</span>`,
+    })
+
+    expect(readNameFromDom(subject)).toEqual({
+      hasHiddenText: false,
+      text: "One Two Three Save",
+    })
+
+    expect((await readChromiumText(subject)).name).toBe(
+      "One Two Three Save",
+    )
+
+    expect(
+      snapshotOneChoice(
+        () => readNameFromDom(subject).text,
+      ),
+    ).toMatchObject([
+      { choices: [{ label: "One Two Three Save" }] },
+    ])
+
+    // An inline slot sets nothing apart, in both.
+    const inline = mountClosedOption({
+      hasForward: false,
+      hostContent: "",
+      optionRoot: `<slot>One<slot style="display: inline">Two</slot>Three</slot><span> Save</span>`,
+    }).subject
+
+    expect(readNameFromDom(inline).text).toBe(
+      "OneTwoThree Save",
+    )
+
+    expect((await readChromiumText(inline)).name).toBe(
+      "OneTwoThree Save",
+    )
+  },
+)
+
+test("an SVG element named slot, assigned to a slot, is read as an ordinary element, which outside an svg renders nothing, as in Chromium", async () => {
+  const { subject } = mountClosedOption({ hostContent: "" })
+
+  const forward = subject.querySelector("#forward")
+
+  const svgSlot = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "slot",
+  )
+
+  svgSlot.textContent = "draft label"
+
+  // In place of the forwarding slot, as the option's own child.
+  forward?.replaceWith(svgSlot)
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+
+  expect((await readChromiumText(subject)).name).toBe(
+    "Save",
+  )
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(
+        () => readNameFromDom(subject).text,
+      ),
+    ),
+  ).not.toContain("draft")
 })
 
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {

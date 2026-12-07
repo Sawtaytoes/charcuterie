@@ -69,6 +69,72 @@ const findProbed = (
   return undefined
 }
 
+/**
+ * The probed node's backend id. The whole document, serialized, finds
+ * it in any frame or shadow root; when that fails, as for a page
+ * deeper than the protocol can serialize, such as thousands of nested
+ * slots, the document is searched instead.
+ */
+const findBackendNodeId = async (probe: string) => {
+  const session = cdp()
+
+  try {
+    const { root } = (await session.send(
+      "DOM.getDocument",
+      {
+        depth: -1,
+        pierce: true,
+      },
+    )) as { root: DomNode }
+
+    const node = findProbed(root, probe)
+
+    if (!node) {
+      throw new Error("Chromium did not find the element")
+    }
+
+    return node.backendNodeId
+  } catch {
+    // Searched below, which also fails when no element is probed.
+  }
+
+  await session.send("DOM.getDocument", { depth: 0 })
+
+  const { resultCount, searchId } = (await session.send(
+    "DOM.performSearch",
+    { query: `[${PROBE}="${probe}"]` },
+  )) as { resultCount: number; searchId: string }
+
+  try {
+    if (resultCount !== 1) {
+      throw new Error(
+        `Chromium found ${resultCount} probed elements`,
+      )
+    }
+
+    const {
+      nodeIds: [nodeId],
+    } = (await session.send("DOM.getSearchResults", {
+      fromIndex: 0,
+      searchId,
+      toIndex: 1,
+    })) as { nodeIds: number[] }
+
+    const { node } = (await session.send(
+      "DOM.describeNode",
+      {
+        nodeId,
+      },
+    )) as { node: { backendNodeId: number } }
+
+    return node.backendNodeId
+  } finally {
+    await session.send("DOM.discardSearchResults", {
+      searchId,
+    })
+  }
+}
+
 let probes = 0
 
 /** Chromium's accessible name and description for `element`. */
@@ -84,31 +150,19 @@ export const readChromiumText = async (
   try {
     const session = cdp()
 
-    const { root } = (await session.send(
-      "DOM.getDocument",
-      {
-        depth: -1,
-        pierce: true,
-      },
-    )) as { root: DomNode }
-
-    const node = findProbed(root, probe)
-
-    if (!node) {
-      throw new Error("Chromium did not find the element")
-    }
+    const backendNodeId = await findBackendNodeId(probe)
 
     const { nodes } = (await session.send(
       "Accessibility.getPartialAXTree",
       {
-        backendNodeId: node.backendNodeId,
+        backendNodeId,
         fetchRelatives: false,
       },
     )) as { nodes: AxNode[] }
 
     const own = nodes.find(
       ({ backendDOMNodeId }) =>
-        backendDOMNodeId === node.backendNodeId,
+        backendDOMNodeId === backendNodeId,
     )
 
     return {

@@ -42,6 +42,71 @@ export const getIsNode = (value: unknown): value is Node =>
 export const getIsElement = (node: Node): node is Element =>
   node.nodeType === ELEMENT_NODE
 
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
+
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+
+/**
+ * Whether `node` is an HTML `<slot>`, in any realm: an element of the
+ * HTML namespace named `slot` that can list its assigned nodes. An SVG
+ * or other element named `slot` is an ordinary element.
+ */
+export const getIsHtmlSlot = (
+  node: Node,
+): node is HTMLSlotElement =>
+  getIsElement(node) &&
+  node.localName === "slot" &&
+  node.namespaceURI === HTML_NAMESPACE &&
+  typeof (node as { assignedNodes?: unknown })
+    .assignedNodes === "function"
+
+/** Whether `node` is an HTML `<slot>` in a shadow tree, which forwards. */
+export const getIsShadowSlot = (
+  node: Node,
+): node is HTMLSlotElement =>
+  getIsHtmlSlot(node) &&
+  node.getRootNode().nodeType === DOCUMENT_FRAGMENT_NODE
+
+/**
+ * `roots` and every shadow root each element sits in, up to its
+ * document, closed ones included: code that holds an element can reach
+ * each root above it. A slot that forwards into an element's own
+ * shadow tree is in one of these trees or in one below the element, so
+ * with them a forwarded node's chain is known, with each slot it
+ * passes through and that slot's marks.
+ */
+export const withAncestorRoots = (
+  roots: ShadowRoots,
+  ...elements: readonly Element[]
+): ShadowRoots => {
+  const found = new Set(roots ?? [])
+
+  for (const element of elements) {
+    let root: Node = element.getRootNode()
+
+    for (
+      let depth = 0;
+      root.nodeType === DOCUMENT_FRAGMENT_NODE &&
+      depth < DEPTH_LIMIT;
+      depth += 1
+    ) {
+      const { host } = root as ShadowRoot
+
+      if (!host) {
+        break
+      }
+
+      found.add(root as ShadowRoot)
+
+      root = host.getRootNode()
+    }
+  }
+
+  return found.size === (roots?.length ?? 0)
+    ? roots
+    : [...found]
+}
+
 /** An element's own shadow root: an open one, or a closed one in `roots`. */
 export const getOwnRoot = (
   element: Element,
@@ -82,7 +147,10 @@ const findAssignedSlot = (
   }
 
   for (const slot of root.querySelectorAll("slot")) {
-    if (slot.assignedNodes().includes(node as ChildNode)) {
+    if (
+      getIsHtmlSlot(slot) &&
+      slot.assignedNodes().includes(node as ChildNode)
+    ) {
       return slot
     }
   }
@@ -96,10 +164,8 @@ const findAssignedSlot = (
  * is assigned.
  */
 const getIsFilledSlot = (element: Element) =>
-  element.localName === "slot" &&
-  element.getRootNode().nodeType ===
-    DOCUMENT_FRAGMENT_NODE &&
-  (element as HTMLSlotElement).assignedNodes().length > 0
+  getIsShadowSlot(element) &&
+  element.assignedNodes().length > 0
 
 const NOT_RENDERED = Symbol("not rendered")
 
@@ -225,6 +291,15 @@ const getIsAriaHidden = (element: Element) =>
   element.getAttribute("aria-hidden") === "true"
 
 /**
+ * An SVG element outside any `<svg>`, such as one an HTML slot is
+ * given: it renders nothing, nor anything under it.
+ */
+const getIsUnrenderedSvg = (element: Element) =>
+  element.namespaceURI === SVG_NAMESPACE &&
+  element.localName !== "svg" &&
+  (element as SVGElement).ownerSVGElement === null
+
+/**
  * The element at each document boundary: the start, and each frame
  * element above it. Computed `visibility` inherits within a document
  * only, so each one is read.
@@ -288,7 +363,8 @@ const readStyle = (element: Element) => {
  *
  * - A node that is not on the page is never exposed: one taken out of
  *   its document, one in a removed frame, one that does not render,
- *   and one under `data-agent-hidden`.
+ *   such as one under an SVG element outside any `<svg>`, and one
+ *   under `data-agent-hidden`.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -321,7 +397,11 @@ export const getIsSourceExposed = (
   try {
     const elements = readPageChain(node, roots)
 
-    if (!elements || elements.some(getIsAriaHidden)) {
+    if (
+      !elements ||
+      elements.some(getIsAriaHidden) ||
+      elements.some(getIsUnrenderedSvg)
+    ) {
       return false
     }
 

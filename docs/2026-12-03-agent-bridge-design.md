@@ -2098,7 +2098,22 @@ registers nothing.
      each slot among them entered in turn, and an excluded node skipped before it is
      entered. A slot whose assigned nodes are all excluded gives nothing, since its fallback
      does not render. Slots nested deeper than the limit give no text, and make only that
-     name hidden; none of their text is kept, so nothing else is withheld for it. Before, the read took the check mark's `✓` for hidden text,
+     name hidden; none of their text is kept, so nothing else is withheld for it. The
+     eighth review found four more gaps in that walk, and one in the check that an excluded
+     element is inside the named one. So each slot is now read as an element, one level at a
+     time: its assigned nodes, or else its fallback. An excluded slot is skipped before
+     anything it forwards is read, and a slot's display sets words apart, as a block
+     element's does and as Chromium's name does, for a `display: contents` slot too. Each
+     name read also knows every shadow root above the element, closed ones included, since
+     code that holds an element can reach them; a slot that forwards into the element's
+     tree is in one of those or in a tree below the element. So a forwarded node's chain
+     passes through each slot, and a slot's `aria-hidden`, `data-agent-hidden`, or
+     `data-agent-secret` covers what it forwards, and an element assigned through a closed
+     root above counts as inside. The content walk reads at most 512 levels, below which a
+     branch gives nothing and the name counts as hidden, while its siblings keep their text:
+     the walk recurses once a level, and the call stack ran out near 2,000. Only an HTML
+     `<slot>`, in any realm, forwards; an SVG element named `slot` is an ordinary element,
+     and an SVG element outside any `<svg>` renders nothing. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2266,7 +2281,14 @@ registers nothing.
      and `aria-hidden`, in a closed root no region names, forwarded through the option's
      own open root, and for an excluded slot with 4,096 nested fallback slots; and that
      slots nested past the limit, with nothing excluded, make only that name hidden and
-     withhold no unrelated choice or value. All four fail against `e44d063`. `Picker.test.tsx` checks that a `value` that matches no option
+     withhold no unrelated choice or value. All four fail against `e44d063`. It checks a
+     forwarding slot under each of the three marks, in a closed root no region names; an
+     excluded element that closed root assigns into the option; a fallback branch nested
+     4,200 deep beside a visible sibling; a `display: block` and a `display: contents`
+     fallback slot, with an inline one beside them; and an SVG element named `slot`. Each is
+     compared with Chromium's own name, through the DevTools protocol, where Chromium gives
+     one; the protocol's helper now searches for an element when the document is too deep
+     to send whole. All eight fail against `f1e4271`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

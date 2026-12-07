@@ -139,8 +139,10 @@ import {
   getIsControlNameable,
   getIsElement,
   getIsNode,
+  getIsShadowSlot,
   getIsSourceExposed,
   getOwnRoot,
+  withAncestorRoots,
 } from "./composedTree.ts"
 import {
   getReadRoots,
@@ -156,10 +158,14 @@ import {
 
 const TEXT_NODE = 3
 
-const DOCUMENT_FRAGMENT_NODE = 11
-
-/** Far deeper than any page; a guard against a loop. */
-const DEPTH_LIMIT = 4096
+/**
+ * How many levels the content walk, which recurses once a level, reads
+ * below where it starts: far deeper than any control's content, and
+ * well inside the call stack, which a walk thousands of levels deep,
+ * such as one through thousands of nested slots, would exhaust. Past
+ * it, a branch gives nothing and the name counts as hidden.
+ */
+const DEPTH_LIMIT = 512
 
 /** Elements whose text is never shown as text. */
 const SKIPPED_ELEMENTS = new Set([
@@ -535,75 +541,6 @@ type Walk = {
   sources: Sources
 }
 
-/** Whether `node` is a `<slot>` in a shadow tree, which forwards. */
-const getIsShadowSlot = (
-  node: Node,
-): node is HTMLSlotElement => {
-  if (!getIsElement(node) || node.localName !== "slot") {
-    return false
-  }
-
-  const root = node.getRootNode()
-
-  return (
-    root.nodeType === DOCUMENT_FRAGMENT_NODE &&
-    "host" in root
-  )
-}
-
-/**
- * A slot's flattened slottables, found forward as the DOM's "find
- * flattened slottables" does: its assigned nodes, or else its fallback
- * children, with each slot among them replaced by its own, in turn. An
- * excluded node is skipped before it is entered, so nothing it
- * forwards is read or recorded, and a slot whose assigned nodes are
- * all excluded gives nothing: its fallback does not render. `null`
- * when the slots nest deeper than `DEPTH_LIMIT`: the caller then reads
- * none of them.
- */
-const flattenSlot = (
-  slot: HTMLSlotElement,
-  excluded: readonly Element[],
-): Node[] | null => {
-  const nodes: Node[] = []
-
-  const visit = (
-    current: HTMLSlotElement,
-    depth: number,
-  ) => {
-    if (depth > DEPTH_LIMIT) {
-      return false
-    }
-
-    const assigned = current.assignedNodes()
-
-    const slottables =
-      assigned.length > 0
-        ? assigned
-        : Array.from(current.childNodes).filter(
-            (child) =>
-              child.nodeType === TEXT_NODE ||
-              getIsElement(child),
-          )
-
-    for (const child of slottables) {
-      if (excluded.includes(child as Element)) {
-        continue
-      }
-
-      if (!getIsShadowSlot(child)) {
-        nodes.push(child)
-      } else if (!visit(child, depth + 1)) {
-        return false
-      }
-    }
-
-    return true
-  }
-
-  return visit(slot, 0) ? nodes : null
-}
-
 /**
  * The shown text of a node's rendered content. Pieces join as they
  * render: an element that is not inline is set apart by spaces, as a
@@ -615,7 +552,13 @@ const readContent = (
   isRoot: boolean,
   depth: number,
 ): Piece => {
+  // Deeper than the limit, as thousands of nested slots are: this
+  // branch alone gives nothing, and the name counts as hidden. Its
+  // siblings are still read, and no text of it is kept, so nothing
+  // else is withheld for it.
   if (depth > DEPTH_LIMIT) {
+    walk.sources.hasHiddenText = true
+
     return { hidden: "", shown: "" }
   }
 
@@ -690,24 +633,21 @@ const readContent = (
 
   const root = getOwnRoot(node, walk.exposure.roots)
 
-  // A slot in a shadow tree renders what it forwards, and only that.
-  const slotted = getIsShadowSlot(node)
-    ? flattenSlot(node, walk.excluded)
-    : undefined
+  // A slot in a shadow tree renders its assigned nodes, one level, or
+  // its fallback when none is assigned. A slot among them is read in
+  // turn, as an element: it is skipped when excluded, before anything
+  // it forwards is read; its display sets words apart; and its marks
+  // are in the chain of each node it forwards (see `withAncestorRoots`).
+  const assigned = getIsShadowSlot(node)
+    ? node.assignedNodes()
+    : []
 
-  // Slots nested past the limit: none of what they forward is read, and
-  // this name alone counts as hidden. No text of theirs is kept, so
-  // nothing else is withheld for it.
-  if (slotted === null) {
-    walk.sources.hasHiddenText = true
-  }
-
-  // What renders: a shadow root's tree, a slot's flattened assigned
-  // nodes or its fallback, or the children.
+  // What renders: a shadow root's tree, a slot's assigned nodes or its
+  // fallback, or the children.
   const children =
-    slotted === undefined
-      ? Array.from((root ?? node).childNodes)
-      : (slotted ?? [])
+    assigned.length > 0
+      ? assigned
+      : Array.from((root ?? node).childNodes)
 
   const content = joinPieces(
     children.map((child) =>
@@ -1457,7 +1397,7 @@ export const readNameFromDom = (
     return UNKNOWN_NAME
   }
 
-  const roots = getReadRoots()
+  const roots = withAncestorRoots(getReadRoots(), element)
 
   const isExcluding =
     excluding !== undefined &&
@@ -1493,7 +1433,11 @@ export const readControlText = (
     return UNKNOWN_NAME
   }
 
-  const roots = getReadRoots()
+  const roots = withAncestorRoots(
+    getReadRoots(),
+    control,
+    source,
+  )
 
   if (source === control) {
     return readName({
@@ -1662,7 +1606,7 @@ const keepFragments = (
     return
   }
 
-  const roots = getReadRoots()
+  const roots = withAncestorRoots(getReadRoots(), element)
 
   const sources = createSources()
 

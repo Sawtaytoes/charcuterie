@@ -44,7 +44,13 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   of the read. A target or label in it is dropped, and when every `aria-labelledby` target is
   dropped, the name comes from the next source. Any other `excluding`, such as `element`
   itself or an element outside it, excludes nothing. It is for a component's own decoration,
-  such as a selected option's `aria-hidden` check mark. New
+  such as a selected option's `aria-hidden` check mark. Every name read now knows each shadow
+  root above the element, closed ones included, so a slot's `aria-hidden`,
+  `data-agent-hidden`, or `data-agent-secret` hides what it forwards into the element, and a
+  slot's display sets words apart, as Chromium's name does. Only an HTML `<slot>` forwards;
+  an SVG element outside any `<svg>` renders nothing. A branch of content more than 512
+  levels deep gives no text and makes the name hidden, where a deep page could exhaust the
+  call stack before. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
   element, for a component that registers its own entry for it; call it from the entry's
   `getElement`; it throws outside an agent read. Inside a provider, `useNativeAgentControl`
