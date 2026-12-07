@@ -1180,6 +1180,286 @@ test("an SVG switch draws only its first child whose conditions hold, as Chromiu
   ).not.toContain("Draft")
 })
 
+test("a document change the region's roots callback makes at the end of a read makes the read run again", () => {
+  const container = mount(
+    `<div id="option" role="option">Draft</div>`,
+  )
+
+  const option = find(container, "#option")
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  let calls = 0
+
+  const region = registry.registerRegion({
+    getShadowRoots: () => {
+      calls += 1
+
+      // The second call, at the end of the first read, renames the
+      // option once, and gives the same roots.
+      if (calls === 2) {
+        option.textContent = "Final"
+      }
+
+      return []
+    },
+  })
+
+  registry.register(
+    {
+      component: "Tabs",
+      // Read past the engine, so only the document's observer can
+      // see the change.
+      getChoices: () => [
+        { label: option.textContent ?? "", value: "save" },
+      ],
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "save",
+    },
+    { parent: region.node },
+  )
+
+  expect(
+    createAgentBridge(registry).snapshot(),
+  ).toMatchObject([{ choices: [{ label: "Final" }] }])
+
+  // Two reads, each calling it at its start and its end.
+  expect(calls).toBe(4)
+})
+
+/** Whether the browser drew each element: a client rect, of any size. */
+const readDrawn = (
+  container: ParentNode,
+  selectors: string[],
+) =>
+  selectors.map(
+    (selector) =>
+      find(container, selector).getClientRects().length > 0,
+  )
+
+test("an SVG switch branch the browser did not draw gives nothing, whatever its systemLanguage says, at any depth, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="flat" role="option"><svg><switch><rect id="flat-first" systemLanguage="zz,en-US" aria-label="Graphic" width="10" height="10"></rect><rect id="flat-second" aria-label="Second" width="10" height="10"></rect></switch></svg> <span>Save</span></div>
+      <div id="nested" role="option"><svg><switch><switch systemLanguage="zz,en-US"><rect id="nested-first" aria-label="Graphic" width="10" height="10"></rect></switch><rect id="nested-second" aria-label="Second" width="10" height="10"></rect></switch></svg> <span>Save</span></div>
+    </div>
+  `)
+
+  expect(navigator.language).toBe("en-US")
+
+  // Chromium draws the second branch, and not the first.
+  expect(
+    readDrawn(container, [
+      "#flat-first",
+      "#flat-second",
+      "#nested-first",
+      "#nested-second",
+    ]),
+  ).toEqual([false, true, false, true])
+
+  for (const selector of ["#flat-first", "#nested-first"]) {
+    expect([
+      selector,
+      (await readChromiumText(find(container, selector)))
+        .name,
+    ]).toEqual([selector, ""])
+  }
+
+  for (const selector of ["#flat", "#nested"]) {
+    const option = find(container, selector)
+
+    expect([selector, readNameFromDom(option)]).toEqual([
+      selector,
+      { hasHiddenText: true, text: "Second Save" },
+    ])
+
+    expect(
+      JSON.stringify(
+        snapshotOneChoice(
+          () => readNameFromDom(option).text,
+        ),
+      ),
+    ).not.toContain("Graphic")
+  }
+})
+
+test("a conditional SVG group the browser did not draw names nothing, even through aria-labelledby", () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="option" role="option" aria-labelledby="graphic"><svg><g id="group" systemLanguage="zz"><title id="graphic">Graphic</title><rect width="10" height="10"></rect></g></svg> <span>Save</span></div>
+    </div>
+  `)
+
+  expect(readDrawn(container, ["#group"])).toEqual([false])
+
+  const option = find(container, "#option")
+
+  // Chromium's name reads a hidden aria-labelledby target; the
+  // engine's never does, so the name falls back to the content.
+  expect(readNameFromDom(option)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(() => readNameFromDom(option).text),
+    ),
+  ).not.toContain("Graphic")
+})
+
+test("an SVG use that draws keeps its own aria-label, as in Chromium, and a switch's undrawn branch after it gives nothing", async () => {
+  const container = mount(`
+    <svg width="0" height="0"><defs><rect id="target" width="10" height="10"></rect></defs></svg>
+    <div role="listbox">
+      <div id="plain" role="option"><svg><use id="plain-use" href="#target" aria-label="Graphic"></use></svg> <span>Save</span></div>
+      <div id="switched" role="option"><svg><switch><use id="switched-use" href="#target" aria-label="Graphic"></use><rect id="fallback" aria-label="Fallback" width="10" height="10"></rect></switch></svg> <span>Save</span></div>
+    </div>
+  `)
+
+  expect(
+    ["#plain-use", "#switched-use"].map(
+      (selector) =>
+        find(container, selector).getBoundingClientRect()
+          .width,
+    ),
+  ).toEqual([10, 10])
+
+  expect(readDrawn(container, ["#fallback"])).toEqual([
+    false,
+  ])
+
+  for (const selector of ["#plain-use", "#switched-use"]) {
+    expect([
+      selector,
+      (await readChromiumText(find(container, selector)))
+        .name,
+      readNameFromDom(find(container, selector)).text,
+    ]).toEqual([selector, "Graphic", "Graphic"])
+  }
+
+  expect(
+    (await readChromiumText(find(container, "#fallback")))
+      .name,
+  ).toBe("")
+
+  expect(
+    readNameFromDom(find(container, "#plain")),
+  ).toEqual({
+    hasHiddenText: false,
+    text: "Graphic Save",
+  })
+
+  expect(
+    readNameFromDom(find(container, "#switched")),
+  ).toEqual({ hasHiddenText: true, text: "Graphic Save" })
+})
+
+test("light-DOM text a closed root no region names renders in no slot gives nothing, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="option" role="option">Draft <span slot="label">Save</span> <span id="draft">Draft</span></div>
+    </div>
+  `)
+
+  const option = find(container, "#option")
+
+  option.attachShadow({
+    mode: "closed",
+  }).innerHTML = `<slot name="label"></slot>`
+
+  // Neither the text in the host nor the element beside it is drawn.
+  const range = document.createRange()
+
+  range.selectNodeContents(option.firstChild as Text)
+
+  expect([
+    range.getClientRects().length,
+    ...readDrawn(container, ["#draft"]),
+  ]).toEqual([0, false])
+
+  expect((await readChromiumText(option)).name).toBe("Save")
+
+  expect(readNameFromDom(option)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(() => readNameFromDom(option).text),
+    ),
+  ).not.toContain("Draft")
+})
+
+test("a source is shown when the browser lays it out, for every display value, a closed details, and content-visibility, as in Chromium", async () => {
+  const displays = [
+    "inline",
+    "block",
+    "inline-block",
+    "flex",
+    "inline-flex",
+    "grid",
+    "table",
+    "table-cell",
+    "table-row",
+    "list-item",
+    "ruby",
+    "flow-root",
+    "contents",
+    "none",
+    "math",
+  ]
+
+  const container = mount(`
+    <div role="listbox">
+      ${displays.map((display) => `<div id="display-${display}" role="option"><span style="display: ${display}">Draft</span> <span>Save</span></div>`).join("")}
+      <div id="zero-size" role="option"><span style="display: inline-block; width: 0; height: 0; overflow: hidden">Draft</span> <span>Save</span></div>
+      <div id="closed-details" role="option"><details><summary>Summary</summary>Draft <span>Draft</span></details> <span>Save</span></div>
+      <div id="open-details" role="option"><details open><summary>Summary</summary>Draft</details> <span>Save</span></div>
+      <div id="content-hidden" role="option"><div style="content-visibility: hidden">Draft</div> <span>Save</span></div>
+      <div id="until-found" role="option"><div hidden="until-found">Draft</div> <span>Save</span></div>
+      <div id="nested-roots" role="option"><span>Save</span></div>
+    </div>
+    <div style="height: 5000px"></div>
+    <div role="listbox">
+      <div id="offscreen-auto" role="option"><div style="content-visibility: auto">Draft <span>Draft</span></div> <span>Save</span></div>
+    </div>
+  `)
+
+  // An open root inside an open root, whose inner slot is not
+  // displayed.
+  const outer = find(
+    container,
+    "#nested-roots",
+  ).attachShadow({
+    mode: "open",
+  })
+
+  outer.innerHTML = `<span id="inner-host"><b>Light</b></span> <slot></slot>`
+
+  find(outer, "#inner-host").attachShadow({
+    mode: "open",
+  }).innerHTML =
+    `<i>Inner</i> <slot style="display: none"></slot>`
+
+  for (const option of container.querySelectorAll(
+    "[role=option]",
+  )) {
+    expect([
+      option.id,
+      readNameFromDom(option).text,
+    ]).toEqual([
+      option.id,
+      (await readChromiumText(option)).name,
+    ])
+  }
+})
+
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
     <button id="subject" aria-labelledby="secret-name covered hidden-target"><span data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></span><span aria-hidden="true"><span id="covered">Covered</span></span><span id="hidden-target" hidden>Hidden target</span>Open record</button>
@@ -1291,9 +1571,13 @@ test("a closed root needs its region's roots: its slot is found through the root
   )
 
   // Without the root, code outside cannot see the slot, so it reads
-  // the light DOM as it stands. A region names the root, the read
-  // resolves it, and the text takes its slot's hidden wrapper.
-  expect(readAgentName(button)).toBe("Secret tier")
+  // the light DOM as it stands; the browser did not lay that text out,
+  // so it is hidden. A region names the root, the read resolves it,
+  // and the text takes its slot's hidden wrapper.
+  expect(readNameFromDom(button)).toEqual({
+    hasHiddenText: true,
+    text: "",
+  })
 
   expect(readNameInRead(button, [root])).toEqual({
     hasHiddenText: true,

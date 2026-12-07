@@ -301,207 +301,202 @@ const getIsClosed = (element: Element) =>
 const getIsAriaHidden = (element: Element) =>
   element.getAttribute("aria-hidden") === "true"
 
-/**
- * An SVG element outside any `<svg>`, such as one an HTML slot is
- * given: it renders nothing, nor anything under it.
- */
-const getIsUnrenderedSvg = (element: Element) =>
-  element.namespaceURI === SVG_NAMESPACE &&
-  element.localName !== "svg" &&
-  (element as SVGElement).ownerSVGElement === null
-
-/** The SVG containers and text elements: they draw what they hold. */
-const SVG_CONTAINERS = new Set([
-  "a",
-  "foreignObject",
-  "g",
-  "svg",
-  "switch",
-  "text",
-  "textPath",
-  "tspan",
-])
-
-/** The SVG shapes and images: they draw themselves, and hold nothing drawn. */
-const SVG_GRAPHICS = new Set([
-  "circle",
-  "ellipse",
-  "image",
-  "line",
-  "path",
-  "polygon",
-  "polyline",
-  "rect",
-])
+const getIsSvg = (node: Node): node is SVGElement =>
+  getIsElement(node) && node.namespaceURI === SVG_NAMESPACE
 
 /**
- * The children that name or describe their SVG element, as the SVG
- * Accessibility API Mappings read them: a drawn element's `<title>`
- * names it, and its `<desc>` describes it.
+ * The children that name or describe their SVG element: a `<title>`
+ * names it, and a `<desc>` describes it. Neither ever has a box.
  */
 const SVG_NAMING_CHILDREN = new Set(["desc", "title"])
 
-const getIsSvg = (node: Node): node is SVGElement =>
-  getIsElement(node) && node.namespaceURI === SVG_NAMESPACE
+const getIsSvgNamingChild = (element: Element) =>
+  getIsSvg(element) &&
+  SVG_NAMING_CHILDREN.has(element.localName)
 
 /** An SVG `<desc>`, which describes its element and names nothing. */
 export const getIsSvgDescription = (element: Element) =>
   getIsSvg(element) && element.localName === "desc"
 
-/**
- * The extensions Chromium supports in `requiredExtensions`: the
- * languages a `foreignObject` can hold.
- */
-const SUPPORTED_EXTENSIONS = new Set([
-  "http://www.w3.org/1998/Math/MathML",
-  HTML_NAMESPACE,
-])
+const TEXT_NODE = 3
 
 /**
- * Whether an SVG element's conditional attributes all hold:
- * `requiredExtensions` lists only extensions the browser supports, and
- * `systemLanguage` names the page's language or its primary subtag.
- * One that is present and empty fails, as the SVG specification says.
+ * Whether the browser gave `element` a box, and draws it: it has a
+ * client rect, of any size, and `checkVisibility` says it is not under
+ * `display: none` or `content-visibility: hidden`, which a closed
+ * `<details>` uses, nor content `content-visibility: auto` skips
+ * offscreen, which Chromium's name leaves out too. The stricter of the
+ * two decides: an SVG element in `defs` has no rect, and an element
+ * under `content-visibility: hidden` keeps one. `checkVisibility` is
+ * false without a box, so outside SVG it alone is asked. Where it is
+ * missing, the rect decides.
  */
-const getIsConditionMet = (element: Element) => {
-  const extensions = element.getAttribute(
-    "requiredExtensions",
+const getHasBox = (
+  element: Element,
+  isUnderSvg: boolean,
+) => {
+  // Missing in older browsers, where the rect alone decides.
+  const isVisible =
+    typeof element.checkVisibility !== "function"
+      ? null
+      : element.checkVisibility({
+          contentVisibilityAuto: true,
+        })
+
+  if (isVisible === false) {
+    return false
+  }
+
+  // `checkVisibility` alone decides for HTML: it is false without a
+  // box. Under SVG it is not: an element in `defs` passes it.
+  if (isVisible && !isUnderSvg) {
+    return true
+  }
+
+  const [rect] = element.getClientRects()
+
+  return (
+    rect !== undefined &&
+    // A `<use>` draws only what it points at: with nothing to draw, its
+    // box is empty, and it is not drawn.
+    (!getIsSvg(element) ||
+      element.localName !== "use" ||
+      rect.width > 0 ||
+      rect.height > 0)
   )
-
-  if (extensions !== null) {
-    const listed = extensions.split(/\s+/).filter(Boolean)
-
-    if (
-      listed.length === 0 ||
-      !listed.every((extension) =>
-        SUPPORTED_EXTENSIONS.has(extension),
-      )
-    ) {
-      return false
-    }
-  }
-
-  const languages = element.getAttribute("systemLanguage")
-
-  if (languages === null) {
-    return true
-  }
-
-  const language = (
-    element.ownerDocument.defaultView?.navigator.language ??
-    ""
-  ).toLowerCase()
-
-  return languages
-    .split(",")
-    .map((tag) => tag.trim().toLowerCase())
-    .some(
-      (tag) =>
-        tag !== "" &&
-        (tag === language ||
-          language.startsWith(`${tag}-`)),
-    )
 }
 
 /**
- * The one child an SVG `<switch>` draws: its first child element that
- * SVG draws whose conditional attributes all hold. Every other child,
- * and all under it, is not drawn.
+ * Form controls that draw their own content, from their value or
+ * their chosen option: what is under one is judged by its box.
  */
-const findSwitchBranch = (element: Element) =>
-  Array.from(element.children).find(
-    (child) =>
-      getIsSvg(child) &&
-      (SVG_CONTAINERS.has(child.localName) ||
-        SVG_GRAPHICS.has(child.localName)) &&
-      getIsConditionMet(child),
-  ) ?? null
+const SELF_DRAWN_CONTROLS = new Set(["select", "textarea"])
+
+const getIsSelfDrawnControl = (element: Element) =>
+  element.namespaceURI === HTML_NAMESPACE &&
+  SELF_DRAWN_CONTROLS.has(element.localName)
 
 /**
- * Whether an SVG element is drawn under `parent`, the element it
- * renders under: a container, a text element, a shape, or an image; or
- * the `<title>` or `<desc>` of one, which names or describes it. Any
- * other, such as `defs`, `symbol`, `mask`, `use`, or an element SVG does
- * not know, such as `slot`, is not drawn, and gives nothing: neither
- * its text nor its own `aria-label`.
+ * Whether the browser lays out `node`, as far as layout can tell, along
+ * the chain it renders under. The engine copies none of the rules
+ * that decide what renders, such as an SVG `<switch>`'s branch or a
+ * shadow root's slots: it asks the browser.
+ *
+ * - An element is laid out when it has a box. A `<title>`, a `<desc>`,
+ *   and a `display: contents` element, a slot by default, never have
+ *   one, so each is judged by the element it renders under.
+ * - A text node is judged by its parent element, the same way, and
+ *   text that holds more than white space, which can collapse to
+ *   nothing, gives nothing directly under a closed `<details>` or an
+ *   offscreen `content-visibility: auto` element, and
+ *   needs a client rect of its own unless it is a `<title>`'s or
+ *   `<desc>`'s: light-DOM text a closed root renders in no slot sits
+ *   in a laid-out host and has none.
+ *
+ * - What is under a `<select>` or a `<textarea>` is judged by the
+ *   control's box: the control draws its options or its value itself.
+ *
+ * A zero-size box is a box: an empty `<g>` or a 0-width span keeps its
+ * text, as Chromium's name does. A `<use>` with an empty box is the
+ * one exception: it draws nothing.
  */
-const getIsSvgDrawn = (
-  element: SVGElement,
-  parent: Element | undefined,
-) =>
-  SVG_CONTAINERS.has(element.localName) ||
-  SVG_GRAPHICS.has(element.localName) ||
-  (SVG_NAMING_CHILDREN.has(element.localName) &&
-    parent !== undefined &&
-    getIsSvg(parent) &&
-    (SVG_CONTAINERS.has(parent.localName) ||
-      SVG_GRAPHICS.has(parent.localName)))
-
-/**
- * Whether `child` renders under `parent`, as far as SVG decides: an SVG
- * element draws what it holds only when it is a container or a text
- * element; a `<switch>`, only its one branch; a `<title>` or `<desc>`,
- * its own text, which names or describes its element; and any drawn
- * element keeps its own `<title>` and `<desc>`. Any element of another
- * namespace says nothing here.
- */
-const getIsDrawnUnder = (child: Node, parent: Element) => {
-  if (!getIsSvg(parent)) {
-    return true
-  }
-
-  // A drawn element's title or description, whatever it draws: the
-  // child's own check asks whether the parent is drawn.
-  if (
-    getIsSvg(child) &&
-    SVG_NAMING_CHILDREN.has(child.localName)
-  ) {
-    return true
-  }
-
-  if (SVG_NAMING_CHILDREN.has(parent.localName)) {
-    return !getIsElement(child)
-  }
-
-  if (parent.localName === "switch") {
-    return child === findSwitchBranch(parent)
-  }
-
-  return SVG_CONTAINERS.has(parent.localName)
-}
-
-/**
- * Whether SVG draws `node`, along the chain it renders under: each SVG
- * element on it must be drawn, and each must draw what it holds down
- * to `node`.
- */
-const getIsSvgChainDrawn = (
+const getIsLaidOut = (
   node: Node,
   elements: readonly Element[],
 ) => {
-  let child: Node = node
+  const control = elements.find(getIsSelfDrawnControl)
 
-  for (const [index, element] of elements.entries()) {
-    if (element === node) {
-      continue
-    }
+  const isUnderSvg = elements.some(getIsSvg)
 
-    if (!getIsDrawnUnder(child, element)) {
+  if (control) {
+    return getHasBox(control, isUnderSvg)
+  }
+
+  if (node.nodeType === TEXT_NODE) {
+    const parent = elements[0]
+
+    if (parent === undefined) {
       return false
     }
 
-    child = element
-
+    // White space can collapse to nothing: only its parent decides.
     if (
-      getIsSvg(element) &&
-      !getIsSvgDrawn(element, elements[index + 1])
+      (node.nodeValue ?? "").trim() !== "" &&
+      // A closed `<details>` draws its summary alone. Its elements say
+      // so through `checkVisibility`; its own text, which has none, is
+      // judged here.
+      ((parent.namespaceURI === HTML_NAMESPACE &&
+        parent.localName === "details" &&
+        !parent.hasAttribute("open")) ||
+        // No API says whether `content-visibility: auto` skips its own
+        // text, so only one in the viewport shows it: stricter than
+        // the browser, which also draws what is near.
+        (readStyle(parent).contentVisibility === "auto" &&
+          !getIsInViewport(parent)) ||
+        (!getIsSvgNamingChild(parent) &&
+          !getHasTextRect(node as Text)))
     ) {
       return false
     }
   }
 
-  return !getIsSvg(node) || getIsSvgDrawn(node, elements[1])
+  for (const element of elements) {
+    if (
+      getIsSvgNamingChild(element) ||
+      readStyle(element).display === "contents"
+    ) {
+      continue
+    }
+
+    return getHasBox(element, isUnderSvg)
+  }
+
+  return false
 }
+
+/** Whether any of `element`'s box is in its window's viewport. */
+const getIsInViewport = (element: Element) => {
+  const view = element.ownerDocument.defaultView
+
+  const { bottom, left, right, top } =
+    element.getBoundingClientRect()
+
+  return (
+    view !== null &&
+    bottom > 0 &&
+    right > 0 &&
+    top < view.innerHeight &&
+    left < view.innerWidth
+  )
+}
+
+const ranges = new WeakMap<Document, Range>()
+
+/** Whether the browser drew any of a text node's text. */
+const getHasTextRect = (text: Text) => {
+  const document = text.ownerDocument
+
+  // One range for each document, moved to each text node.
+  const range =
+    ranges.get(document) ?? document.createRange()
+
+  ranges.set(document, range)
+
+  range.selectNodeContents(text)
+
+  return range.getClientRects().length > 0
+}
+
+/**
+ * A closed panel, which lays out nothing below it: `hidden`,
+ * `display: none`, or `content-visibility: hidden`; or a region
+ * `content-visibility: auto` may skip while it is offscreen.
+ */
+const getIsUnlaidPanel = (element: Element) =>
+  getIsClosed(element) ||
+  ["auto", "hidden"].includes(
+    readStyle(element).contentVisibility,
+  )
 
 /**
  * The element at each document boundary: the start, and each frame
@@ -566,10 +561,14 @@ const readStyle = (element: Element) => {
  * reads attributes and computed styles only, never a stylesheet.
  *
  * - A node that is not on the page is never exposed: one taken out of
- *   its document, one in a removed frame, one that does not render,
- *   such as one under an SVG element outside any `<svg>`, one SVG does
- *   not draw, such as an element it does not know, or a `<switch>`
- *   branch it does not choose, and one under `data-agent-hidden`.
+ *   its document, one in a removed frame, one no slot renders, and one
+ *   under `data-agent-hidden`.
+ * - **A node the browser does not lay out is never exposed**, as
+ *   `getIsLaidOut` asks it: one in an SVG `defs` or `<switch>` branch
+ *   the browser did not draw, one under a closed `<details>`, or
+ *   light-DOM text a shadow root renders in no slot. Under a closed
+ *   panel the control shares, nothing is laid out, so there layout is
+ *   not asked, and a source under an SVG element is hidden.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -602,12 +601,7 @@ export const getIsSourceExposed = (
   try {
     const elements = readPageChain(node, roots)
 
-    if (
-      !elements ||
-      elements.some(getIsAriaHidden) ||
-      elements.some(getIsUnrenderedSvg) ||
-      !getIsSvgChainDrawn(node, elements)
-    ) {
+    if (!elements || elements.some(getIsAriaHidden)) {
       return false
     }
 
@@ -617,6 +611,24 @@ export const getIsSourceExposed = (
     )
 
     if (own.some(getIsClosed)) {
+      return false
+    }
+
+    // What the browser does not lay out is not shown. Under a closed
+    // panel the control shares, nothing is laid out, so layout cannot
+    // tell: there, SVG, whose drawing only layout knows, hides.
+    if (
+      !getIsLaidOut(node, elements) &&
+      !(
+        elements.some(
+          (element) =>
+            controlChain.has(element) &&
+            getIsUnlaidPanel(element),
+        ) &&
+        !getIsSvg(node) &&
+        !own.some(getIsSvg)
+      )
+    ) {
       return false
     }
 

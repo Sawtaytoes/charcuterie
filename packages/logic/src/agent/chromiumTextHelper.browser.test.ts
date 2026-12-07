@@ -128,3 +128,20 @@ test("the element itself is read in a page too deep to send, though a text node 
     "Correct",
   )
 })
+
+test("an element the page takes out of the document during the read throws, never gives an empty name", async () => {
+  const button = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  button.textContent = "Save"
+
+  const read = readChromiumText(button)
+
+  // The page runs while the protocol answers.
+  setTimeout(() => {
+    button.remove()
+  }, 0)
+
+  await expect(read).rejects.toThrow()
+})

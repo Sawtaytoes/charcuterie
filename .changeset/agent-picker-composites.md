@@ -51,12 +51,18 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `title` never stands for what it renders, by any route. The end of a read checks that each
   element it named still sits in the same shadow roots, and asks each region for its roots
   again, so an element moved into another closed root, or a closed root attached during the
-  read, is read again. Only an HTML `<slot>` forwards. Under SVG, only what SVG draws gives a
-  name, its own `aria-label` included: the children of `svg`, `g`, `a`, `text`, `tspan`,
-  `textPath`, and `foreignObject`; of a `<switch>`, only its first child whose
-  `requiredExtensions` and `systemLanguage` hold; and a drawn element's `<title>` and
-  `<desc>`, where a desc gives text only when a name points at it. An SVG element outside any
-  `<svg>` renders nothing. The content walk keeps its own stack,
+  read, is read again. **Behavior change:** a region's `getShadowRoots` now runs twice
+  in each read, at its start and again at its end, and must have no side effects; a
+  document change it makes makes the read run again. Only an HTML `<slot>` forwards. A
+  source is shown only when the browser laid it out, as layout says: an element needs a
+  client rect, of any size, and must pass `checkVisibility`, with offscreen
+  `content-visibility: auto` content skipped. A `<title>`, a `<desc>`, and a
+  `display: contents` element are judged by the element they render under, and text by its
+  parent and its own client rect. So an SVG `defs`, an undrawn `<switch>` branch, a closed
+  `<details>`, and light-DOM text no slot renders give nothing, their own `aria-label`
+  included, while a drawn `<use>` keeps its own. A `<desc>` gives text only when a name
+  points at it. Under a closed panel, where nothing is laid out, a source under an SVG
+  element is hidden. In a DOM with no layout, such as jsdom, every source is hidden. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an

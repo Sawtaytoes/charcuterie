@@ -141,8 +141,11 @@ export type AgentRegionDescriptor = {
    * Code outside a closed root cannot find its slots. An open root
    * needs no entry.
    *
-   * Each read calls it once, before any other callback, and every
-   * mark, part mark, and name in that read uses what it returns. It
+   * Each read calls it twice: once before any other callback, and
+   * every mark, part mark, and name in that read uses what it returns;
+   * and once more at the read's end, where a different set of roots
+   * makes the bridge read again. It must have no side effects: a
+   * change it makes to the document makes the read run again too. It
    * must return the roots **as they are when it is called**, and
    * **throw when it cannot tell**: a throw withholds every entry under
    * the region. A stale list is worse than a throw. A root it leaves

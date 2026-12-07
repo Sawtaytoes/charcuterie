@@ -95,7 +95,8 @@ const findBackendNodeId = async (element: Element) => {
 
 /**
  * Chromium's accessible name and description for `element`. Throws
- * when the element is not in the document, when Chromium cannot
+ * when the element is not in the document, before or after the read,
+ * when Chromium cannot
  * resolve it, or when Chromium gives it no node in its accessibility
  * tree: a name is never read from another element.
  */
@@ -139,6 +140,17 @@ const readOne = async (
   if (!own) {
     throw new Error(
       "Chromium has no accessibility node for it",
+    )
+  }
+
+  // The page runs while the protocol answers: an element it took out
+  // of the document meanwhile has no name to give.
+  if (
+    !element.isConnected ||
+    (await findBackendNodeId(element)) !== backendNodeId
+  ) {
+    throw new Error(
+      "The element left the document during the read",
     )
   }
 

@@ -1601,8 +1601,11 @@ Building the component-owned kinds changed these details. None changes a decisio
     renders is hidden. A component with a closed shadow root names it through
     `AgentRegion`'s `getShadowRoots`, so its slots can be found. The walk ships with the
     engine and is installed by `createAgentBridge`, as the name computation is.
-    - **The `getShadowRoots` contract.** Each read calls it once, before any other callback.
-      It must return the roots as they are when it is called, and throw when it cannot tell.
+    - **The `getShadowRoots` contract.** Each read calls it twice: once before any other
+      callback, and once more at the read's end, where other roots make the bridge read
+      again. It must have no side effects; a document change it makes makes the read run
+      again too. It must return the roots as they are when it is called, and throw when it
+      cannot tell.
       A throw, or a list that holds anything but a shadow root, withholds every entry under
       the region. A stale list is the one failure the engine cannot see: a root it leaves out
       reads as if it were not there, so what its slots hide reads as shown.
@@ -2139,7 +2142,28 @@ registers nothing.
      `aria-label` or `title` is skipped on every path, an `aria-labelledby` target
      included. The test helper that reads Chromium's name no longer marks the element with
      an attribute, which page code can copy and text can spell: it resolves the element
-     itself through a temporary global, and reads one element at a time. Before, the read took the check mark's `✓` for hidden text,
+     itself through a temporary global, and reads one element at a time. The eleventh
+     review found more cases where the engine's copy of SVG's drawing rules disagreed with
+     Chromium, such as its `systemLanguage` matching. So the engine no longer copies what
+     decides whether something renders: it asks the browser. A source is shown only when
+     the browser laid it out: an element needs a client rect, of any size, and
+     `checkVisibility`, with offscreen `content-visibility: auto` content skipped, must
+     pass; the stricter of the two decides. A `<title>`, a `<desc>`, and a
+     `display: contents` element, a slot by default, have no box, so each is judged by the
+     element it renders under. Text that holds more than white space needs a client rect of
+     its own too, unless it is a title's or desc's, so light-DOM text that a closed root no
+     region names renders in no slot gives nothing. Three cases layout does not answer are
+     judged so as to show less: text directly in a closed `<details>`, text directly in a
+     `content-visibility: auto` element outside the viewport, and a `<use>` with an empty
+     box, which draws nothing. What is under a `<select>` or a `<textarea>` is judged by the
+     control's box, since the control draws it. Under a closed panel the control shares,
+     nothing is laid out, so layout is not asked there, and a source under an SVG element
+     is hidden. The `<switch>`, `systemLanguage`, and `requiredExtensions` code is gone. In
+     a DOM with no layout, such as jsdom, every source is hidden. A region's
+     `getShadowRoots` now runs a second time at the end of each read, while the document's
+     observer still watches, so a document change it makes then makes the read run again;
+     the callback must have no side effects. The test helper that reads Chromium's name now
+     throws when the element leaves the document during its read. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2332,7 +2356,18 @@ registers nothing.
      the element itself when page code copies its attributes to an earlier element, and
      when a text node spells its probe in a page too deep to send. `marksComposed.browser.test.ts`
      now expects a region's roots to be read again at the end of a read. All 14 fail
-     against `6dbccaa`. `Picker.test.tsx` checks that a `value` that matches no option
+     against `6dbccaa`. `names.browser.test.ts` checks a document change that a region's
+     second `getShadowRoots` call makes; a `<switch>` branch with
+     `systemLanguage="zz,en-US"`, flat and nested, which Chromium does not draw; a
+     conditional `<g>` whose title an option's `aria-labelledby` names; a drawn `<use>`
+     with its own `aria-label`, alone and as a `<switch>`'s first branch; light-DOM text a
+     closed root no region names renders in no slot; and every `display` value, a closed
+     and an open `<details>`, `content-visibility`, `hidden="until-found"`, and nested open
+     roots, each compared with Chromium's own name and, for SVG, with its layout.
+     `chromiumTextHelper.browser.test.ts` checks that the helper throws when the element
+     leaves the document during its read. All seven fail against `50903c4`. The test of a
+     closed root no region names now expects its unslotted light-DOM text to be hidden,
+     where it read as shown. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

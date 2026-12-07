@@ -553,9 +553,13 @@ export const watchPage = <Value>(
 
     log = outer
 
+    // Each sample is read again while the observer still watches: a
+    // region's `getShadowRoots` runs here once more, and whatever it
+    // changes in the document makes the read run again.
+    const hasSampleChanged = getHasSampleChanged(current)
+
     const hasPageChanged =
-      (takeChanges?.() ?? false) ||
-      getHasSampleChanged(current)
+      (takeChanges?.() ?? false) || hasSampleChanged
 
     return { hasPageChanged, value }
   } finally {
