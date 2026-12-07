@@ -2089,7 +2089,10 @@ registers nothing.
      found that a target in it was still read, since only the content walk skipped it; now
      the targets and labels in it are dropped before anything reads them, and an
      `excluding` that is not strictly inside the element, including the element itself,
-     excludes nothing. Before, the read took the check mark's `✓` for hidden text,
+     excludes nothing. The sixth review found one more route: a slot's flattened assigned
+     nodes skip every slot forwarded into it, so an excluded slot forwarded through a
+     nested shadow root was still read. Each assigned node's composed chain below the slot
+     being read is now checked against the exclusions. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2251,7 +2254,9 @@ registers nothing.
      excluded element, one inside it, an `aria-hidden` one inside it, and a `<label>` with
      hidden text inside it, the returned name, that it has no hidden text, and that an
      unrelated choice and value with the same text stay shown in a snapshot. Every test the
-     fifth review added fails against `495345b`. `Picker.test.tsx` checks that a `value` that matches no option
+     fifth review added fails against `495345b`. It checks the same three things for an
+     excluded slot, visible and `aria-hidden`, forwarded through a nested open shadow root;
+     both cases fail against `fd8b46b`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

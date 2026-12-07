@@ -58,7 +58,8 @@ export const installNameReader = (reader: NameReader) => {
  * `excluding` is an element strictly inside `element`, in the composed
  * tree, that the name leaves out whole. The name never reads it, or
  * any element or text under it, by any route: not through `element`'s
- * content, not as an `aria-labelledby` target, and not as a `<label>`.
+ * content, even where a slot forwards it into another slot, not as an
+ * `aria-labelledby` target, and not as a `<label>`.
  * So none of that text is shown, none counts as hidden, none is kept
  * to withhold a value that spells it, and none is checked again at the
  * end of the read. A target or label that is it or under it is

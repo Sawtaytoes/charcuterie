@@ -38,7 +38,8 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   only from a descriptor callback. Until a bridge exists it returns `true`.
   `readAgentName(element, { excluding })` takes a new option: an element strictly inside
   `element`, in the composed tree, that the name never reads, nor anything under it, by any
-  route: `element`'s content, an `aria-labelledby` target, or a `<label>`. None of its text is
+  route: `element`'s content, including through a slot forwarded into another slot, an
+  `aria-labelledby` target, or a `<label>`. None of its text is
   shown, counts as hidden, withholds a value that spells it, or is checked again at the end
   of the read. A target or label in it is dropped, and when every `aria-labelledby` target is
   dropped, the name comes from the next source. Any other `excluding`, such as `element`

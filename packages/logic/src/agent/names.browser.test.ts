@@ -284,6 +284,70 @@ const EXCLUDED_SOURCES = [
   },
 ]
 
+/**
+ * That `subject`'s name read without `excluded` is `Save`, with no
+ * hidden text, directly and inside a bridge's read, where the unrelated
+ * `#other` choice and the value it shares a text with stay shown.
+ */
+const expectNeverRead = (
+  container: ParentNode,
+  subject: Element,
+  excluded: Element,
+) => {
+  expect(readNameFromDom(subject, excluded)).toEqual({
+    hasHiddenText: false,
+    text: "Save",
+  })
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  let name: AgentName | undefined
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => {
+      name = readNameFromDom(subject, excluded)
+
+      return [
+        { label: name.text, value: "save" },
+        {
+          label: readAgentName(find(container, "#other")),
+          value: "draft label",
+        },
+      ]
+    },
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "draft label",
+  })
+
+  const bridge = createAgentBridge(registry)
+
+  expect(bridge.snapshot()).toMatchObject([
+    {
+      choices: [
+        { label: "Save", value: "save" },
+        { label: "draft label", value: "draft label" },
+      ],
+      label: "Sections",
+      value: "draft label",
+    },
+  ])
+
+  expect(name).toEqual({
+    hasHiddenText: false,
+    text: "Save",
+  })
+
+  // The same read again, with nothing changed, is still whole.
+  expect(bridge.snapshot()).toMatchObject([
+    { value: "draft label" },
+  ])
+}
+
 test.each(EXCLUDED_SOURCES)(
   "an excluded element is never read through $source: the name is the rest, with no hidden text, and an unrelated choice with its text stays visible",
   ({ html }) => {
@@ -292,62 +356,52 @@ test.each(EXCLUDED_SOURCES)(
     <button id="other">draft label</button>
   `)
 
+    expectNeverRead(
+      container,
+      find(container, "#subject"),
+      find(container, "#excluded"),
+    )
+  },
+)
+
+test.each([
+  { attributes: "", slot: "visible" },
+  {
+    attributes: ' aria-hidden="true"',
+    slot: "aria-hidden",
+  },
+])(
+  "an excluded $slot slot forwarded through a nested open shadow root is never read: the name is the rest, with no hidden text, and an unrelated choice with its text stays visible",
+  ({ attributes }) => {
+    const container = mount(`
+    <div id="subject" role="option">draft label</div>
+    <button id="other">draft label</button>
+  `)
+
     const subject = find(container, "#subject")
 
-    const excluded = find(container, "#excluded")
+    // The option forwards its own text through its slot into an inner
+    // host's slot, so flattening the inner slot gives the text with no
+    // sign of the outer one between.
+    const outer = subject.attachShadow({ mode: "open" })
 
-    expect(readNameFromDom(subject, excluded)).toEqual({
-      hasHiddenText: false,
-      text: "Save",
+    outer.innerHTML = `<inner-host><slot id="excluded"${attributes}></slot></inner-host><span>Save</span>`
+
+    const inner = find(outer, "inner-host").attachShadow({
+      mode: "open",
     })
 
-    const registry = createAgentRegistry({
-      generation: "test",
-    })
+    inner.innerHTML = "<slot></slot>"
 
-    let name: AgentName | undefined
+    const excluded = find(outer, "#excluded")
 
-    registry.register({
-      component: "Tabs",
-      getChoices: () => {
-        name = readNameFromDom(subject, excluded)
+    expect(
+      (find(inner, "slot") as HTMLSlotElement)
+        .assignedNodes({ flatten: true })
+        .map((node) => node.textContent),
+    ).toEqual(["draft label"])
 
-        return [
-          { label: name.text, value: "save" },
-          {
-            label: readAgentName(find(container, "#other")),
-            value: "draft label",
-          },
-        ]
-      },
-      kind: "singlePicker",
-      label: "Sections",
-      ownership: "component",
-      read: () => "draft label",
-    })
-
-    const bridge = createAgentBridge(registry)
-
-    expect(bridge.snapshot()).toMatchObject([
-      {
-        choices: [
-          { label: "Save", value: "save" },
-          { label: "draft label", value: "draft label" },
-        ],
-        label: "Sections",
-        value: "draft label",
-      },
-    ])
-
-    expect(name).toEqual({
-      hasHiddenText: false,
-      text: "Save",
-    })
-
-    // The same read again, with nothing changed, is still whole.
-    expect(bridge.snapshot()).toMatchObject([
-      { value: "draft label" },
-    ])
+    expectNeverRead(container, subject, excluded)
   },
 )
 

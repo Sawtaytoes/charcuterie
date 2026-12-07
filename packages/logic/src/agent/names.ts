@@ -534,6 +534,38 @@ type Walk = {
 }
 
 /**
+ * Whether `child`, one of `slot`'s flattened assigned nodes, renders
+ * through an excluded element on its way to `slot`: the elements of
+ * its composed chain below `slot`, which are the slots forwarded into
+ * it. A chain that cannot be read, or that does not reach `slot`, is
+ * not excluded, so the node is read, with its own marks, as any other
+ * is.
+ */
+const getIsForwardedThroughExcluded = (
+  child: Node,
+  slot: Element,
+  walk: Walk,
+) => {
+  try {
+    const { elements } = getComposedChain(
+      child,
+      walk.exposure.roots,
+    )
+
+    const end = elements.indexOf(slot)
+
+    return (
+      end !== -1 &&
+      elements
+        .slice(0, end)
+        .some((element) => walk.excluded.includes(element))
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
  * The shown text of a node's rendered content. Pieces join as they
  * render: an element that is not inline is set apart by spaces, as a
  * browser's name computation does.
@@ -627,10 +659,22 @@ const readContent = (
       : []
 
   // What renders: a shadow root's tree, a slot's assigned nodes or
-  // its fallback, or the children.
+  // its fallback, or the children. Flattening passes through every
+  // slot forwarded into this one without giving it, so a node is
+  // skipped when one of those slots is excluded, as the slot itself
+  // would be.
   const children =
     assigned.length > 0
-      ? assigned
+      ? walk.excluded.length > 0
+        ? assigned.filter(
+            (child) =>
+              !getIsForwardedThroughExcluded(
+                child,
+                node,
+                walk,
+              ),
+          )
+        : assigned
       : Array.from((root ?? node).childNodes)
 
   const content = joinPieces(
