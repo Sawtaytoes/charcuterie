@@ -93,6 +93,8 @@ const listSpecifiers = (node: ts.Node): string[] => [
  * `import x = require()`, a dynamic `import()`, or a `require()`.
  */
 const getImportsVitest = (fileName: string, text: string) =>
+  // Every specifier the walk can recognize is a literal containing "vitest", so the prefilter misses nothing.
+  text.includes("vitest") &&
   listSpecifiers(
     ts.createSourceFile(
       fileName,
