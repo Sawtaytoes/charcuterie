@@ -2,8 +2,8 @@
  * Chromium's own accessible name and description for an element, read
  * from its accessibility tree through the Chrome DevTools Protocol, so
  * a test can check the engine's text against the browser's and not
- * only against a string written by hand. The package's build leaves
- * out every `*.browser.testHelpers.ts` module, so it never ships.
+ * only against a string written by hand. It sits outside `src`, so the
+ * package never ships it.
  */
 
 import { cdp } from "vitest/browser"

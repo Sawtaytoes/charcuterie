@@ -11,10 +11,9 @@
 import type { ReactNode } from "react"
 import { createElement, useRef } from "react"
 import { expect, test } from "vitest"
-
+import { readChromiumText } from "../../../testHelpers/chromiumText.ts"
 import { createAgentBridge } from "../createAgentBridge.ts"
 import type { AgentReadContext } from "../types.ts"
-import { readChromiumText } from "./chromiumText.browser.testHelpers.ts"
 import {
   readAgentName,
   useAgentControl,

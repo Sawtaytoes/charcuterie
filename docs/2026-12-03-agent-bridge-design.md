@@ -1843,11 +1843,12 @@ parts of phase 5. None of it changes a decision.
      Every builder of private text reads its source the way output reads that source: names
      with their naming attributes, and tracked parts as rendered text. A control named by
      another source, such as its own `aria-label`, still keeps its content's hidden text, as
-     one named by its content does: an `IconButton`'s hidden icon text is private too. A hidden
-     element's
-     naming attribute and its rendered text are kept as two phrases, as well as joined. The
-     hidden text kept from a secret entry's element, whose choices are never read, includes
-     text under a `data-agent-secret` mark nested inside that element.
+     one named by its content does: an `IconButton`'s hidden icon text is private too. So is
+     hidden text below a descendant's own shown label, such as a `role="img"` span's, though
+     the label alone gives the name. A hidden element's naming attribute and its rendered text
+     are kept as two phrases, as well as joined. The hidden text kept from a secret entry's
+     element, whose choices are never read, includes text under a `data-agent-secret` mark
+     nested inside that element.
    - **Words are set apart as Chromium's own name sets them apart.** A `<br>` sets words
      apart, in parts and in names, only when it is itself shown and not private, by the tests a
      text node passes, and it is checked again when the read ends. An element that is not

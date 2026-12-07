@@ -593,12 +593,9 @@ const readContent = (
       walk.provenance.hasAttributeText = true
     }
 
-    // A shown label stands for the content. A hidden one does too, but
-    // what it hides is read as well, below.
-    if (!walk.isEveryFragment && piece.shown !== "") {
-      return piece
-    }
-
+    // The label stands for the content in a name, shown or hidden, but
+    // the content is read as well, below: hidden text under a shown
+    // label is on the page too, and is kept.
     labelled.push(piece)
   }
 
@@ -641,7 +638,7 @@ const readContent = (
 
   // A labelled element's attribute and its rendered text are two
   // phrases, and the page can repeat either: each is kept on its own,
-  // as well as the two joined.
+  // as well as the two joined. In a name, the label alone gives text.
   if (labelled.length > 0) {
     for (const run of content.hidden.split(RUN_BREAK)) {
       noteHidden(walk.sources, run)

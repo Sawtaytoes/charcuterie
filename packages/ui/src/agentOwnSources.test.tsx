@@ -1001,6 +1001,53 @@ test("a stock IconButton named by its label keeps its icon's hidden text, so a s
   await page.unmount()
 })
 
+test("a stock Button named by its label keeps hidden text below a shown labelled image, so a stock name elsewhere that spells it is withheld", async () => {
+  // Spread: the markup itself is what is tested.
+  const image = { "aria-label": "Picture 775", role: "img" }
+
+  const page = await renderForAgent(
+    <>
+      <Button aria-label="Outer named">
+        <span {...image}>
+          <span aria-hidden="true">Nested private 776</span>
+        </span>
+      </Button>
+      <Button>Nested private 776</Button>
+    </>,
+  )
+
+  const [outer] = page.container.querySelectorAll("button")
+
+  if (!outer) {
+    throw new Error("the button did not render")
+  }
+
+  // Chromium 153 gives this name.
+  expect((await readChromiumText(outer)).name).toBe(
+    "Outer named",
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge)
+      .filter((entry) => entry.component === "Button")
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([
+    ["Outer named", false],
+    ["", true],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, ["Outer named"]),
+  ).not.toMatch(/776/)
+
+  await page.unmount()
+})
+
 test("a naming attribute inside a stock secret error neither blanks unrelated text nor hides the text it labels", async () => {
   // Naming attributes on elements that take no name, as a page can
   // render them: spread, since the markup itself is what is tested.

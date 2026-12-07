@@ -12,7 +12,6 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
-    "src/**/*.browser.testHelpers.ts",
     "src/conformance/**"
   ]
 }
