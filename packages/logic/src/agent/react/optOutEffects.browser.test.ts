@@ -1,6 +1,9 @@
 /**
- * The opt-out path, measured through React's public API. Every hook
- * call is recorded by name, and `useEffect` and `useLayoutEffect`
+ * The opt-out path, measured by observing React's internal hook
+ * dispatcher, `H` on
+ * `__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE`
+ * (see "How the hooks are recorded" below). Every hook call is
+ * recorded by name, and `useEffect` and `useLayoutEffect`
  * also count each run of an effect's callback. React runs a callback
  * again only when its dependencies change, so the runs are the work a
  * re-render costs, and the hook list shows any hook, with its state or
