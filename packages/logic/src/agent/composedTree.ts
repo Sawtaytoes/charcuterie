@@ -310,13 +310,8 @@ const getIsUnrenderedSvg = (element: Element) =>
   element.localName !== "svg" &&
   (element as SVGElement).ownerSVGElement === null
 
-/**
- * The SVG elements whose children render, by the SVG specification:
- * the containers that draw what they hold, and the text content
- * elements. Under any other, such as `defs`, `symbol`, `mask`, or an
- * element SVG does not know, such as `slot`, nothing renders.
- */
-const SVG_RENDERED_PARENTS = new Set([
+/** The SVG containers and text elements: they draw what they hold. */
+const SVG_CONTAINERS = new Set([
   "a",
   "foreignObject",
   "g",
@@ -327,27 +322,185 @@ const SVG_RENDERED_PARENTS = new Set([
   "tspan",
 ])
 
+/** The SVG shapes and images: they draw themselves, and hold nothing drawn. */
+const SVG_GRAPHICS = new Set([
+  "circle",
+  "ellipse",
+  "image",
+  "line",
+  "path",
+  "polygon",
+  "polyline",
+  "rect",
+])
+
 /**
- * Whether what `element` holds renders, for an SVG element: only under
- * the elements above, and an `<svg>`'s own `<title>`, which names it,
- * as Chromium's name reads it. Any element of another namespace says
- * nothing here.
+ * The children that name or describe their SVG element, as the SVG
+ * Accessibility API Mappings read them: a drawn element's `<title>`
+ * names it, and its `<desc>` describes it.
  */
-const getIsSvgParentRendered = (element: Element) => {
-  if (element.namespaceURI !== SVG_NAMESPACE) {
+const SVG_NAMING_CHILDREN = new Set(["desc", "title"])
+
+const getIsSvg = (node: Node): node is SVGElement =>
+  getIsElement(node) && node.namespaceURI === SVG_NAMESPACE
+
+/** An SVG `<desc>`, which describes its element and names nothing. */
+export const getIsSvgDescription = (element: Element) =>
+  getIsSvg(element) && element.localName === "desc"
+
+/**
+ * The extensions Chromium supports in `requiredExtensions`: the
+ * languages a `foreignObject` can hold.
+ */
+const SUPPORTED_EXTENSIONS = new Set([
+  "http://www.w3.org/1998/Math/MathML",
+  HTML_NAMESPACE,
+])
+
+/**
+ * Whether an SVG element's conditional attributes all hold:
+ * `requiredExtensions` lists only extensions the browser supports, and
+ * `systemLanguage` names the page's language or its primary subtag.
+ * One that is present and empty fails, as the SVG specification says.
+ */
+const getIsConditionMet = (element: Element) => {
+  const extensions = element.getAttribute(
+    "requiredExtensions",
+  )
+
+  if (extensions !== null) {
+    const listed = extensions.split(/\s+/).filter(Boolean)
+
+    if (
+      listed.length === 0 ||
+      !listed.every((extension) =>
+        SUPPORTED_EXTENSIONS.has(extension),
+      )
+    ) {
+      return false
+    }
+  }
+
+  const languages = element.getAttribute("systemLanguage")
+
+  if (languages === null) {
     return true
   }
 
-  if (element.localName === "title") {
-    const parent = element.parentElement
+  const language = (
+    element.ownerDocument.defaultView?.navigator.language ??
+    ""
+  ).toLowerCase()
 
-    return (
-      parent?.namespaceURI === SVG_NAMESPACE &&
-      parent.localName === "svg"
+  return languages
+    .split(",")
+    .map((tag) => tag.trim().toLowerCase())
+    .some(
+      (tag) =>
+        tag !== "" &&
+        (tag === language ||
+          language.startsWith(`${tag}-`)),
     )
+}
+
+/**
+ * The one child an SVG `<switch>` draws: its first child element that
+ * SVG draws whose conditional attributes all hold. Every other child,
+ * and all under it, is not drawn.
+ */
+const findSwitchBranch = (element: Element) =>
+  Array.from(element.children).find(
+    (child) =>
+      getIsSvg(child) &&
+      (SVG_CONTAINERS.has(child.localName) ||
+        SVG_GRAPHICS.has(child.localName)) &&
+      getIsConditionMet(child),
+  ) ?? null
+
+/**
+ * Whether an SVG element is drawn under `parent`, the element it
+ * renders under: a container, a text element, a shape, or an image; or
+ * the `<title>` or `<desc>` of one, which names or describes it. Any
+ * other, such as `defs`, `symbol`, `mask`, `use`, or an element SVG does
+ * not know, such as `slot`, is not drawn, and gives nothing: neither
+ * its text nor its own `aria-label`.
+ */
+const getIsSvgDrawn = (
+  element: SVGElement,
+  parent: Element | undefined,
+) =>
+  SVG_CONTAINERS.has(element.localName) ||
+  SVG_GRAPHICS.has(element.localName) ||
+  (SVG_NAMING_CHILDREN.has(element.localName) &&
+    parent !== undefined &&
+    getIsSvg(parent) &&
+    (SVG_CONTAINERS.has(parent.localName) ||
+      SVG_GRAPHICS.has(parent.localName)))
+
+/**
+ * Whether `child` renders under `parent`, as far as SVG decides: an SVG
+ * element draws what it holds only when it is a container or a text
+ * element; a `<switch>`, only its one branch; a `<title>` or `<desc>`,
+ * its own text, which names or describes its element; and any drawn
+ * element keeps its own `<title>` and `<desc>`. Any element of another
+ * namespace says nothing here.
+ */
+const getIsDrawnUnder = (child: Node, parent: Element) => {
+  if (!getIsSvg(parent)) {
+    return true
   }
 
-  return SVG_RENDERED_PARENTS.has(element.localName)
+  // A drawn element's title or description, whatever it draws: the
+  // child's own check asks whether the parent is drawn.
+  if (
+    getIsSvg(child) &&
+    SVG_NAMING_CHILDREN.has(child.localName)
+  ) {
+    return true
+  }
+
+  if (SVG_NAMING_CHILDREN.has(parent.localName)) {
+    return !getIsElement(child)
+  }
+
+  if (parent.localName === "switch") {
+    return child === findSwitchBranch(parent)
+  }
+
+  return SVG_CONTAINERS.has(parent.localName)
+}
+
+/**
+ * Whether SVG draws `node`, along the chain it renders under: each SVG
+ * element on it must be drawn, and each must draw what it holds down
+ * to `node`.
+ */
+const getIsSvgChainDrawn = (
+  node: Node,
+  elements: readonly Element[],
+) => {
+  let child: Node = node
+
+  for (const [index, element] of elements.entries()) {
+    if (element === node) {
+      continue
+    }
+
+    if (!getIsDrawnUnder(child, element)) {
+      return false
+    }
+
+    child = element
+
+    if (
+      getIsSvg(element) &&
+      !getIsSvgDrawn(element, elements[index + 1])
+    ) {
+      return false
+    }
+  }
+
+  return !getIsSvg(node) || getIsSvgDrawn(node, elements[1])
 }
 
 /**
@@ -414,9 +567,9 @@ const readStyle = (element: Element) => {
  *
  * - A node that is not on the page is never exposed: one taken out of
  *   its document, one in a removed frame, one that does not render,
- *   such as one under an SVG element outside any `<svg>` or under one
- *   whose children SVG does not render, and one under
- *   `data-agent-hidden`.
+ *   such as one under an SVG element outside any `<svg>`, one SVG does
+ *   not draw, such as an element it does not know, or a `<switch>`
+ *   branch it does not choose, and one under `data-agent-hidden`.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -453,12 +606,7 @@ export const getIsSourceExposed = (
       !elements ||
       elements.some(getIsAriaHidden) ||
       elements.some(getIsUnrenderedSvg) ||
-      // An element's own box is drawn by its parent; a text node's by
-      // the element that holds it.
-      (getIsElement(node)
-        ? elements.slice(1)
-        : elements
-      ).some((element) => !getIsSvgParentRendered(element))
+      !getIsSvgChainDrawn(node, elements)
     ) {
       return false
     }

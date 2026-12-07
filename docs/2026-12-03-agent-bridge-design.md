@@ -2124,7 +2124,22 @@ registers nothing.
      walk keeps its own stack, in the order a recursive walk reads and logs each node, so
      no depth exhausts the call stack; it reads 4,096 levels, as the chain walks do, below
      which a branch gives nothing and the name counts as hidden, while its siblings keep
-     their text. An excluded element is skipped before the depth is checked. Before, the read took the check mark's `✓` for hidden text,
+     their text. An excluded element is skipped before the depth is checked. The tenth
+     review found six more gaps. The end of a read now also asks each region for its shadow
+     roots again, and each element whose own root the read entered for that root again, so
+     a closed root attached during the read, which its region then names, makes the bridge
+     read again with that root. Whether SVG draws an element is checked before any name
+     source, so an SVG `slot`, `use`, `symbol`, `defs`, `mask`, `clipPath`, or `pattern`
+     gives nothing, its own `aria-label` included. SVG draws the children of `svg`, `g`,
+     `a`, `text`, `tspan`, `textPath`, and `foreignObject`, and of a `<switch>` only its
+     first container or graphic child whose `requiredExtensions` and `systemLanguage`
+     hold, as Chromium lays it out. A `<title>` or `<desc>` of any drawn SVG element is
+     read: a title gives its text as its parent's content, as Chromium's name of an SVG
+     `<a>` does, and a desc gives text only where a name points at it. A slot's own
+     `aria-label` or `title` is skipped on every path, an `aria-labelledby` target
+     included. The test helper that reads Chromium's name no longer marks the element with
+     an attribute, which page code can copy and text can spell: it resolves the element
+     itself through a temporary global, and reads one element at a time. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2306,7 +2321,18 @@ registers nothing.
      the old limit. `chromiumTextHelper.browser.test.ts` checks that the protocol helper
      throws, never names another element, when no element carries its probe exactly,
      though another attribute spells it; each probe is now a random UUID, and each search
-     hit's attributes are checked. All five fail against `4607ad4`. `Picker.test.tsx` checks that a `value` that matches no option
+     hit's attributes are checked. All five fail against `4607ad4`. `names.browser.test.ts`
+     checks a closed root attached during a read, which its region then names; seven SVG
+     elements SVG does not draw, each with its own `aria-label`; a `g role=img` named by
+     its title through `aria-labelledby`, an SVG `<a>` named by its title, and a `desc`
+     that gives text only where a name points at it; an HTML slot named through
+     `aria-labelledby`, with its own `aria-label`; and an SVG `<switch>`, whose drawn
+     branch Chromium's layout confirms. Each is compared with Chromium's own name where
+     Chromium gives one. `chromiumTextHelper.browser.test.ts` checks that the helper reads
+     the element itself when page code copies its attributes to an earlier element, and
+     when a text node spells its probe in a page too deep to send. `marksComposed.browser.test.ts`
+     now expects a region's roots to be read again at the end of a read. All 14 fail
+     against `6dbccaa`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

@@ -235,6 +235,37 @@ export const setReadRoots = (
  */
 export const getPassToken = (): object | null => log
 
+/** A number for each shadow root, so a list of them compares as text. */
+const rootIds = new WeakMap<ShadowRoot, number>()
+
+let nextRootId = 0
+
+const toRootId = (root: ShadowRoot) => {
+  const known = rootIds.get(root)
+
+  if (known !== undefined) {
+    return known
+  }
+
+  nextRootId += 1
+
+  rootIds.set(root, nextRootId)
+
+  return nextRootId
+}
+
+/** A list of shadow roots as text: the same roots, in order, give the same text. */
+export const toRootsKey = (roots: readonly ShadowRoot[]) =>
+  roots.map(toRootId).join(",")
+
+/** A set of shadow roots as text: the same roots, in any order, give the same text. */
+export const toRootSetKey = (
+  roots: readonly ShadowRoot[],
+) =>
+  [...new Set(roots.map(toRootId))]
+    .sort((one, other) => one - other)
+    .join(",")
+
 /** The running read's closed roots; none outside a read. */
 export const getReadRoots = (): readonly ShadowRoot[] =>
   log?.roots ?? []

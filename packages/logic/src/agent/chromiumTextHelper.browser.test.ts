@@ -62,3 +62,69 @@ test("a probe no element in the page carries exactly throws, though another attr
     "Correct",
   )
 })
+
+test("the element itself is read, though the page copies anything set on it to an earlier element", async () => {
+  const decoy = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  decoy.textContent = "Different element"
+
+  const subject = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  subject.textContent = "Correct"
+
+  // As a custom element might: each attribute set on the subject is
+  // copied to the decoy, which comes first in the document.
+  const observer = new MutationObserver((records) => {
+    for (const { attributeName } of records) {
+      if (attributeName) {
+        decoy.setAttribute(
+          attributeName,
+          subject.getAttribute(attributeName) ?? "",
+        )
+      }
+    }
+  })
+
+  observer.observe(subject, { attributes: true })
+
+  try {
+    expect((await readChromiumText(subject)).name).toBe(
+      "Correct",
+    )
+  } finally {
+    observer.disconnect()
+  }
+})
+
+test("the element itself is read in a page too deep to send, though a text node spells its probe", async () => {
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(
+    "1" as ReturnType<typeof crypto.randomUUID>,
+  )
+
+  document.body.append('[data-chromium-name-probe="1"]')
+
+  let current: Element = document.body
+    .appendChild(document.createElement("div"))
+    .attachShadow({ mode: "open" })
+    .appendChild(document.createElement("slot"))
+
+  for (let index = 0; index < 4200; index += 1) {
+    current = current.appendChild(
+      document.createElement("slot"),
+    )
+  }
+
+  const subject = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  subject.textContent = "Correct"
+
+  expect((await readChromiumText(subject)).name).toBe(
+    "Correct",
+  )
+})

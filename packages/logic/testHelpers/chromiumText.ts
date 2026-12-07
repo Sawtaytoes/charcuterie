@@ -18,206 +18,132 @@ declare module "vitest/browser" {
   }
 }
 
-type DomNode = {
-  attributes?: string[]
-  backendNodeId: number
-  children?: DomNode[]
-  contentDocument?: DomNode
-  shadowRoots?: DomNode[]
-}
-
 type AxNode = {
   backendDOMNodeId?: number
   description?: { value?: unknown }
   name?: { value?: unknown }
 }
 
-const PROBE = "data-chromium-name-probe"
+/**
+ * The window the protocol session evaluates in: the top one, which
+ * holds the test's frame. Tests run in a frame of the same origin.
+ */
+const getTopWindow = () => {
+  const top = window.top
 
-/** Finds the node that carries the probe attribute, in any frame. */
-const findProbed = (
-  node: DomNode,
-  probe: string,
-): DomNode | undefined => {
-  const attributes = node.attributes ?? []
+  if (!top) {
+    throw new Error("The test has no top window")
+  }
 
-  for (
-    let index = 0;
-    index < attributes.length;
-    index += 2
-  ) {
+  return top as Window & Record<string, unknown>
+}
+
+/**
+ * `element`'s backend node id, resolved from the element itself: it is
+ * put under a key unique to this call on the top window, the protocol
+ * evaluates that key to the object, and describes it. No attribute
+ * marks it and nothing is searched, so the page can neither copy nor
+ * spell its way to another element. The key is removed afterward.
+ */
+const findBackendNodeId = async (element: Element) => {
+  const session = cdp()
+
+  const top = getTopWindow()
+
+  const key = `__chromiumTextSubject_${crypto.randomUUID().replaceAll("-", "")}`
+
+  top[key] = element
+
+  try {
+    const { exceptionDetails, result } =
+      (await session.send("Runtime.evaluate", {
+        expression: `globalThis.${key}`,
+      })) as {
+        exceptionDetails?: unknown
+        result: { objectId?: string; subtype?: string }
+      }
+
     if (
-      attributes[index] === PROBE &&
-      attributes[index + 1] === probe
+      exceptionDetails !== undefined ||
+      result.subtype !== "node" ||
+      result.objectId === undefined
     ) {
-      return node
-    }
-  }
-
-  for (const child of [
-    ...(node.children ?? []),
-    ...(node.shadowRoots ?? []),
-    ...(node.contentDocument ? [node.contentDocument] : []),
-  ]) {
-    const found = findProbed(child, probe)
-
-    if (found) {
-      return found
-    }
-  }
-
-  return undefined
-}
-
-/** Whether a flat `[name, value, ...]` list has the probe, exactly. */
-const getHasProbe = (
-  attributes: readonly string[],
-  probe: string,
-) =>
-  attributes.some(
-    (name, index) =>
-      index % 2 === 0 &&
-      name === PROBE &&
-      attributes[index + 1] === probe,
-  )
-
-/**
- * The search's hits that carry the probe, exactly: a search matches
- * text anywhere, such as another attribute's value that spells the
- * selector, so each hit is checked before it is trusted.
- */
-const listProbedHits = async (
-  searchId: string,
-  resultCount: number,
-  probe: string,
-) => {
-  const session = cdp()
-
-  if (resultCount === 0) {
-    return []
-  }
-
-  const { nodeIds } = (await session.send(
-    "DOM.getSearchResults",
-    { fromIndex: 0, searchId, toIndex: resultCount },
-  )) as { nodeIds: number[] }
-
-  const hits: number[] = []
-
-  for (const nodeId of nodeIds) {
-    const { attributes } = (await session.send(
-      "DOM.getAttributes",
-      { nodeId },
-    )) as { attributes: string[] }
-
-    if (getHasProbe(attributes, probe)) {
-      hits.push(nodeId)
-    }
-  }
-
-  return hits
-}
-
-/**
- * The probed node's backend id. The whole document, serialized, finds
- * it in any frame or shadow root. Only when the protocol cannot send
- * it, as for a page thousands of levels deep, is the document searched
- * instead, and then exactly one hit must carry the probe. Either way,
- * no element, or more than one, throws: a name is never read from an
- * element that was not checked.
- */
-const findBackendNodeId = async (probe: string) => {
-  const session = cdp()
-
-  let root: DomNode | null = null
-
-  try {
-    ;({ root } = (await session.send("DOM.getDocument", {
-      depth: -1,
-      pierce: true,
-    })) as { root: DomNode })
-  } catch {
-    // Too deep to send: searched below.
-  }
-
-  if (root) {
-    const node = findProbed(root, probe)
-
-    if (!node) {
-      throw new Error("Chromium did not find the element")
-    }
-
-    return node.backendNodeId
-  }
-
-  await session.send("DOM.getDocument", { depth: 0 })
-
-  const { resultCount, searchId } = (await session.send(
-    "DOM.performSearch",
-    { query: `[${PROBE}="${probe}"]` },
-  )) as { resultCount: number; searchId: string }
-
-  try {
-    const hits = await listProbedHits(
-      searchId,
-      resultCount,
-      probe,
-    )
-
-    const [nodeId] = hits
-
-    if (hits.length !== 1 || nodeId === undefined) {
       throw new Error(
-        `Chromium found ${hits.length} probed elements`,
+        "Chromium did not resolve the element",
       )
     }
 
-    const { node } = (await session.send(
-      "DOM.describeNode",
-      { nodeId },
-    )) as { node: { backendNodeId: number } }
+    try {
+      const { node } = (await session.send(
+        "DOM.describeNode",
+        { objectId: result.objectId },
+      )) as { node: { backendNodeId: number } }
 
-    return node.backendNodeId
+      return node.backendNodeId
+    } finally {
+      // Best effort: the object may already be gone.
+      await session
+        .send("Runtime.releaseObject", {
+          objectId: result.objectId,
+        })
+        .catch(() => undefined)
+    }
   } finally {
-    await session.send("DOM.discardSearchResults", {
-      searchId,
-    })
+    delete top[key]
   }
 }
 
-/** Chromium's accessible name and description for `element`. */
-export const readChromiumText = async (
+/**
+ * Chromium's accessible name and description for `element`. Throws
+ * when the element is not in the document, when Chromium cannot
+ * resolve it, or when Chromium gives it no node in its accessibility
+ * tree: a name is never read from another element.
+ */
+export const readChromiumText = (
   element: Element,
 ): Promise<{ description: string; name: string }> => {
-  // Unique to this call, so no earlier probe, and no other text on the
-  // page, can match it.
-  const probe = crypto.randomUUID()
+  // One read at a time: concurrent reads in one page share the
+  // protocol session, and gave one element's name for another.
+  const read = queue.then(() => readOne(element))
 
-  element.setAttribute(PROBE, probe)
+  queue = read.catch(() => undefined)
 
-  try {
-    const session = cdp()
+  return read
+}
 
-    const backendNodeId = await findBackendNodeId(probe)
+let queue: Promise<unknown> = Promise.resolve()
 
-    const { nodes } = (await session.send(
-      "Accessibility.getPartialAXTree",
-      {
-        backendNodeId,
-        fetchRelatives: false,
-      },
-    )) as { nodes: AxNode[] }
+const readOne = async (
+  element: Element,
+): Promise<{ description: string; name: string }> => {
+  // A detached element has no place in the tree Chromium names.
+  if (!element.isConnected) {
+    throw new Error("The element is not in the document")
+  }
 
-    const own = nodes.find(
-      ({ backendDOMNodeId }) =>
-        backendDOMNodeId === backendNodeId,
+  const backendNodeId = await findBackendNodeId(element)
+
+  const { nodes } = (await cdp().send(
+    "Accessibility.getPartialAXTree",
+    {
+      backendNodeId,
+      fetchRelatives: false,
+    },
+  )) as { nodes: AxNode[] }
+
+  const own = nodes.find(
+    ({ backendDOMNodeId }) =>
+      backendDOMNodeId === backendNodeId,
+  )
+
+  if (!own) {
+    throw new Error(
+      "Chromium has no accessibility node for it",
     )
+  }
 
-    return {
-      description: String(own?.description?.value ?? ""),
-      name: String(own?.name?.value ?? ""),
-    }
-  } finally {
-    element.removeAttribute(PROBE)
+  return {
+    description: String(own.description?.value ?? ""),
+    name: String(own.name?.value ?? ""),
   }
 }

@@ -171,7 +171,7 @@ test("a composite's part in a closed root's hidden slot gives nothing once a reg
   expect(output).not.toMatch(/hidden-part-token/)
 })
 
-test("a region's roots are read once a read, before any other callback, and a throw withholds what is under it", () => {
+test("a region's roots are read first in a read, before any other callback, and once more at its end, and a throw withholds what is under it", () => {
   const { button, root } = mountSlotted("closed")
 
   root.innerHTML = "<slot></slot>"
@@ -231,10 +231,12 @@ test("a region's roots are read once a read, before any other callback, and a th
     { label: "Inside" },
   ])
 
+  // The last asks whether the region's roots changed during the read.
   expect(calls).toEqual([
     "roots",
     "outside.read",
     "inside.read",
+    "roots",
   ])
 
   isFailing = true

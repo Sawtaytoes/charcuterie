@@ -983,6 +983,203 @@ test("content hundreds or thousands of levels deep is read whole, as in Chromium
   ).toEqual({ hasHiddenText: false, text: "Prefix Save" })
 })
 
+test("a closed root attached during a read, which its region then names, makes the read run again with that root", () => {
+  const container = mount(`
+    <div id="option" role="option"><span id="wrapper">Draft</span></div>
+  `)
+
+  const option = find(container, "#option")
+
+  option.attachShadow({ mode: "open" }).innerHTML =
+    "<span>Save</span> <slot></slot>"
+
+  const roots: ShadowRoot[] = []
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const region = registry.registerRegion({
+    getShadowRoots: () => roots,
+  })
+
+  let isAttached = false
+
+  registry.register(
+    {
+      component: "Tabs",
+      getChoices: () => {
+        const { text } = readNameFromDom(option)
+
+        // After the name is read: the wrapper takes a closed root whose
+        // one slot is secret, and the region names it.
+        if (!isAttached) {
+          isAttached = true
+
+          const closed = find(
+            container,
+            "#wrapper",
+          ).attachShadow({
+            mode: "closed",
+          })
+
+          closed.innerHTML =
+            "<slot data-agent-secret></slot>"
+
+          roots.push(closed)
+        }
+
+        return [{ label: text, value: "save" }]
+      },
+      kind: "singlePicker",
+      label: "Sections",
+      ownership: "component",
+      read: () => "save",
+    },
+    { parent: region.node },
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  expect(JSON.stringify(bridge.snapshot())).not.toContain(
+    "Draft",
+  )
+
+  expect(bridge.snapshot()).toMatchObject([
+    { choices: [{ label: "Save" }] },
+  ])
+})
+
+test.each([
+  "slot",
+  "use",
+  "symbol",
+  "defs",
+  "mask",
+  "clipPath",
+  "pattern",
+])(
+  "an SVG %s, which SVG does not draw, gives nothing: neither its text nor its own aria-label, as in Chromium",
+  async (localName) => {
+    const { subject } = mountClosedOption({
+      hasForward: false,
+      hostContent: "",
+      optionRoot: `<svg><${localName} aria-label="Draft attribute"><text>Draft child</text></${localName}></svg> <span>Save</span>`,
+    })
+
+    expect(
+      find(subject.shadowRoot as ShadowRoot, "svg")
+        .firstElementChild?.localName,
+    ).toBe(localName)
+
+    expect(readNameFromDom(subject)).toEqual({
+      hasHiddenText: true,
+      text: "Save",
+    })
+
+    expect((await readChromiumText(subject)).name).toBe(
+      "Save",
+    )
+
+    expect(
+      JSON.stringify(
+        snapshotOneChoice(
+          () => readNameFromDom(subject).text,
+        ),
+      ),
+    ).not.toContain("Draft")
+  },
+)
+
+test("a drawn SVG element's title names it, and its desc names nothing unless a name points at it, as in Chromium", async () => {
+  const container = mount(`
+    <div role="listbox">
+      <div id="by-title" role="option" aria-labelledby="glyph"><svg><g role="img"><title id="glyph">Glyph</title><rect width="10" height="10"></rect></g></svg><span>Save</span></div>
+      <div id="with-desc" role="option"><svg><g><desc>Described</desc><rect width="10" height="10"></rect></g></svg> <span>Save</span></div>
+      <div id="by-desc" role="option" aria-labelledby="described"><svg><g><desc id="described">Described</desc><rect width="10" height="10"></rect></g></svg> <span>Other</span></div>
+    </div>
+    <svg><a id="link" href="#details"><title>Details</title><rect width="10" height="10"></rect></a></svg>
+  `)
+
+  for (const [selector, name] of [
+    ["#by-title", "Glyph"],
+    ["#link", "Details"],
+    ["#with-desc", "Save"],
+    ["#by-desc", "Described"],
+  ] as const) {
+    const element = find(container, selector)
+
+    expect([selector, readNameFromDom(element)]).toEqual([
+      selector,
+      { hasHiddenText: false, text: name },
+    ])
+
+    expect([
+      selector,
+      (await readChromiumText(element)).name,
+    ]).toEqual([selector, name])
+  }
+})
+
+test("an HTML slot named through aria-labelledby gives what it renders, never its own aria-label, as in Chromium", async () => {
+  const container = mount('<div id="host"></div>')
+
+  const root = find(container, "#host").attachShadow({
+    mode: "open",
+  })
+
+  root.innerHTML = `<button aria-labelledby="choice"><slot id="choice" aria-label="Slot label">Draft</slot></button>`
+
+  const button = find(root, "button")
+
+  expect(readNameFromDom(button)).toEqual({
+    hasHiddenText: false,
+    text: "Draft",
+  })
+
+  expect((await readChromiumText(button)).name).toBe(
+    "Draft",
+  )
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(() => readNameFromDom(button).text),
+    ),
+  ).not.toContain("Slot label")
+})
+
+test("an SVG switch draws only its first child whose conditions hold, as Chromium lays it out, and the others give nothing", () => {
+  const { subject } = mountClosedOption({
+    hasForward: false,
+    hostContent: "",
+    optionRoot: `<svg width="200" height="40"><switch><text id="language" systemLanguage="zz" aria-label="Draft label" y="20">Draft</text><text id="extension" requiredExtensions="" y="20">Draft</text><text id="public" y="20">Public</text><text id="after" y="20">Draft</text></switch></svg> <span>Save</span>`,
+  })
+
+  const root = subject.shadowRoot as ShadowRoot
+
+  // Chromium draws the one branch, and none of the others.
+  expect(
+    ["#language", "#extension", "#public", "#after"].map(
+      (selector) =>
+        find(root, selector).getBoundingClientRect().width >
+        0,
+    ),
+  ).toEqual([false, false, true, false])
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: true,
+    text: "Public Save",
+  })
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(
+        () => readNameFromDom(subject).text,
+      ),
+    ),
+  ).not.toContain("Draft")
+})
+
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
     <button id="subject" aria-labelledby="secret-name covered hidden-target"><span data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></span><span aria-hidden="true"><span id="covered">Covered</span></span><span id="hidden-target" hidden>Hidden target</span>Open record</button>

@@ -142,6 +142,7 @@ import {
   getIsNode,
   getIsShadowSlot,
   getIsSourceExposed,
+  getIsSvgDescription,
   getOwnRoot,
   listAncestorRoots,
   withAncestorRoots,
@@ -151,6 +152,7 @@ import {
   noteHiddenText,
   noteName,
   samplePage,
+  toRootsKey,
 } from "./marks.ts"
 import type { AgentName } from "./nameReader.ts"
 import {
@@ -561,6 +563,48 @@ type ContentFrame = {
 }
 
 /**
+ * The key an element's own shadow root is logged under, one for each
+ * set of roots a walk knows, since two walks that know different
+ * closed roots can each answer truly.
+ */
+const ownRootKeys = new WeakMap<object, object>()
+
+const NO_ROOTS = {}
+
+const toOwnRootKey = (roots: ShadowRoots) => {
+  const known = ownRootKeys.get(roots ?? NO_ROOTS)
+
+  if (known) {
+    return known
+  }
+
+  const key = {}
+
+  ownRootKeys.set(roots ?? NO_ROOTS, key)
+
+  return key
+}
+
+/**
+ * An element's own `aria-label` or `title`, logged as a source, or
+ * `""` for an HTML slot: a slot has no role, so no name of its own, on
+ * any path that names it; what it renders is its text.
+ */
+const readOwnAttribute = (
+  sources: Sources,
+  element: Element,
+  name: "aria-label" | "title",
+) => {
+  if (getIsHtmlSlot(element)) {
+    return ""
+  }
+
+  addAttribute(sources, element, name)
+
+  return element.getAttribute(name) ?? ""
+}
+
+/**
  * The first half of reading a node: a text node, an element whose
  * content gives nothing, or a line break is a piece now; any other
  * element is a frame whose children are read next.
@@ -594,7 +638,10 @@ const enterContent = (
 
   if (
     !getIsElement(node) ||
-    SKIPPED_ELEMENTS.has(node.localName)
+    SKIPPED_ELEMENTS.has(node.localName) ||
+    // An SVG `<desc>` describes its element, and names nothing, unless
+    // a name points at it.
+    (!isRoot && getIsSvgDescription(node))
   ) {
     return { hidden: "", shown: "" }
   }
@@ -656,6 +703,16 @@ const enterContent = (
       : walk
 
   const root = getOwnRoot(node, walk.exposure.roots)
+
+  // Which tree the element renders is checked again at the end of the
+  // read: a shadow root attached to it during the read renders other
+  // content, so the read runs again.
+  samplePage(
+    node,
+    toOwnRootKey(walk.exposure.roots),
+    root,
+    () => getOwnRoot(node, walk.exposure.roots) !== root,
+  )
 
   // A slot in a shadow tree renders its assigned nodes, one level, or
   // its fallback when none is assigned. A slot among them is read in
@@ -940,10 +997,10 @@ const listOwnLabels = (naming: Naming) =>
 const readTarget = (target: Element, walk: Walk): Piece => {
   walk.sources.elements.add(target)
 
-  addAttribute(walk.sources, target, "aria-label")
-
-  const ownLabel = (
-    target.getAttribute("aria-label") ?? ""
+  const ownLabel = readOwnAttribute(
+    walk.sources,
+    target,
+    "aria-label",
   ).trim()
 
   return ownLabel
@@ -984,12 +1041,10 @@ const noteEachSource = (
     note(readTarget(target, walk))
   }
 
-  addAttribute(sources, element, "aria-label")
-
   note(
     giveIfShown(
       element,
-      element.getAttribute("aria-label") ?? "",
+      readOwnAttribute(sources, element, "aria-label"),
       walk,
     ),
   )
@@ -1009,12 +1064,10 @@ const noteEachSource = (
 
   note(readContent(element, walk, true, 0))
 
-  addAttribute(sources, element, "title")
-
   note(
     giveIfShown(
       element,
-      element.getAttribute("title") ?? "",
+      readOwnAttribute(sources, element, "title"),
       walk,
     ),
   )
@@ -1179,15 +1232,13 @@ const walkName = (
     }
   }
 
-  addAttribute(sources, element, "aria-label")
-
   // The control's own label is a source like any other: a control in
   // a hidden region, or one no slot renders, gives no name.
   const ariaLabel = normalize(
     takeShown(
       giveIfShown(
         element,
-        element.getAttribute("aria-label") ?? "",
+        readOwnAttribute(sources, element, "aria-label"),
         walk,
       ),
       sources,
@@ -1268,9 +1319,11 @@ const walkName = (
 
 /** An element's own `title`, when it is shown, logged as a source. */
 const readTitle = (element: Element, walk: Walk) => {
-  addAttribute(walk.sources, element, "title")
-
-  const title = element.getAttribute("title") ?? ""
+  const title = readOwnAttribute(
+    walk.sources,
+    element,
+    "title",
+  )
 
   return getHasText(title)
     ? normalize(
@@ -1472,28 +1525,6 @@ const readName = (naming: Naming): AgentName => {
 
   return name
 }
-
-/** A number for each shadow root, so a list of them compares as text. */
-const rootIds = new WeakMap<ShadowRoot, number>()
-
-let nextRootId = 0
-
-const toRootId = (root: ShadowRoot) => {
-  const known = rootIds.get(root)
-
-  if (known !== undefined) {
-    return known
-  }
-
-  nextRootId += 1
-
-  rootIds.set(root, nextRootId)
-
-  return nextRootId
-}
-
-const toRootsKey = (roots: readonly ShadowRoot[]) =>
-  roots.map(toRootId).join(",")
 
 /** The key `readRootsFor` logs each element's roots under. */
 const ANCESTOR_ROOTS = {}

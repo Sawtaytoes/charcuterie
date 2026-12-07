@@ -47,12 +47,16 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   such as a selected option's `aria-hidden` check mark. Every name read now knows each shadow
   root above the element, closed ones included, so a slot's `aria-hidden`,
   `data-agent-hidden`, or `data-agent-secret` hides what it forwards into the element, and a
-  slot's display sets words apart, as Chromium's name does; a slot's own `aria-label` does
-  not stand for what it renders. The end of a read checks that each element it named still
-  sits in the same shadow roots, so one moved into another closed root is read again there.
-  Only an HTML `<slot>` forwards; under SVG, text renders only below `svg`, `g`, `a`,
-  `switch`, `text`, `tspan`, `textPath`, `foreignObject`, and an `<svg>`'s own `<title>`, and
-  an SVG element outside any `<svg>` renders nothing. The content walk keeps its own stack,
+  slot's display sets words apart, as Chromium's name does; a slot's own `aria-label` or
+  `title` never stands for what it renders, by any route. The end of a read checks that each
+  element it named still sits in the same shadow roots, and asks each region for its roots
+  again, so an element moved into another closed root, or a closed root attached during the
+  read, is read again. Only an HTML `<slot>` forwards. Under SVG, only what SVG draws gives a
+  name, its own `aria-label` included: the children of `svg`, `g`, `a`, `text`, `tspan`,
+  `textPath`, and `foreignObject`; of a `<switch>`, only its first child whose
+  `requiredExtensions` and `systemLanguage` hold; and a drawn element's `<title>` and
+  `<desc>`, where a desc gives text only when a name points at it. An SVG element outside any
+  `<svg>` renders nothing. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
