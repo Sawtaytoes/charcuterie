@@ -1,16 +1,23 @@
 /**
  * The opt-out path, measured through React's public API. Every hook
- * is wrapped so each call is recorded by name, and `useEffect` and
- * `useLayoutEffect` also count each run of an effect's callback. React
- * runs a callback again only when its dependencies change, so the runs
- * are the work a re-render costs, and the hook list shows any hook,
- * with its state or allocation, that the seam adds.
+ * call is recorded by name, and `useEffect` and `useLayoutEffect`
+ * also count each run of an effect's callback. React runs a callback
+ * again only when its dependencies change, so the runs are the work a
+ * re-render costs, and the hook list shows any hook, with its state or
+ * allocation, that the seam adds.
  */
 
 import type { ComponentType, ReactNode } from "react"
+import * as React from "react"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeEach, expect, test, vi } from "vitest"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "vitest"
 
 import { createAgentRegistry } from "../createAgentRegistry.ts"
 import type { AgentRegistry } from "../types.ts"
@@ -24,59 +31,132 @@ import {
   useNativeAgentControl,
 } from "./index.ts"
 
-const recorded = vi.hoisted(() => ({
+const recorded = {
   effectRuns: 0,
   hooks: [] as string[],
-}))
+}
 
-vi.mock("react", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("react")>()
+/**
+ * How the hooks are recorded: through the dispatcher React itself
+ * calls, with no module mock.
+ *
+ * Every public hook (`useContext`, `useRef`, ...) forwards to the
+ * dispatcher in `H` on React's shared internals, and react-dom sets
+ * that field before it renders each component. An accessor on `H`
+ * hands React a wrapper of whatever dispatcher it sets, so each hook
+ * call from any module is seen by name, whichever specifier the
+ * module used to reach React.
+ *
+ * A `vi.mock("react")` is not the same. It replaces one module id,
+ * and on a cold Vite dependency cache the seam's own `react` import
+ * sometimes resolved to a different one, so the mock never applied
+ * and the run recorded nothing.
+ */
+const recordedHookNames = [
+  "useCallback",
+  "useContext",
+  "useEffect",
+  "useId",
+  "useLayoutEffect",
+  "useMemo",
+  "useReducer",
+  "useRef",
+  "useState",
+  "useSyncExternalStore",
+] as const
 
-  const named =
-    <Hook extends (...args: never[]) => unknown>(
-      name: string,
-      hook: Hook,
-    ) =>
-    (...args: Parameters<Hook>) => {
-      recorded.hooks.push(name)
+type Dispatcher = Record<string, unknown>
 
-      return hook(...args)
+type Internals = { H: Dispatcher | null }
+
+const internals = (
+  React as unknown as Record<string, Internals>
+)
+  .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+
+const wrappers = new WeakMap<Dispatcher, Dispatcher>()
+
+const wrapped = new WeakSet<Dispatcher>()
+
+const wrapDispatcher = (dispatcher: Dispatcher) => {
+  if (wrapped.has(dispatcher)) {
+    return dispatcher
+  }
+
+  const existing = wrappers.get(dispatcher)
+
+  if (existing) {
+    return existing
+  }
+
+  const wrapper: Dispatcher = { ...dispatcher }
+
+  for (const name of recordedHookNames) {
+    const hook = dispatcher[name] as
+      | ((...args: unknown[]) => unknown)
+      | undefined
+
+    if (!hook) {
+      continue
     }
 
-  const counted =
-    (
-      name: string,
-      useAnyEffect: typeof actual.useEffect,
-    ): typeof actual.useEffect =>
-    (effect, dependencies) => {
+    const isEffect =
+      name === "useEffect" || name === "useLayoutEffect"
+
+    wrapper[name] = (...args: unknown[]) => {
       recorded.hooks.push(name)
 
-      return useAnyEffect(() => {
+      if (!isEffect) {
+        return hook(...args)
+      }
+
+      // React runs a callback again only when its dependencies change,
+      // so counting each run counts the work a re-render costs.
+      const [effect, dependencies] = args as [
+        () => unknown,
+        unknown,
+      ]
+
+      return hook(() => {
         recorded.effectRuns += 1
 
         return effect()
       }, dependencies)
     }
+  }
 
-  return {
-    ...actual,
-    useCallback: named("useCallback", actual.useCallback),
-    useContext: named("useContext", actual.useContext),
-    useEffect: counted("useEffect", actual.useEffect),
-    useId: named("useId", actual.useId),
-    useLayoutEffect: counted(
-      "useLayoutEffect",
-      actual.useLayoutEffect,
-    ),
-    useMemo: named("useMemo", actual.useMemo),
-    useReducer: named("useReducer", actual.useReducer),
-    useRef: named("useRef", actual.useRef),
-    useState: named("useState", actual.useState),
-    useSyncExternalStore: named(
-      "useSyncExternalStore",
-      actual.useSyncExternalStore,
-    ),
+  wrappers.set(dispatcher, wrapper)
+
+  wrapped.add(wrapper)
+
+  return wrapper
+}
+
+const originalDescriptor = Object.getOwnPropertyDescriptor(
+  internals,
+  "H",
+)
+
+beforeAll(() => {
+  let current = internals.H
+
+  Object.defineProperty(internals, "H", {
+    configurable: true,
+    enumerable: true,
+    get: () => current,
+    set: (dispatcher: Dispatcher | null) => {
+      current = dispatcher && wrapDispatcher(dispatcher)
+    },
+  })
+})
+
+afterAll(() => {
+  if (originalDescriptor) {
+    Object.defineProperty(
+      internals,
+      "H",
+      originalDescriptor,
+    )
   }
 })
 
