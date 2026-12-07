@@ -138,10 +138,12 @@ import {
   getComposedChain,
   getIsControlNameable,
   getIsElement,
+  getIsHtmlSlot,
   getIsNode,
   getIsShadowSlot,
   getIsSourceExposed,
   getOwnRoot,
+  listAncestorRoots,
   withAncestorRoots,
 } from "./composedTree.ts"
 import {
@@ -159,13 +161,12 @@ import {
 const TEXT_NODE = 3
 
 /**
- * How many levels the content walk, which recurses once a level, reads
- * below where it starts: far deeper than any control's content, and
- * well inside the call stack, which a walk thousands of levels deep,
- * such as one through thousands of nested slots, would exhaust. Past
- * it, a branch gives nothing and the name counts as hidden.
+ * How many levels the content walk reads below where it starts, as
+ * deep as the composed-chain walks go: far deeper than any page. Past
+ * it, as through thousands of nested slots, a branch gives nothing and
+ * the name counts as hidden.
  */
-const DEPTH_LIMIT = 512
+const DEPTH_LIMIT = 4096
 
 /** Elements whose text is never shown as text. */
 const SKIPPED_ELEMENTS = new Set([
@@ -541,21 +542,44 @@ type Walk = {
   sources: Sources
 }
 
+/** An element whose content the walk reads, child by child. */
+type ContentFrame = {
+  /** How each child is walked. */
+  childWalk: Walk
+  /** What renders under the element, in order. */
+  children: readonly Node[]
+  depth: number
+  display: string | undefined
+  /** The next child to read. */
+  index: number
+  isUndisplayed: boolean
+  /** The element's own label, which stands for its content. */
+  labelled: Piece[]
+  /** Each child's piece, as it is read. */
+  pieces: Piece[]
+  walk: Walk
+}
+
 /**
- * The shown text of a node's rendered content. Pieces join as they
- * render: an element that is not inline is set apart by spaces, as a
- * browser's name computation does.
+ * The first half of reading a node: a text node, an element whose
+ * content gives nothing, or a line break is a piece now; any other
+ * element is a frame whose children are read next.
  */
-const readContent = (
+const enterContent = (
   node: Node,
   walk: Walk,
   isRoot: boolean,
   depth: number,
-): Piece => {
-  // Deeper than the limit, as thousands of nested slots are: this
-  // branch alone gives nothing, and the name counts as hidden. Its
-  // siblings are still read, and no text of it is kept, so nothing
-  // else is withheld for it.
+): ContentFrame | Piece => {
+  // An excluded element gives nothing, before anything else is
+  // decided, so a limit below it never makes the name hidden.
+  if (getIsElement(node) && walk.excluded.includes(node)) {
+    return { hidden: "", shown: "" }
+  }
+
+  // Deeper than the limit: this branch alone gives nothing, and the
+  // name counts as hidden. Its siblings are still read, and no text of
+  // it is kept, so nothing else is withheld for it.
   if (depth > DEPTH_LIMIT) {
     walk.sources.hasHiddenText = true
 
@@ -570,7 +594,6 @@ const readContent = (
 
   if (
     !getIsElement(node) ||
-    walk.excluded.includes(node) ||
     SKIPPED_ELEMENTS.has(node.localName)
   ) {
     return { hidden: "", shown: "" }
@@ -583,9 +606,10 @@ const readContent = (
     return giveIfShown(node, " ", walk)
   }
 
-  // A descendant's own label stands for its content.
+  // A descendant's own label stands for its content. A slot has no
+  // role, so it has no label of its own: what it renders is its text.
   const ownLabel =
-    isRoot || walk.isTextOnly
+    isRoot || walk.isTextOnly || getIsHtmlSlot(node)
       ? null
       : getHasText(node.getAttribute("aria-label"))
         ? "aria-label"
@@ -642,19 +666,33 @@ const readContent = (
     ? node.assignedNodes()
     : []
 
-  // What renders: a shadow root's tree, a slot's assigned nodes or its
-  // fallback, or the children.
-  const children =
-    assigned.length > 0
-      ? assigned
-      : Array.from((root ?? node).childNodes)
+  return {
+    childWalk,
+    // What renders: a shadow root's tree, a slot's assigned nodes or
+    // its fallback, or the children.
+    children:
+      assigned.length > 0
+        ? assigned
+        : Array.from((root ?? node).childNodes),
+    depth,
+    display,
+    index: 0,
+    isUndisplayed,
+    labelled,
+    pieces: [],
+    walk,
+  }
+}
 
-  const content = joinPieces(
-    children.map((child) =>
-      readContent(child, childWalk, false, depth + 1),
-    ),
-    "",
-  )
+/** The second half of reading an element, once each child is read. */
+const leaveContent = ({
+  display,
+  isUndisplayed,
+  labelled,
+  pieces,
+  walk,
+}: ContentFrame): Piece => {
+  const content = joinPieces(pieces, "")
 
   // A labelled element's attribute and its rendered text are two
   // phrases, and the page can repeat either: each is kept on its own,
@@ -698,6 +736,69 @@ const readContent = (
   return {
     hidden: ` ${hidden} `,
     shown: isUndisplayed ? shown : ` ${shown} `,
+  }
+}
+
+/**
+ * The shown text of a node's rendered content. Pieces join as they
+ * render: an element that is not inline is set apart by spaces, as a
+ * browser's name computation does. The walk keeps its own stack, in
+ * the order a recursive walk would read and log each node, so no
+ * depth of content exhausts the call stack; `DEPTH_LIMIT` bounds it.
+ */
+const readContent = (
+  node: Node,
+  walk: Walk,
+  isRoot: boolean,
+  depth: number,
+): Piece => {
+  const first = enterContent(node, walk, isRoot, depth)
+
+  if (!("children" in first)) {
+    return first
+  }
+
+  const stack: ContentFrame[] = [first]
+
+  for (;;) {
+    const frame = stack.at(-1)
+
+    if (!frame) {
+      throw new Error("The content walk lost its frame.")
+    }
+
+    const child = frame.children[frame.index]
+
+    if (child !== undefined) {
+      frame.index += 1
+
+      const entered = enterContent(
+        child,
+        frame.childWalk,
+        false,
+        frame.depth + 1,
+      )
+
+      if ("children" in entered) {
+        stack.push(entered)
+      } else {
+        frame.pieces.push(entered)
+      }
+
+      continue
+    }
+
+    stack.pop()
+
+    const piece = leaveContent(frame)
+
+    const parent = stack.at(-1)
+
+    if (!parent) {
+      return piece
+    }
+
+    parent.pieces.push(piece)
   }
 }
 
@@ -1372,6 +1473,54 @@ const readName = (naming: Naming): AgentName => {
   return name
 }
 
+/** A number for each shadow root, so a list of them compares as text. */
+const rootIds = new WeakMap<ShadowRoot, number>()
+
+let nextRootId = 0
+
+const toRootId = (root: ShadowRoot) => {
+  const known = rootIds.get(root)
+
+  if (known !== undefined) {
+    return known
+  }
+
+  nextRootId += 1
+
+  rootIds.set(root, nextRootId)
+
+  return nextRootId
+}
+
+const toRootsKey = (roots: readonly ShadowRoot[]) =>
+  roots.map(toRootId).join(",")
+
+/** The key `readRootsFor` logs each element's roots under. */
+const ANCESTOR_ROOTS = {}
+
+/**
+ * The roots a read of `elements` uses: the read's own, and each shadow
+ * root above every element, closed ones included. Each element's roots
+ * are logged, so the end of the read checks that it sits in the same
+ * ones: an element moved into another closed root during the read is
+ * read again, with that root's slots and marks, and never judged by
+ * the roots it left.
+ */
+const readRootsFor = (...elements: readonly Element[]) => {
+  for (const element of elements) {
+    const key = toRootsKey(listAncestorRoots(element))
+
+    samplePage(
+      element,
+      ANCESTOR_ROOTS,
+      key,
+      () => toRootsKey(listAncestorRoots(element)) !== key,
+    )
+  }
+
+  return withAncestorRoots(getReadRoots(), ...elements)
+}
+
 const getIsDomElement = (
   value: unknown,
 ): value is Element =>
@@ -1397,7 +1546,7 @@ export const readNameFromDom = (
     return UNKNOWN_NAME
   }
 
-  const roots = withAncestorRoots(getReadRoots(), element)
+  const roots = readRootsFor(element)
 
   const isExcluding =
     excluding !== undefined &&
@@ -1433,11 +1582,7 @@ export const readControlText = (
     return UNKNOWN_NAME
   }
 
-  const roots = withAncestorRoots(
-    getReadRoots(),
-    control,
-    source,
-  )
+  const roots = readRootsFor(control, source)
 
   if (source === control) {
     return readName({
@@ -1606,7 +1751,7 @@ const keepFragments = (
     return
   }
 
-  const roots = withAncestorRoots(getReadRoots(), element)
+  const roots = readRootsFor(element)
 
   const sources = createSources()
 

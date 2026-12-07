@@ -82,29 +82,40 @@ export const withAncestorRoots = (
   const found = new Set(roots ?? [])
 
   for (const element of elements) {
-    let root: Node = element.getRootNode()
-
-    for (
-      let depth = 0;
-      root.nodeType === DOCUMENT_FRAGMENT_NODE &&
-      depth < DEPTH_LIMIT;
-      depth += 1
-    ) {
-      const { host } = root as ShadowRoot
-
-      if (!host) {
-        break
-      }
-
-      found.add(root as ShadowRoot)
-
-      root = host.getRootNode()
+    for (const root of listAncestorRoots(element)) {
+      found.add(root)
     }
   }
 
   return found.size === (roots?.length ?? 0)
     ? roots
     : [...found]
+}
+
+/** Each shadow root `element` sits in, closed ones included, innermost first. */
+export const listAncestorRoots = (element: Element) => {
+  const found: ShadowRoot[] = []
+
+  let root: Node = element.getRootNode()
+
+  for (
+    let depth = 0;
+    root.nodeType === DOCUMENT_FRAGMENT_NODE &&
+    depth < DEPTH_LIMIT;
+    depth += 1
+  ) {
+    const { host } = root as ShadowRoot
+
+    if (!host) {
+      break
+    }
+
+    found.push(root as ShadowRoot)
+
+    root = host.getRootNode()
+  }
+
+  return found
 }
 
 /** An element's own shadow root: an open one, or a closed one in `roots`. */
@@ -300,6 +311,46 @@ const getIsUnrenderedSvg = (element: Element) =>
   (element as SVGElement).ownerSVGElement === null
 
 /**
+ * The SVG elements whose children render, by the SVG specification:
+ * the containers that draw what they hold, and the text content
+ * elements. Under any other, such as `defs`, `symbol`, `mask`, or an
+ * element SVG does not know, such as `slot`, nothing renders.
+ */
+const SVG_RENDERED_PARENTS = new Set([
+  "a",
+  "foreignObject",
+  "g",
+  "svg",
+  "switch",
+  "text",
+  "textPath",
+  "tspan",
+])
+
+/**
+ * Whether what `element` holds renders, for an SVG element: only under
+ * the elements above, and an `<svg>`'s own `<title>`, which names it,
+ * as Chromium's name reads it. Any element of another namespace says
+ * nothing here.
+ */
+const getIsSvgParentRendered = (element: Element) => {
+  if (element.namespaceURI !== SVG_NAMESPACE) {
+    return true
+  }
+
+  if (element.localName === "title") {
+    const parent = element.parentElement
+
+    return (
+      parent?.namespaceURI === SVG_NAMESPACE &&
+      parent.localName === "svg"
+    )
+  }
+
+  return SVG_RENDERED_PARENTS.has(element.localName)
+}
+
+/**
  * The element at each document boundary: the start, and each frame
  * element above it. Computed `visibility` inherits within a document
  * only, so each one is read.
@@ -363,8 +414,9 @@ const readStyle = (element: Element) => {
  *
  * - A node that is not on the page is never exposed: one taken out of
  *   its document, one in a removed frame, one that does not render,
- *   such as one under an SVG element outside any `<svg>`, and one
- *   under `data-agent-hidden`.
+ *   such as one under an SVG element outside any `<svg>` or under one
+ *   whose children SVG does not render, and one under
+ *   `data-agent-hidden`.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -400,7 +452,13 @@ export const getIsSourceExposed = (
     if (
       !elements ||
       elements.some(getIsAriaHidden) ||
-      elements.some(getIsUnrenderedSvg)
+      elements.some(getIsUnrenderedSvg) ||
+      // An element's own box is drawn by its parent; a text node's by
+      // the element that holds it.
+      (getIsElement(node)
+        ? elements.slice(1)
+        : elements
+      ).some((element) => !getIsSvgParentRendered(element))
     ) {
       return false
     }

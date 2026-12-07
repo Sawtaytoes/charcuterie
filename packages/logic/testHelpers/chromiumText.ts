@@ -69,24 +69,78 @@ const findProbed = (
   return undefined
 }
 
+/** Whether a flat `[name, value, ...]` list has the probe, exactly. */
+const getHasProbe = (
+  attributes: readonly string[],
+  probe: string,
+) =>
+  attributes.some(
+    (name, index) =>
+      index % 2 === 0 &&
+      name === PROBE &&
+      attributes[index + 1] === probe,
+  )
+
+/**
+ * The search's hits that carry the probe, exactly: a search matches
+ * text anywhere, such as another attribute's value that spells the
+ * selector, so each hit is checked before it is trusted.
+ */
+const listProbedHits = async (
+  searchId: string,
+  resultCount: number,
+  probe: string,
+) => {
+  const session = cdp()
+
+  if (resultCount === 0) {
+    return []
+  }
+
+  const { nodeIds } = (await session.send(
+    "DOM.getSearchResults",
+    { fromIndex: 0, searchId, toIndex: resultCount },
+  )) as { nodeIds: number[] }
+
+  const hits: number[] = []
+
+  for (const nodeId of nodeIds) {
+    const { attributes } = (await session.send(
+      "DOM.getAttributes",
+      { nodeId },
+    )) as { attributes: string[] }
+
+    if (getHasProbe(attributes, probe)) {
+      hits.push(nodeId)
+    }
+  }
+
+  return hits
+}
+
 /**
  * The probed node's backend id. The whole document, serialized, finds
- * it in any frame or shadow root; when that fails, as for a page
- * deeper than the protocol can serialize, such as thousands of nested
- * slots, the document is searched instead.
+ * it in any frame or shadow root. Only when the protocol cannot send
+ * it, as for a page thousands of levels deep, is the document searched
+ * instead, and then exactly one hit must carry the probe. Either way,
+ * no element, or more than one, throws: a name is never read from an
+ * element that was not checked.
  */
 const findBackendNodeId = async (probe: string) => {
   const session = cdp()
 
-  try {
-    const { root } = (await session.send(
-      "DOM.getDocument",
-      {
-        depth: -1,
-        pierce: true,
-      },
-    )) as { root: DomNode }
+  let root: DomNode | null = null
 
+  try {
+    ;({ root } = (await session.send("DOM.getDocument", {
+      depth: -1,
+      pierce: true,
+    })) as { root: DomNode })
+  } catch {
+    // Too deep to send: searched below.
+  }
+
+  if (root) {
     const node = findProbed(root, probe)
 
     if (!node) {
@@ -94,8 +148,6 @@ const findBackendNodeId = async (probe: string) => {
     }
 
     return node.backendNodeId
-  } catch {
-    // Searched below, which also fails when no element is probed.
   }
 
   await session.send("DOM.getDocument", { depth: 0 })
@@ -106,25 +158,23 @@ const findBackendNodeId = async (probe: string) => {
   )) as { resultCount: number; searchId: string }
 
   try {
-    if (resultCount !== 1) {
+    const hits = await listProbedHits(
+      searchId,
+      resultCount,
+      probe,
+    )
+
+    const [nodeId] = hits
+
+    if (hits.length !== 1 || nodeId === undefined) {
       throw new Error(
-        `Chromium found ${resultCount} probed elements`,
+        `Chromium found ${hits.length} probed elements`,
       )
     }
 
-    const {
-      nodeIds: [nodeId],
-    } = (await session.send("DOM.getSearchResults", {
-      fromIndex: 0,
-      searchId,
-      toIndex: 1,
-    })) as { nodeIds: number[] }
-
     const { node } = (await session.send(
       "DOM.describeNode",
-      {
-        nodeId,
-      },
+      { nodeId },
     )) as { node: { backendNodeId: number } }
 
     return node.backendNodeId
@@ -135,15 +185,13 @@ const findBackendNodeId = async (probe: string) => {
   }
 }
 
-let probes = 0
-
 /** Chromium's accessible name and description for `element`. */
 export const readChromiumText = async (
   element: Element,
 ): Promise<{ description: string; name: string }> => {
-  probes += 1
-
-  const probe = String(probes)
+  // Unique to this call, so no earlier probe, and no other text on the
+  // page, can match it.
+  const probe = crypto.randomUUID()
 
   element.setAttribute(PROBE, probe)
 

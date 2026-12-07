@@ -2109,11 +2109,22 @@ registers nothing.
      tree is in one of those or in a tree below the element. So a forwarded node's chain
      passes through each slot, and a slot's `aria-hidden`, `data-agent-hidden`, or
      `data-agent-secret` covers what it forwards, and an element assigned through a closed
-     root above counts as inside. The content walk reads at most 512 levels, below which a
-     branch gives nothing and the name counts as hidden, while its siblings keep their text:
-     the walk recurses once a level, and the call stack ran out near 2,000. Only an HTML
-     `<slot>`, in any realm, forwards; an SVG element named `slot` is an ordinary element,
-     and an SVG element outside any `<svg>` renders nothing. Before, the read took the check mark's `✓` for hidden text,
+     root above counts as inside. Only an HTML `<slot>`, in any realm, forwards; an SVG
+     element named `slot` is an ordinary element, and an SVG element outside any `<svg>`
+     renders nothing. The ninth review found five more gaps. The roots a read adds are now
+     logged for each element it names, and the end of the read checks them again from the
+     DOM, so an element moved into another closed root during the read is read again in
+     that root, never judged by the roots it left. Under SVG, text renders only below the
+     elements whose children SVG draws, `svg`, `g`, `a`, `switch`, `text`, `tspan`,
+     `textPath`, and `foreignObject`, and below an `<svg>`'s own `<title>`, which names it
+     in Chromium too; a source under any other SVG element, such as an unknown `slot`, is
+     hidden. Chromium's name leaves out most SVG content, `<text>` included, so the engine
+     keeps reading what SVG draws there and differs from Chromium on purpose. A slot's own
+     `aria-label` does not stand for what it renders, since a slot has no role. The content
+     walk keeps its own stack, in the order a recursive walk reads and logs each node, so
+     no depth exhausts the call stack; it reads 4,096 levels, as the chain walks do, below
+     which a branch gives nothing and the name counts as hidden, while its siblings keep
+     their text. An excluded element is skipped before the depth is checked. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2288,7 +2299,14 @@ registers nothing.
      fallback slot, with an inline one beside them; and an SVG element named `slot`. Each is
      compared with Chromium's own name, through the DevTools protocol, where Chromium gives
      one; the protocol's helper now searches for an element when the document is too deep
-     to send whole. All eight fail against `f1e4271`. `Picker.test.tsx` checks that a `value` that matches no option
+     to send whole. All eight fail against `f1e4271`. It checks an option moved into
+     another closed root during a read; an SVG `slot` inside an `<svg>`, beside text,
+     `foreignObject` content, and an `<svg>`'s title that still read; a slot's own
+     `aria-label`; and 512 and 4,000 nested spans, with an excluded innermost span past
+     the old limit. `chromiumTextHelper.browser.test.ts` checks that the protocol helper
+     throws, never names another element, when no element carries its probe exactly,
+     though another attribute spells it; each probe is now a random UUID, and each search
+     hit's attributes are checked. All five fail against `4607ad4`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

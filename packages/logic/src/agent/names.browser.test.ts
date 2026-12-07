@@ -805,6 +805,184 @@ test("an SVG element named slot, assigned to a slot, is read as an ordinary elem
   ).not.toContain("draft")
 })
 
+test("an option moved into another closed root during a read is read again in that root, and is never judged by the roots it left", () => {
+  const container = mount(`
+    <div id="host-a">Draft</div>
+    <div id="host-b">Draft</div>
+  `)
+
+  const rootA = find(container, "#host-a").attachShadow({
+    mode: "closed",
+  })
+
+  // The replacement slot takes host A's text once the option leaves.
+  rootA.innerHTML = `<div role="listbox"><div id="subject" role="option"><slot id="forward"></slot></div></div><slot id="replacement"></slot>`
+
+  const rootB = find(container, "#host-b").attachShadow({
+    mode: "closed",
+  })
+
+  rootB.innerHTML = `<div id="list-b" role="listbox"></div>`
+
+  const subject = find(rootA, "#subject")
+
+  subject.attachShadow({ mode: "open" }).innerHTML =
+    "<slot></slot><span>Save</span>"
+
+  expect(readNameFromDom(subject).text).toBe("Draft Save")
+
+  let isMoved = false
+
+  const snapshot = snapshotOneChoice(() => {
+    const { text } = readNameFromDom(subject)
+
+    // After the name is read: the option, with its forwarding slot,
+    // moves into root B, where that slot is secret.
+    if (!isMoved) {
+      isMoved = true
+
+      find(subject, "#forward").setAttribute(
+        "data-agent-secret",
+        "",
+      )
+
+      find(rootB, "#list-b").append(subject)
+    }
+
+    return text
+  })
+
+  expect(JSON.stringify(snapshot)).not.toContain("Draft")
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+})
+
+test("under an svg, only SVG elements whose children render give text: a slot inside one gives none, as in Chromium, while text, foreignObject content, and the svg's title still read", async () => {
+  const { subject: underSlot } = mountClosedOption({
+    hasForward: false,
+    hostContent: "",
+    optionRoot:
+      "<svg><slot><text>Draft</text></slot></svg><span>Save</span>",
+  })
+
+  expect(readNameFromDom(underSlot)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+
+  expect((await readChromiumText(underSlot)).name).toBe(
+    "Save",
+  )
+
+  expect(
+    JSON.stringify(
+      snapshotOneChoice(
+        () => readNameFromDom(underSlot).text,
+      ),
+    ),
+  ).not.toContain("Draft")
+
+  // Its title names the svg, in both.
+  const titled = mountClosedOption({
+    hasForward: false,
+    hostContent: "",
+    optionRoot:
+      "<svg><title>Close</title></svg> <span>Save</span>",
+  }).subject
+
+  expect(readNameFromDom(titled)).toEqual({
+    hasHiddenText: false,
+    text: "Close Save",
+  })
+
+  expect((await readChromiumText(titled)).name).toBe(
+    "Close Save",
+  )
+
+  // Text and foreignObject content render, slotted in too.
+  const { subject: drawn } = mountClosedOption({
+    hostContent: "Slotted",
+    optionRoot:
+      "<svg><g><text>Drawn</text></g><foreignObject><slot></slot></foreignObject></svg><span>Save</span>",
+  })
+
+  expect(readNameFromDom(drawn)).toEqual({
+    hasHiddenText: false,
+    text: "Drawn Slotted Save",
+  })
+})
+
+test("a slot's own aria-label does not stand for what it renders, as in Chromium", async () => {
+  const { subject } = mountClosedOption({
+    hasForward: false,
+    hostContent: "",
+    optionRoot:
+      '<slot><slot aria-label="Slot label">Draft</slot></slot><span>Save</span>',
+  })
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: false,
+    text: "Draft Save",
+  })
+
+  expect((await readChromiumText(subject)).name).toBe(
+    "Draft Save",
+  )
+})
+
+/**
+ * A button holding `Prefix`, `count` nested spans around `Deep`, and
+ * `Save`, with the innermost span.
+ */
+const mountNestedSpans = (count: number) => {
+  const button = mount("<button>Prefix </button>")
+    .firstElementChild as HTMLButtonElement
+
+  let current: Element = button
+
+  for (let index = 0; index < count; index += 1) {
+    current = current.appendChild(
+      document.createElement("span"),
+    )
+  }
+
+  current.append("Deep")
+
+  button.append(" Save")
+
+  return { button, innermost: current }
+}
+
+test("content hundreds or thousands of levels deep is read whole, as in Chromium, and an excluded element past an old limit makes nothing hidden", async () => {
+  const shallow = mountNestedSpans(512)
+
+  expect(readNameFromDom(shallow.button)).toEqual({
+    hasHiddenText: false,
+    text: "Prefix Deep Save",
+  })
+
+  expect(
+    (await readChromiumText(shallow.button)).name,
+  ).toBe("Prefix Deep Save")
+
+  // The walk keeps its own stack, so the call stack is no limit.
+  expect(
+    readNameFromDom(mountNestedSpans(4000).button),
+  ).toEqual({
+    hasHiddenText: false,
+    text: "Prefix Deep Save",
+  })
+
+  const excluded = mountNestedSpans(513)
+
+  expect(
+    readNameFromDom(excluded.button, excluded.innermost),
+  ).toEqual({ hasHiddenText: false, text: "Prefix Save" })
+})
+
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
     <button id="subject" aria-labelledby="secret-name covered hidden-target"><span data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></span><span aria-hidden="true"><span id="covered">Covered</span></span><span id="hidden-target" hidden>Hidden target</span>Open record</button>
