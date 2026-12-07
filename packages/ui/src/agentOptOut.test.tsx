@@ -2,9 +2,9 @@
  * Outside a provider, `Tabs`, `Accordion`, `RadioGroup`, and
  * `SegmentedControl`, and phase 5b's DOM-owned controls, `Button`,
  * `IconButton`, `Checkbox`, `Switch`, `Slider`, `Field`, `TextLink`,
- * `ButtonLink`, `UnstyledLink`, a routed `Tabs`' links, and the
- * `Picker` and `CatalogPicker` triggers, which register nothing, do the
- * work they did before the agent bridge
+ * `ButtonLink`, `UnstyledLink`, a routed `Tabs`' links, and phase
+ * 5c's `Picker` and `CatalogPicker`, do the work they did before the
+ * agent bridge
  * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
  * and two layout effects. No agent work beyond that: no place
  * wrapper, no ref callback, no element map or capture written, and no
@@ -1654,9 +1654,17 @@ const PICKERS = [
 ]
 
 test.each(PICKERS)(
-  "without a provider, the $name trigger calls the seam's hook once a render with no kind, keeps the ref it was given, and builds and writes nothing",
+  "without a provider, $name calls the seam's entry hook once a render with a builder it never calls, sets no ref callback of its own, passes the caller's ref to the trigger, and writes nothing",
   async ({ render }) => {
-    for (const ref of [undefined, callerCallback]) {
+    for (const isCallerRef of [false, true]) {
+      const attached: (Element | null)[] = []
+
+      const ref: CallerRef = isCallerRef
+        ? (element) => {
+            attached.push(element)
+          }
+        : undefined
+
       controlCalls.calls = []
 
       const control = await recordControl(render, ref, [
@@ -1664,44 +1672,43 @@ test.each(PICKERS)(
       ])
 
       const seamHooks = control.hooks.filter(
-        (hook) => hook === "useAgentControl",
+        (hook) =>
+          hook.startsWith("useBuilt") ||
+          hook.startsWith("useAgent") ||
+          hook === "useNativeAgentControl",
       )
 
-      // One trigger, one call a render, and no other seam hook.
-      expect(seamHooks.length).toBe(
-        controlCalls.calls.length,
+      // One entry hook a render, for the whole picker: no control hook
+      // for its trigger, and no other seam hook. `CatalogPicker`
+      // renders once more than the app does, as it did before.
+      expect(seamHooks.length).toBeGreaterThanOrEqual(2)
+
+      expect(new Set(seamHooks)).toEqual(
+        new Set(["useBuiltAgentEntry"]),
       )
 
-      expect(
-        controlCalls.calls.length,
-      ).toBeGreaterThanOrEqual(2)
+      expect(controlCalls.calls).toEqual([])
 
-      for (const call of controlCalls.calls) {
-        expect(call.kind).toBeNull()
+      expect(control.kinds).toEqual(["function"])
 
-        expect(call.isRefReturned).toBe(true)
-      }
+      expect(control.builds).toBe(0)
 
-      // The trigger's element keeps the very ref the trigger received:
-      // the overlay's own, which predates the bridge.
-      expect(control.refs[0]).toBe(
-        controlCalls.calls.at(-1)?.ref,
-      )
+      // The trigger keeps the one ref callback it had before the
+      // bridge, the overlay's, and no other element has one.
+      expectSameElements(control.functionRefs, [
+        control.elements[0],
+      ])
 
-      expect(
-        control.hooks.filter(
-          (hook) =>
-            hook.startsWith("useBuilt") ||
-            hook === "useAgentEntry" ||
-            hook === "useAgentEntryNode",
-        ),
-      ).toEqual([])
+      expect(control.parts).toBe(0)
 
       expectFocusWrites(control.writes, {}, [])
 
       expectFocusWrites(control.unmountWrites, {}, [])
 
-      expect(control.builds).toBe(0)
+      // The caller's ref reaches the trigger, and is released with it.
+      expect(attached).toEqual(
+        isCallerRef ? [control.elements[0], null] : [],
+      )
     }
   },
 )

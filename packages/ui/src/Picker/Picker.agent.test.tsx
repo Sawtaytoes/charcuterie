@@ -1,102 +1,453 @@
 /**
- * What an agent sees of `Picker` and `CatalogPicker` under a provider
- * until phase 5c registers them: nothing. Each trigger's name says the
- * chosen value, which only the picker itself may report, under its
- * choice policy, so the trigger is not a `button` entry. A person sees
- * and hears the same trigger. Their behavior for a person is covered
- * by their own tests; this file covers only the bridge.
+ * What an agent sees of `Picker` under a provider: one `singlePicker`
+ * entry, owned by its caller and anchored on the trigger, named by its
+ * `label`. Its value is the caller's `value`. Its choices are the
+ * options the open list renders, each named by its own element; while
+ * the list is closed, its one choice is the chosen option, named by the
+ * text the trigger shows. The trigger's own name says the chosen value,
+ * so it never names the entry. Its behavior for a person is covered by
+ * `Picker.test.tsx`; this file covers only the bridge.
  */
 
+import type { ReactNode } from "react"
+import { act, useState } from "react"
+import { userEvent, within } from "storybook/test"
 import { expect, test } from "vitest"
 
 import {
+  expectHiddenChoiceWithheld,
+  findEntry,
+  HIDDEN_KEY_NAMES,
   readEntries,
   readEveryOutput,
   renderForAgent,
 } from "../agentBridge.testHelpers.tsx"
 import { Button } from "../Button/Button.tsx"
-import { CatalogPicker } from "../CatalogPicker/CatalogPicker.tsx"
+import { readChromiumText } from "../chromiumName.testHelpers.ts"
+import {
+  expectAgentNamesUnique,
+  expectAgentReadable,
+} from "../testing/agent/index.ts"
+import type { PickerOption } from "./Picker.tsx"
 import { Picker } from "./Picker.tsx"
 
-// Invented. Each chosen label is one an output must never spell.
-const PICKERS = (
-  <>
+// Invented. The chosen label is one a secret output must never spell.
+const REGIONS: readonly PickerOption[] = [
+  { label: "Harbor Atlas 7731", value: "atlas" },
+  { label: "Beta", value: "beta" },
+  { label: "Gamma", value: "gamma" },
+]
+
+const CHOSEN = { label: "Harbor Atlas 7731", value: "atlas" }
+
+const EVERY_CHOICE = [
+  CHOSEN,
+  { label: "Beta", value: "beta" },
+  { label: "Gamma", value: "gamma" },
+]
+
+/** A parent that accepts each choice, or ignores it. */
+const Region = ({
+  isAccepting = true,
+  isDisabled = false,
+  options = REGIONS,
+  value: initialValue = "atlas",
+}: {
+  isAccepting?: boolean
+  isDisabled?: boolean
+  options?: readonly PickerOption[]
+  value?: string
+}) => {
+  const [value, setValue] = useState(initialValue)
+
+  return (
     <Picker
+      isDisabled={isDisabled}
       label="Region"
-      onChange={() => undefined}
-      options={[
-        { label: "Harbor Atlas 7731", value: "atlas" },
-        { label: "Beta", value: "beta" },
-      ]}
-      value="atlas"
+      onChange={(next) => {
+        if (isAccepting) {
+          setValue(next)
+        }
+      }}
+      options={options}
+      value={value}
     />
-    <CatalogPicker
-      groups={[{ id: "one", label: "Provider One" }]}
-      items={[
-        {
-          groupId: "one",
-          label: "Quartz Model 4410",
-          value: "quartz",
-        },
-      ]}
-      label="Model"
-      onChange={() => undefined}
-      placeholder="Pick one"
-      value="quartz"
-    />
+  )
+}
+
+const PAGE = (
+  <>
+    <Region />
     <Button>Save</Button>
   </>
 )
 
-const CHOSEN = /7731|4410|Harbor|Quartz/
+const body = within(document.body)
 
-test("with a provider, neither picker's trigger registers, and each keeps its accessible name", async () => {
-  const page = await renderForAgent(PICKERS)
+/** Opens the picker by a person's click, and returns its list. */
+const openList = async (trigger: HTMLElement) => {
+  await act(async () => {
+    await userEvent.click(trigger)
+  })
 
-  // The plain button beside them registers, so the provider reads.
+  return body.findByRole("listbox")
+}
+
+const closeList = async () => {
+  await act(async () => {
+    await userEvent.keyboard("{Escape}")
+  })
+
+  expect(body.queryByRole("listbox")).toBeNull()
+}
+
+const findTrigger = (canvas: ReturnType<typeof within>) =>
+  canvas.getByRole("button", { name: /^Region:/ })
+
+/** Each option's own name in Chromium's accessibility tree. */
+const readChromiumOptions = async (listbox: HTMLElement) =>
+  Promise.all(
+    within(listbox)
+      .getAllByRole("option")
+      .map(async (option) => ({
+        label: (await readChromiumText(option)).name,
+        value: "",
+      })),
+  )
+
+test("a closed picker is one singlePicker entry, named by its label, with the caller's value and the chosen choice the trigger shows", async () => {
+  const page = await renderForAgent(PAGE)
+
+  const bridge = page.bridge()
+
+  expectAgentReadable(bridge, {
+    actions: ["setValue"],
+    kind: "singlePicker",
+    label: "Region",
+  })
+
+  expect(findEntry(bridge, "Region")).toEqual({
+    actions: ["setValue"],
+    choices: [CHOSEN],
+    component: "Picker",
+    kind: "singlePicker",
+    label: "Region",
+    ref: expect.any(String),
+    value: "atlas",
+  })
+
+  // One entry for the picker: its trigger is not a button of its own.
   expect(
-    readEntries(page.bridge()).map(
-      ({ component, kind, label }) => [
-        component,
-        kind,
-        label,
-      ],
-    ),
-  ).toEqual([["Button", "button", "Save"]])
+    readEntries(bridge).map(({ component, label }) => [
+      component,
+      label,
+    ]),
+  ).toEqual([
+    ["Picker", "Region"],
+    ["Button", "Save"],
+  ])
 
-  expect(
-    page.canvas.getByRole("button", {
-      name: "Region: Harbor Atlas 7731",
-    }),
-  ).toBeTruthy()
+  await expectAgentNamesUnique(bridge)
 
-  expect(
-    page.canvas.getByRole("button", {
-      name: /^Model: Quartz Model 4410/,
-    }),
-  ).toBeTruthy()
+  // Chromium names the trigger "<label>: <chosen>": the entry's name is
+  // the stable start of it, and the chosen choice is the rest.
+  const { name } = await readChromiumText(
+    findTrigger(page.canvas),
+  )
+
+  expect(name).toBe(`Region: ${CHOSEN.label}`)
 
   await page.unmount()
 })
 
-test("inside a secret region, no output spells either picker's chosen label", async () => {
-  const page = await renderForAgent(PICKERS, "secret")
+test("an open picker's choices are its rendered options, each named as Chromium names it; closed again, only the chosen one", async () => {
+  const page = await renderForAgent(PAGE)
 
   const bridge = page.bridge()
 
-  expect(readEntries(bridge)).toMatchObject([
-    { component: "Button", isSecret: true },
-  ])
+  const listbox = await openList(findTrigger(page.canvas))
+
+  const open = findEntry(bridge, "Region")
+
+  expect(open).toMatchObject({
+    choices: EVERY_CHOICE,
+    value: "atlas",
+  })
+
+  expect(
+    (await readChromiumOptions(listbox)).map(
+      ({ label }) => label,
+    ),
+  ).toEqual(EVERY_CHOICE.map(({ label }) => label))
+
+  await expectAgentNamesUnique(bridge)
+
+  await closeList()
+
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    choices: [CHOSEN],
+    value: "atlas",
+  })
+
+  await page.unmount()
+})
+
+test.each([
+  { expected: "atlas", isAccepting: false, parent: "ignores" },
+  { expected: "beta", isAccepting: true, parent: "accepts" },
+])(
+  "the value is the one the caller accepted: a parent that $parent a choice reads $expected",
+  async ({ expected, isAccepting }) => {
+    const page = await renderForAgent(
+      <Region isAccepting={isAccepting} />,
+    )
+
+    const bridge = page.bridge()
+
+    const listbox = await openList(findTrigger(page.canvas))
+
+    await act(async () => {
+      await userEvent.click(
+        within(listbox).getByRole("option", {
+          name: "Beta",
+        }),
+      )
+    })
+
+    const entry = findEntry(bridge, "Region")
+
+    expect(entry.value).toBe(expected)
+
+    expect(entry.choices).toEqual(
+      EVERY_CHOICE.filter(({ value }) => value === expected),
+    )
+
+    await page.unmount()
+  },
+)
+
+test.each([
+  { state: "closed" },
+  { state: "open" },
+])(
+  "a static $state page reads the same three times, one pass each",
+  async ({ state }) => {
+    const page = await renderForAgent(PAGE)
+
+    if (state === "open") {
+      await openList(findTrigger(page.canvas))
+    }
+
+    let policyCalls = 0
+
+    const bridge = page.bridge({
+      canRead: () => {
+        policyCalls += 1
+
+        return true
+      },
+    })
+
+    const reads = [
+      bridge.snapshot(),
+      bridge.snapshot(),
+      bridge.snapshot(),
+    ]
+
+    // One policy call for each entry, the picker and the button, on
+    // each read: no read was thrown away and read again.
+    expect(policyCalls).toBe(3 * 2)
+
+    expect(JSON.stringify(reads[1])).toBe(
+      JSON.stringify(reads[0]),
+    )
+
+    expect(JSON.stringify(reads[2])).toBe(
+      JSON.stringify(reads[0]),
+    )
+
+    await page.unmount()
+  },
+)
+
+const LABELS = [
+  "Region",
+  ...EVERY_CHOICE.map(({ label }) => label),
+  "Save",
+]
+
+const CHOSEN_TEXT = /7731|Harbor|Atlas|atlas/
+
+test("inside a secret region, open or closed, the picker's value is redacted, its choices are left out, and no output spells its text", async () => {
+  const page = await renderForAgent(PAGE, "secret")
+
+  const bridge = page.bridge()
+
+  const expectSecret = async () => {
+    expect(findEntry(bridge, "Region")).toEqual({
+      actions: ["setValue"],
+      component: "Picker",
+      isSecret: true,
+      kind: "singlePicker",
+      label: "Region",
+      ref: expect.any(String),
+      value: "[redacted]",
+    })
+
+    const outputs = await readEveryOutput(bridge, LABELS)
+
+    expect(outputs).not.toMatch(CHOSEN_TEXT)
+
+    expect(outputs).not.toMatch(/Beta|Gamma/)
+  }
+
+  await expectSecret()
+
+  await openList(findTrigger(page.canvas))
+
+  await expectSecret()
+
+  await page.unmount()
+})
+
+test("the portaled list anchors its own part: under a hidden mark the trigger is not under, it gives no choices; under a secret mark, it makes the whole entry secret", async () => {
+  const page = await renderForAgent(PAGE)
+
+  const bridge = page.bridge()
+
+  const listbox = await openList(findTrigger(page.canvas))
+
+  // The list's portal root, which the trigger does not render under.
+  const portal = listbox.parentElement as HTMLElement
+
+  expect(portal.contains(findTrigger(page.canvas))).toBe(
+    false,
+  )
+
+  portal.setAttribute("data-agent-hidden", "")
+
+  // No member of the hidden list is read; the chosen choice is the
+  // trigger's, which is not hidden.
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    choices: [CHOSEN],
+    value: "atlas",
+  })
+
+  expect(await readEveryOutput(bridge, LABELS)).not.toMatch(
+    /Beta|Gamma/,
+  )
+
+  portal.removeAttribute("data-agent-hidden")
+
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    choices: EVERY_CHOICE,
+  })
+
+  // Last: the engine keeps a secret's text for the entry after its
+  // mark is gone, so nothing after this could read it plainly again.
+  portal.setAttribute("data-agent-secret", "")
+
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    isSecret: true,
+    value: "[redacted]",
+  })
+
+  expect("choices" in findEntry(bridge, "Region")).toBe(
+    false,
+  )
+
+  expect(await readEveryOutput(bridge, LABELS)).not.toMatch(
+    /Beta|Gamma|7731/,
+  )
+
+  await page.unmount()
+})
+
+const PRIVATE_OPTIONS: readonly PickerOption[] = [
+  {
+    label: (
+      <span data-agent-hidden="">Private record</span>
+    ) as ReactNode,
+    value: "private-record",
+  },
+  { label: "Beta", value: "beta" },
+]
+
+test("a chosen option whose text is all hidden is a hidden choice: the value is withheld, open or closed, and nothing spells it", async () => {
+  const page = await renderForAgent(
+    <Region options={PRIVATE_OPTIONS} value="private-record" />,
+  )
+
+  const bridge = page.bridge()
+
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    isValueWithheld: true,
+  })
+
+  expect("value" in findEntry(bridge, "Region")).toBe(false)
 
   expect(
     await readEveryOutput(bridge, [
       "Region",
-      "Model",
-      "Harbor Atlas 7731",
-      "Quartz Model 4410",
-      "Save",
+      ...HIDDEN_KEY_NAMES,
     ]),
-  ).not.toMatch(CHOSEN)
+  ).not.toMatch(/private|record/i)
+
+  await openList(findTrigger(page.canvas))
+
+  await expectHiddenChoiceWithheld(bridge, {
+    isSelected: true,
+    label: "Region",
+    names: ["Region", "Beta"],
+    shown: { label: "Beta", value: "beta" },
+  })
+
+  await page.unmount()
+})
+
+test("a disabled picker is disabled, and offers no action", async () => {
+  const page = await renderForAgent(<Region isDisabled />)
+
+  expect(findEntry(page.bridge(), "Region")).toMatchObject({
+    actions: [],
+    choices: [CHOSEN],
+    isDisabled: true,
+    value: "atlas",
+  })
+
+  await page.unmount()
+})
+
+test("hidden: the picker is left out, open or closed; a visible picker beside it registers", async () => {
+  const page = await renderForAgent(
+    <>
+      <div data-agent-hidden="">
+        <Region />
+      </div>
+      <Picker
+        label="Size"
+        onChange={() => undefined}
+        options={[{ label: "Small", value: "small" }]}
+        value="small"
+      />
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge).map(({ label }) => label),
+  ).toEqual(["Size"])
+
+  await openList(findTrigger(page.canvas))
+
+  expect(
+    readEntries(bridge).map(({ label }) => label),
+  ).toEqual(["Size"])
+
+  expect(await readEveryOutput(bridge, LABELS)).not.toMatch(
+    /Region|7731|Beta|Gamma/,
+  )
 
   await page.unmount()
 })

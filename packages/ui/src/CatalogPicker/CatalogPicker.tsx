@@ -1,4 +1,5 @@
 import { useVisibility } from "@charcuterie/logic"
+import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { Placement } from "@floating-ui/react"
 import {
@@ -12,10 +13,16 @@ import type {
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { ButtonProps } from "../Button/Button.tsx"
-import { useButtonElement } from "../Button/Button.tsx"
+import { renderButtonElement } from "../Button/Button.tsx"
 import { PANEL_SURFACE_CLASS } from "../Overlay/overlayPanelClass.ts"
 import { useAnchoredOverlay } from "../Overlay/useAnchoredOverlay.ts"
 import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
+import type { PickerAgentLink } from "../pickerAgent.ts"
+import {
+  describePicker,
+  readPickerAgentLink,
+  withAgentRef,
+} from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
 import { CatalogPickerMark } from "./CatalogPickerMark.tsx"
 import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
@@ -112,12 +119,12 @@ const PANEL_MAX_WIDTH_PX = 416
 
 /**
  * The trigger: `Button`'s element, registered as nothing. Its name says
- * the chosen value, which only the CatalogPicker itself may report to an
- * agent, under its choice policy, once it registers (phase 5c of the
- * agent bridge). A person sees and hears the same button.
+ * the chosen value, which only the CatalogPicker itself reports to an
+ * agent, under its choice policy, as its one entry. A person sees and
+ * hears the same button.
  */
 const TriggerButton = (props: ButtonProps): ReactNode =>
-  useButtonElement(props, "CatalogPicker", null)
+  renderButtonElement(props)
 
 /**
  * A picker over a large catalog: browsed by group on a rail, or
@@ -174,6 +181,16 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * above 100 rows, and the catalogs this was built for are 40 to 60; a
  * catalog that needs windowing is a change to this component, recorded
  * in its decision.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, a catalog picker is one `singlePicker`
+ * entry, owned by its caller and anchored on the trigger, as `Picker`
+ * is: named by `label`, its value the caller's `value`, and its choices
+ * the rows the open panel lists, each named by its own row's name. While
+ * the panel is closed, or does not list the chosen row, the chosen
+ * choice is named by the label the trigger shows. Outside a provider,
+ * none of this runs.
  */
 export const CatalogPicker = ({
   className,
@@ -190,6 +207,7 @@ export const CatalogPicker = ({
   placement,
   searchPlaceholder = "Search…",
   size = "md",
+  ref,
   value,
   ...buttonProps
 }: CatalogPickerProps): ReactNode => {
@@ -233,7 +251,7 @@ export const CatalogPicker = ({
    */
   const [session, setSession] = useState(0)
 
-  const { hide, isVisible, toggle } = useVisibility({
+  const { getState, hide, isVisible, toggle } = useVisibility({
     onChange: (isNextVisible) => {
       if (isNextVisible) {
         setSession((previous) => previous + 1)
@@ -270,6 +288,25 @@ export const CatalogPicker = ({
   const hasChosenMark =
     chosen !== undefined &&
     (chosen.icon !== undefined || chosenGroup !== undefined)
+
+  // Made only inside a provider, where the seam calls the builder.
+  let agentLink: PickerAgentLink | null = null
+
+  useBuiltAgentEntry(() => {
+    agentLink = readPickerAgentLink(getState)
+
+    return describePicker({
+      chosen,
+      component: "CatalogPicker",
+      isOpen,
+      label,
+      link: agentLink,
+      members: items,
+      value,
+    })
+  })
+
+  const link = agentLink as PickerAgentLink | null
 
   const {
     clonedTrigger,
@@ -313,6 +350,9 @@ export const CatalogPicker = ({
 
           toggle()
         }}
+        ref={
+          link ? withAgentRef(ref, link.track("trigger")) : ref
+        }
         size={size}
         type="button"
       >
@@ -329,7 +369,10 @@ export const CatalogPicker = ({
 
             {/* Not `truncate`, for the reason `Picker` gives: its
                 `overflow: hidden` clips glyph edges. */}
-            <span className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap">
+            <span
+              className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap"
+              ref={link?.track("value")}
+            >
               {triggerText}
             </span>
           </span>
@@ -366,7 +409,16 @@ export const CatalogPicker = ({
                 motionClassName,
               )}
               inert={isExiting ? true : undefined}
-              ref={setFloating}
+              // Inside an agent provider, the picker's entry holds the
+              // panel too: its marks are not the trigger's.
+              ref={
+                link
+                  ? withAgentRef(
+                      setFloating,
+                      link.track("panel"),
+                    )
+                  : setFloating
+              }
               // `useRole` already wrote this through the spread; restated
               // so the lint can see the role `aria-labelledby` belongs to.
               role="dialog"
@@ -386,6 +438,9 @@ export const CatalogPicker = ({
                 onDismiss={hide}
                 onSelect={choose}
                 searchPlaceholder={searchPlaceholder}
+                {...(link
+                  ? { trackChoice: link.trackChoice }
+                  : {})}
                 value={value}
               />
             </div>

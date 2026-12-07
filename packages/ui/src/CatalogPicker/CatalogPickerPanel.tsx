@@ -46,6 +46,14 @@ export type CatalogPickerPanelProps = {
   onDismiss: () => void
   onSelect: (value: string) => void
   searchPlaceholder: string
+  /**
+   * Inside an agent provider only: holds each listed row's element by
+   * its value, for the picker's one agent entry. Without it, a row gets
+   * no ref.
+   */
+  trackChoice?: (
+    value: string,
+  ) => (element: Element | null) => undefined
   value?: string
 }
 
@@ -137,6 +145,7 @@ export const CatalogPickerPanel = ({
   onDismiss,
   onSelect,
   searchPlaceholder,
+  trackChoice,
   value,
 }: CatalogPickerPanelProps): ReactNode => {
   const listId = useUniqueId()
@@ -727,6 +736,9 @@ export const CatalogPickerPanel = ({
                   // section gets a new button, which cancels the click.
                   key={row.item.value}
                   onChoose={onSelect}
+                  {...(trackChoice
+                    ? { ref: trackChoice(row.item.value) }
+                    : {})}
                   onPoint={() => {
                     if (
                       row.index !== resolvedActiveIndex &&

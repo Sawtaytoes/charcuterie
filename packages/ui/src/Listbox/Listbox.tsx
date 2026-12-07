@@ -10,13 +10,15 @@ import {
   FloatingPortal,
 } from "@floating-ui/react"
 import type { ReactElement, ReactNode } from "react"
-import { useEffect, useRef } from "react"
+import { useContext, useEffect, useRef } from "react"
 
 import { PANEL_SURFACE_CLASS } from "../Overlay/overlayPanelClass.ts"
 import { useAnchoredOverlay } from "../Overlay/useAnchoredOverlay.ts"
 import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
+import { withAgentRef } from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
 import { ListboxOption } from "./ListboxOption.tsx"
+import { ListboxPickerContext } from "./ListboxPickerContext.ts"
 
 export type ListboxItem = {
   isDisabled?: boolean
@@ -88,6 +90,15 @@ const getOptionText = (item: ListboxItem) =>
  * Like `Menu`, the panel portals to `document.body` and `useRole` names
  * it by pointing `aria-labelledby` at the trigger — so there is no
  * `heading` prop; the button that opens it is its label.
+ *
+ * ### Inside `Picker`, it shows the accepted value
+ *
+ * Standalone, `selectedValue` is a seed, and a choice selects the
+ * option at once, whatever the caller does with `onSelect`. The
+ * assembled `Picker` renders from its caller's `value`, so inside one
+ * the list shows and opens on that value instead: a caller that ignores
+ * a choice sees the old value selected and focused when the list
+ * reopens, as the trigger still shows it.
  */
 export const Listbox = ({
   className,
@@ -111,6 +122,16 @@ export const Listbox = ({
   const focus = useRovingFocus<string>()
 
   const picker = useSinglePicker<string>({ selectedValue })
+
+  const pickerState = useContext(ListboxPickerContext)
+
+  // Inside `Picker`, the caller's accepted value; standalone, the seed's
+  // live selection.
+  const shownValue = pickerState
+    ? pickerState.value
+    : picker.selectedValue
+
+  const agentLink = pickerState?.link ?? null
 
   const { activeValue, registeredValues, setActiveValue } =
     focus
@@ -158,17 +179,12 @@ export const Listbox = ({
       return
     }
 
-    const seed = picker.selectedValue ?? firstValue
+    const seed = shownValue ?? firstValue
 
     if (seed !== undefined && seed !== null) {
       setActiveValue(seed)
     }
-  }, [
-    firstValue,
-    isVisible,
-    picker.selectedValue,
-    setActiveValue,
-  ])
+  }, [firstValue, isVisible, shownValue, setActiveValue])
 
   useEffect(() => {
     if (!isVisible || activeValue === null) {
@@ -275,7 +291,16 @@ export const Listbox = ({
               }}
               aria-hidden={isExiting ? true : undefined}
               inert={isExiting ? true : undefined}
-              ref={setFloating}
+              // Inside an agent provider, the picker's entry holds the
+              // panel too: its marks are not the trigger's.
+              ref={
+                agentLink
+                  ? withAgentRef(
+                      setFloating,
+                      agentLink.track("panel"),
+                    )
+                  : setFloating
+              }
               // Duplicated from `getFloatingProps()` on purpose, and
               // the two cannot differ — `useRole(context, { role:
               // "listbox" })` in the hook is where it comes from.
@@ -286,9 +311,7 @@ export const Listbox = ({
             >
               {options.map((option) => (
                 <ListboxOption
-                  isSelected={
-                    picker.selectedValue === option.value
-                  }
+                  isSelected={shownValue === option.value}
                   item={option}
                   itemSize={itemSize}
                   key={option.value}
@@ -308,6 +331,8 @@ export const Listbox = ({
                     } else {
                       optionElements.current.delete(value)
                     }
+
+                    agentLink?.trackChoice(value)(element)
                   }}
                 />
               ))}

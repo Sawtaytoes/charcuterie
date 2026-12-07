@@ -1,5 +1,5 @@
 import type { ControlSize } from "@charcuterie/tokens"
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 
 import { PANEL_ITEM_SIZE_CLASS } from "../controlStyles.ts"
 import { toClassName } from "../toClassName.ts"
@@ -27,6 +27,8 @@ export type CatalogPickerOptionProps = {
   onChoose: (value: string) => void
   /** The pointer moved over the row. */
   onPoint: () => void
+  /** The row's `<button>`: for the picker's agent entry, inside a provider only. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /**
@@ -60,6 +62,7 @@ export const CatalogPickerOption = ({
   itemSize,
   onChoose,
   onPoint,
+  ref,
 }: CatalogPickerOptionProps): ReactNode => {
   const {
     description,
@@ -105,6 +108,7 @@ export const CatalogPickerOption = ({
         mouseEvent.preventDefault()
       }}
       onPointerMove={onPoint}
+      ref={ref}
       role="option"
       tabIndex={-1}
       type="button"

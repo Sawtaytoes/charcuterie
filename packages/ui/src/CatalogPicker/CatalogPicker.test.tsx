@@ -1,4 +1,5 @@
 import { composeStories } from "@storybook/react"
+import { useState } from "react"
 import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import {
@@ -1590,3 +1591,92 @@ test("a row's name is its label, its description, then its group", async () => {
     "Choose per task Ask every time",
   ])
 })
+
+/**
+ * A parent that accepts each choice, or ignores it: the picker renders
+ * its caller's `value`, so the choice a person makes counts only when
+ * the parent passes it back.
+ */
+const ModelHarness = ({
+  isAccepting,
+}: {
+  isAccepting: boolean
+}) => {
+  const [model, setModel] = useState("alpha")
+
+  return (
+    <CatalogPicker
+      groups={SMALL_GROUPS}
+      items={SMALL_ITEMS}
+      label="Model"
+      onChange={(next) => {
+        if (isAccepting) {
+          setModel(next)
+        }
+      }}
+      value={model}
+    />
+  )
+}
+
+test.each([
+  { expected: "Alpha", isAccepting: false, parent: "ignores" },
+  { expected: "Beta", isAccepting: true, parent: "accepts" },
+])(
+  "a choice the parent $parent shows $expected on the trigger, and as the chosen and active row when the panel reopens",
+  async ({ expected, isAccepting }) => {
+    const host = document.createElement("div")
+
+    document.body.append(host)
+
+    const root = createRoot(host)
+
+    roots.push({ host, root })
+
+    root.render(<ModelHarness isAccepting={isAccepting} />)
+
+    const body = within(document.body)
+
+    await userEvent.click(
+      await waitFor(() =>
+        body.getByRole("button", {
+          name: "Model: Alpha, Provider One",
+        }),
+      ),
+    )
+
+    await userEvent.click(
+      await waitFor(() =>
+        body.getByRole("option", {
+          name: "Beta, Provider One",
+        }),
+      ),
+    )
+
+    await waitFor(() => {
+      expect(body.queryByRole("dialog")).toBeNull()
+    })
+
+    await userEvent.click(
+      body.getByRole("button", {
+        name: `Model: ${expected}, Provider One`,
+      }),
+    )
+
+    const input = await waitFor(() =>
+      body.getByRole("combobox"),
+    )
+
+    await waitFor(() => {
+      expect(input).toHaveFocus()
+
+      expect(
+        body
+          .getAllByRole("option", { selected: true })
+          .map((option) => visibleName(option)),
+      ).toEqual([expected])
+
+      expect(activeOptionName(input)).toBe(expected)
+    })
+  },
+)

@@ -1,4 +1,5 @@
 import { useVisibility } from "@charcuterie/logic"
+import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type {
   ControlSize,
   IntentName,
@@ -10,10 +11,17 @@ import type {
 } from "react"
 
 import type { ButtonProps } from "../Button/Button.tsx"
-import { useButtonElement } from "../Button/Button.tsx"
+import { renderButtonElement } from "../Button/Button.tsx"
 import type { IntentAppearance } from "../intentStyles.ts"
 import type { ListboxItem } from "../Listbox/Listbox.tsx"
 import { Listbox } from "../Listbox/Listbox.tsx"
+import { ListboxPickerContext } from "../Listbox/ListboxPickerContext.ts"
+import type { PickerAgentLink } from "../pickerAgent.ts"
+import {
+  describePicker,
+  readPickerAgentLink,
+  withAgentRef,
+} from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
 
 export type PickerOption = ListboxItem
@@ -72,12 +80,12 @@ export type PickerProps = Omit<
 
 /**
  * The trigger: `Button`'s element, registered as nothing. Its name says
- * the chosen value, which only the Picker itself may report to an
- * agent, under its choice policy, once it registers (phase 5c of the
- * agent bridge). A person sees and hears the same button.
+ * the chosen value, which only the Picker itself reports to an agent,
+ * under its choice policy, as its one entry. A person sees and hears
+ * the same button.
  */
 const TriggerButton = (props: ButtonProps): ReactNode =>
-  useButtonElement(props, "Picker", null)
+  renderButtonElement(props)
 
 /**
  * A `Listbox` with the trigger already attached — the shape every app
@@ -118,6 +126,25 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * exists to protect.
  *
  * Query it as `getByRole("button", { name: /^Language: / })`.
+ *
+ * ### The list shows the accepted value
+ *
+ * The trigger renders `value`, and so does the list: its selected
+ * option, and the option it opens on, are the caller's `value`, never a
+ * choice the caller did not accept. A caller that ignores `onChange`
+ * keeps the old value on every surface.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, a picker is one `singlePicker` entry,
+ * owned by its caller and anchored on the trigger: named by `label`,
+ * its value the caller's `value`, and its choices the options the open
+ * list renders, each named by its own element. While the list is
+ * closed, its one choice is the chosen option, named by the text the
+ * trigger shows. The trigger's own name, which says the value, never
+ * names the entry. Outside a provider, none of this runs: the picker
+ * calls the seam's hook once a render in place of its trigger, and
+ * `ref` reaches the trigger unchanged.
  *
  * ### `id` survives — it did not always
  *
@@ -161,10 +188,12 @@ export const Picker = ({
   placement,
   placeholder,
   size,
+  ref,
   value,
   ...buttonProps
 }: PickerProps): ReactNode => {
-  const { hide, isVisible, toggle } = useVisibility()
+  const { getState, hide, isVisible, toggle } =
+    useVisibility()
 
   const currentOption = options.find(
     (option) => option.value === value,
@@ -192,12 +221,38 @@ export const Picker = ({
     triggerContent !== null &&
     triggerContent !== ""
 
+  const isOpen = isVisible && !isDisabled
+
+  // Made only inside a provider, where the seam calls the builder.
+  let agentLink: PickerAgentLink | null = null
+
+  useBuiltAgentEntry(() => {
+    agentLink = readPickerAgentLink(getState)
+
+    return describePicker({
+      chosen: currentOption,
+      component: "Picker",
+      isOpen,
+      label,
+      link: agentLink,
+      members: options,
+      value,
+    })
+  })
+
+  const link = agentLink as PickerAgentLink | null
+
+  const triggerRef = link
+    ? withAgentRef(ref, link.track("trigger"))
+    : ref
+
   return (
+    <ListboxPickerContext.Provider value={{ link, value }}>
     <Listbox
       // A disabled control must not open, and hiding the panel is a
       // truer way to say that than trusting the trigger's click alone —
       // Escape and outside-press both route through `onDismiss`.
-      isVisible={isVisible && !isDisabled}
+      isVisible={isOpen}
       onDismiss={hide}
       onSelect={onChange}
       options={options}
@@ -220,6 +275,7 @@ export const Picker = ({
 
             toggle()
           }}
+          ref={triggerRef}
           size={size}
           type="button"
         >
@@ -230,12 +286,16 @@ export const Picker = ({
             // pixel-identically to the unwrapped one. `overflow-x-clip`
             // leaves the block axis alone, and `-mx-1 px-1` moves the
             // inline clip edge 4px outward without moving the text.
-            <span className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap">
+            <span
+              className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap"
+              ref={link?.track("value")}
+            >
               {triggerContent}
             </span>
           ) : null}
         </TriggerButton>
       }
     />
+    </ListboxPickerContext.Provider>
   )
 }

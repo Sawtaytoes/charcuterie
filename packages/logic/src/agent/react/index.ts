@@ -17,13 +17,21 @@
  * Its DOM-owned controls, `Button`, `IconButton`, `Checkbox`,
  * `Switch`, `Slider`, `Field`'s native controls, and the links,
  * register through `useAgentControl` (phase 5b).
+ *
+ * `readAgentMark` says whether an element renders under a selector in
+ * the composed tree, as the engine's own mark checks read, for a
+ * composite whose part sits outside its anchor: `Picker`'s and
+ * `CatalogPicker`'s portaled panels (phase 5c).
  */
 
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
 export type { AgentName } from "../nameReader.ts"
-export { readAgentName } from "../nameReader.ts"
+export {
+  readAgentMark,
+  readAgentName,
+} from "../nameReader.ts"
 export type {
   AgentChoice,
   AgentElement,
