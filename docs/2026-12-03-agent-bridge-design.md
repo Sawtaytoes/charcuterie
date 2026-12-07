@@ -2091,8 +2091,14 @@ registers nothing.
      `excluding` that is not strictly inside the element, including the element itself,
      excludes nothing. The sixth review found one more route: a slot's flattened assigned
      nodes skip every slot forwarded into it, so an excluded slot forwarded through a
-     nested shadow root was still read. Each assigned node's composed chain below the slot
-     being read is now checked against the exclusions. Before, the read took the check mark's `✓` for hidden text,
+     nested shadow root was still read. The seventh review found that checking each
+     flattened node's composed chain backward missed a slot in a closed root no region
+     names, and stopped at the depth limit. So a slot's content is now found forward, as the
+     DOM's "find flattened slottables" does: its assigned nodes, or else its fallback, with
+     each slot among them entered in turn, and an excluded node skipped before it is
+     entered. A slot whose assigned nodes are all excluded gives nothing, since its fallback
+     does not render. Slots nested deeper than the limit give no text, and make only that
+     name hidden; none of their text is kept, so nothing else is withheld for it. Before, the read took the check mark's `✓` for hidden text,
      so opening the picker turned the accepted choice into a hidden one and withheld the
      value. The third review drew the mark as CSS generated content instead, but a
      consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
@@ -2256,7 +2262,11 @@ registers nothing.
      unrelated choice and value with the same text stay shown in a snapshot. Every test the
      fifth review added fails against `495345b`. It checks the same three things for an
      excluded slot, visible and `aria-hidden`, forwarded through a nested open shadow root;
-     both cases fail against `fd8b46b`. `Picker.test.tsx` checks that a `value` that matches no option
+     both cases fail against `fd8b46b`. It checks the same for an excluded slot, visible
+     and `aria-hidden`, in a closed root no region names, forwarded through the option's
+     own open root, and for an excluded slot with 4,096 nested fallback slots; and that
+     slots nested past the limit, with nothing excluded, make only that name hidden and
+     withhold no unrelated choice or value. All four fail against `e44d063`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
      the search box focused, with its first row active and none selected, on master as on

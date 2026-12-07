@@ -156,6 +156,8 @@ import {
 
 const TEXT_NODE = 3
 
+const DOCUMENT_FRAGMENT_NODE = 11
+
 /** Far deeper than any page; a guard against a loop. */
 const DEPTH_LIMIT = 4096
 
@@ -533,36 +535,73 @@ type Walk = {
   sources: Sources
 }
 
-/**
- * Whether `child`, one of `slot`'s flattened assigned nodes, renders
- * through an excluded element on its way to `slot`: the elements of
- * its composed chain below `slot`, which are the slots forwarded into
- * it. A chain that cannot be read, or that does not reach `slot`, is
- * not excluded, so the node is read, with its own marks, as any other
- * is.
- */
-const getIsForwardedThroughExcluded = (
-  child: Node,
-  slot: Element,
-  walk: Walk,
-) => {
-  try {
-    const { elements } = getComposedChain(
-      child,
-      walk.exposure.roots,
-    )
-
-    const end = elements.indexOf(slot)
-
-    return (
-      end !== -1 &&
-      elements
-        .slice(0, end)
-        .some((element) => walk.excluded.includes(element))
-    )
-  } catch {
+/** Whether `node` is a `<slot>` in a shadow tree, which forwards. */
+const getIsShadowSlot = (
+  node: Node,
+): node is HTMLSlotElement => {
+  if (!getIsElement(node) || node.localName !== "slot") {
     return false
   }
+
+  const root = node.getRootNode()
+
+  return (
+    root.nodeType === DOCUMENT_FRAGMENT_NODE &&
+    "host" in root
+  )
+}
+
+/**
+ * A slot's flattened slottables, found forward as the DOM's "find
+ * flattened slottables" does: its assigned nodes, or else its fallback
+ * children, with each slot among them replaced by its own, in turn. An
+ * excluded node is skipped before it is entered, so nothing it
+ * forwards is read or recorded, and a slot whose assigned nodes are
+ * all excluded gives nothing: its fallback does not render. `null`
+ * when the slots nest deeper than `DEPTH_LIMIT`: the caller then reads
+ * none of them.
+ */
+const flattenSlot = (
+  slot: HTMLSlotElement,
+  excluded: readonly Element[],
+): Node[] | null => {
+  const nodes: Node[] = []
+
+  const visit = (
+    current: HTMLSlotElement,
+    depth: number,
+  ) => {
+    if (depth > DEPTH_LIMIT) {
+      return false
+    }
+
+    const assigned = current.assignedNodes()
+
+    const slottables =
+      assigned.length > 0
+        ? assigned
+        : Array.from(current.childNodes).filter(
+            (child) =>
+              child.nodeType === TEXT_NODE ||
+              getIsElement(child),
+          )
+
+    for (const child of slottables) {
+      if (excluded.includes(child as Element)) {
+        continue
+      }
+
+      if (!getIsShadowSlot(child)) {
+        nodes.push(child)
+      } else if (!visit(child, depth + 1)) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  return visit(slot, 0) ? nodes : null
 }
 
 /**
@@ -651,31 +690,24 @@ const readContent = (
 
   const root = getOwnRoot(node, walk.exposure.roots)
 
-  const assigned =
-    node.localName === "slot"
-      ? (node as HTMLSlotElement).assignedNodes({
-          flatten: true,
-        })
-      : []
+  // A slot in a shadow tree renders what it forwards, and only that.
+  const slotted = getIsShadowSlot(node)
+    ? flattenSlot(node, walk.excluded)
+    : undefined
 
-  // What renders: a shadow root's tree, a slot's assigned nodes or
-  // its fallback, or the children. Flattening passes through every
-  // slot forwarded into this one without giving it, so a node is
-  // skipped when one of those slots is excluded, as the slot itself
-  // would be.
+  // Slots nested past the limit: none of what they forward is read, and
+  // this name alone counts as hidden. No text of theirs is kept, so
+  // nothing else is withheld for it.
+  if (slotted === null) {
+    walk.sources.hasHiddenText = true
+  }
+
+  // What renders: a shadow root's tree, a slot's flattened assigned
+  // nodes or its fallback, or the children.
   const children =
-    assigned.length > 0
-      ? walk.excluded.length > 0
-        ? assigned.filter(
-            (child) =>
-              !getIsForwardedThroughExcluded(
-                child,
-                node,
-                walk,
-              ),
-          )
-        : assigned
-      : Array.from((root ?? node).childNodes)
+    slotted === undefined
+      ? Array.from((root ?? node).childNodes)
+      : (slotted ?? [])
 
   const content = joinPieces(
     children.map((child) =>

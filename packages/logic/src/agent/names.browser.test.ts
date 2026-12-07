@@ -405,6 +405,152 @@ test.each([
   },
 )
 
+test.each([
+  { attributes: "", slot: "visible" },
+  {
+    attributes: ' aria-hidden="true"',
+    slot: "aria-hidden",
+  },
+])(
+  "an excluded $slot slot in a closed root no region names, forwarded through the option's own open root, is never read",
+  ({ attributes }) => {
+    const container = mount(`
+    <div id="closed-host">draft label</div>
+    <button id="other">draft label</button>
+  `)
+
+    // The option and its excluded slot sit in a closed root, so the
+    // text's own assigned slot cannot be read from the text.
+    const closed = find(
+      container,
+      "#closed-host",
+    ).attachShadow({
+      mode: "closed",
+    })
+
+    closed.innerHTML = `<div id="subject" role="option"><slot id="excluded"${attributes}></slot></div>`
+
+    const subject = find(closed, "#subject")
+
+    subject.attachShadow({ mode: "open" }).innerHTML =
+      "<slot></slot><span>Save</span>"
+
+    expectNeverRead(
+      container,
+      subject,
+      find(closed, "#excluded"),
+    )
+  },
+)
+
+/**
+ * `count` slots, each the only fallback of the one before, in `parent`,
+ * with `text` at the bottom, built without the parser's nesting limit.
+ */
+const nestFallbackSlots = (
+  parent: Element,
+  count: number,
+  text: string,
+) => {
+  let current = parent
+
+  for (let index = 0; index < count; index += 1) {
+    current = current.appendChild(
+      document.createElement("slot"),
+    )
+  }
+
+  current.append(text)
+}
+
+/**
+ * An option in an open root, with `slot` as its one light child: the
+ * option's own open root forwards it, then shows `Save`.
+ */
+const mountForwardedSlot = (container: Element) => {
+  const host = find(container, "#host")
+
+  const root = host.attachShadow({ mode: "open" })
+
+  const subject = root.appendChild(
+    document.createElement("div"),
+  )
+
+  subject.setAttribute("role", "option")
+
+  const slot = subject.appendChild(
+    document.createElement("slot"),
+  )
+
+  subject.attachShadow({ mode: "open" }).innerHTML =
+    "<slot></slot><span>Save</span>"
+
+  return { slot, subject }
+}
+
+test("an excluded slot's 4,096 nested fallback slots are never entered", () => {
+  const container = mount(`
+    <div id="host"></div>
+    <button id="other">draft label</button>
+  `)
+
+  const { slot, subject } = mountForwardedSlot(container)
+
+  nestFallbackSlots(slot, 4096, "draft label")
+
+  expectNeverRead(container, subject, slot)
+})
+
+test("slots nested past the limit, with nothing excluded, give no text, make only that name hidden, and withhold nothing else", () => {
+  const container = mount(`
+    <div id="host"></div>
+    <button id="other">draft label</button>
+  `)
+
+  const { slot, subject } = mountForwardedSlot(container)
+
+  nestFallbackSlots(slot, 4200, "draft label")
+
+  expect(readNameFromDom(subject)).toEqual({
+    hasHiddenText: true,
+    text: "Save",
+  })
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register({
+    component: "Tabs",
+    getChoices: () => [
+      {
+        label: readNameFromDom(subject).text,
+        value: "save",
+      },
+      {
+        label: readAgentName(find(container, "#other")),
+        value: "draft label",
+      },
+    ],
+    kind: "singlePicker",
+    label: "Sections",
+    ownership: "component",
+    read: () => "draft label",
+  })
+
+  expect(
+    createAgentBridge(registry).snapshot(),
+  ).toMatchObject([
+    {
+      choices: [
+        { label: "Save", value: "save" },
+        { label: "draft label", value: "draft label" },
+      ],
+      value: "draft label",
+    },
+  ])
+})
+
 test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
     <button id="subject" aria-labelledby="secret-name covered hidden-target"><span data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></span><span aria-hidden="true"><span id="covered">Covered</span></span><span id="hidden-target" hidden>Hidden target</span>Open record</button>
