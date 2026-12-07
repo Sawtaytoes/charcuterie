@@ -86,6 +86,9 @@ describe(findUnpinnedUses, () => {
     // Text in a run block or a comment is not an action.
     "jobs:\n  a:\n    steps:\n      - run: |\n          cat <<EOF\n          uses: actions/checkout@v4\n          EOF\n",
     'jobs:\n  a:\n    steps:\n      # uses: actions/checkout@v4\n      - run: "echo uses: x"\n',
+    // A non-breaking space is part of a tag name, as Git reads it.
+    `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # \u00a0.v4\n`,
+    `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # v\u00a04\n`,
     // A tag name need not be SemVer.
     `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # release/stable-4\n`,
     // A comment inside a flow mapping, still on the value's line.
@@ -195,6 +198,11 @@ describe(findUnpinnedUses, () => {
     [
       "a SHA whose comment is a range, not a tag name",
       `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # v4..v5\n`,
+      "has no trailing '# <tag>' comment",
+    ],
+    [
+      "a SHA whose comment holds a DEL character",
+      `jobs:\n  a:\n    steps:\n      - uses: ${PIN} # v\u007f4\n`,
       "has no trailing '# <tag>' comment",
     ],
     [

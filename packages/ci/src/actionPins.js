@@ -29,8 +29,10 @@ import {
 
 const SHA_PIN = /^[^@\s]+@[0-9a-f]{40}$/
 const DOCKER_PIN = /^docker:\/\/\S+@sha256:[0-9a-f]{64}$/
-// One word after the `#`: the tag. Prose is not a tag.
-const TAG_COMMENT = /^#\s*(\S+)\s*$/
+// One word after the `#`: the tag. Prose is not a tag. Only ASCII space and
+// tab pad it; any other character, such as a non-breaking space, belongs to
+// the word, and isTagName judges it as Git would.
+const TAG_COMMENT = /^#[ \t]*([^ \t]+)[ \t]*$/
 // Only closing brackets, commas, and spaces may sit between a value and its
 // tag comment, so one comment can never serve two pins on one line.
 const VALUE_TO_COMMENT_GAP = /^[\s,\]}]*$/
