@@ -1,7 +1,8 @@
 /**
  * The seam's size, as a module graph. A `ui` component registers
  * through `useAgentEntry`, `useAgentEntryNode`, `AgentOwnedPlaceScope`,
- * `readAgentName`, and the element tracking, so an app that renders no
+ * `readAgentName`, the element tracking, and `useAgentControl` (phase
+ * 5b), so an app that renders no
  * provider ships every module those reach. The work a provider needs,
  * such as the live descriptor, the node bookkeeping, the place scope,
  * and the element maps, is reached only from `AgentRegistryProvider`,
@@ -101,6 +102,7 @@ const collectValueGraph = async (
 /** What a `ui` component imports from the seam, by the module it sits in. */
 const COMPONENT_ENTRIES = [
   "useAgentEntry.ts",
+  "useAgentControl.ts",
   "AgentOwnedPlaceScope.ts",
   "agentElements.ts",
   "../nameReader.ts",
@@ -114,12 +116,13 @@ test("a component's registration reaches only the lean modules, so a page with n
     "react/AgentOwnedPlaceScope.ts",
     "react/AgentScopeContext.ts",
     "react/agentElements.ts",
+    "react/useAgentControl.ts",
     "react/useAgentEntry.ts",
     "react/useSeamEffects.ts",
   ])
 })
 
-test("the provider brings the live descriptor, the node bookkeeping, the place scope, and the element store", async () => {
+test("the provider brings the live descriptor, the node bookkeeping, the place scope, the element store, and the controls' DOM reads", async () => {
   const reached = await collectValueGraph([
     "AgentRegistryProvider.ts",
   ])
@@ -127,6 +130,7 @@ test("the provider brings the live descriptor, the node bookkeeping, the place s
   for (const file of [
     "descriptorKeys.ts",
     "react/agentElementStore.ts",
+    "react/controlTracking.ts",
     "react/elementTracking.ts",
     "react/liveDescriptor.ts",
     "react/providedSeam.ts",

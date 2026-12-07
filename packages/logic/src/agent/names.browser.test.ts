@@ -94,10 +94,11 @@ const find = (container: ParentNode, selector: string) => {
   return found
 }
 
-test("aria-labelledby wins, then aria-label, then a label, then the content", () => {
+test("aria-labelledby to its own sources wins, then aria-label, then a label, then the content; one to any other element withholds the whole name", () => {
   const container = mount(`
-    <span id="first">Deploy</span><span id="second">failures</span>
-    <button id="by-ids" aria-labelledby="first second" aria-label="Ignored">Ignored too</button>
+    <span id="outside">Deploy</span>
+    <button id="by-outside" aria-labelledby="outside" aria-label="Ignored">Ignored too</button>
+    <button id="by-ids" aria-labelledby="first second" aria-label="Ignored"><span id="first">Deploy</span><span id="second">failures</span></button>
     <button id="by-label" aria-label="  Close   panel ">×</button>
     <label for="by-for">Email address</label><input id="by-for">
     <label>Display <input id="by-wrap"> name</label>
@@ -107,6 +108,11 @@ test("aria-labelledby wins, then aria-label, then a label, then the content", ()
   expect(readAgentName(find(container, "#by-ids"))).toBe(
     "Deploy failures",
   )
+
+  // Borrowed: withheld whole, never filled from another source.
+  expect(
+    readNameFromDom(find(container, "#by-outside")),
+  ).toEqual({ hasHiddenText: true, text: "" })
 
   expect(readAgentName(find(container, "#by-label"))).toBe(
     "Close panel",
@@ -155,17 +161,20 @@ test("hidden text gives nothing: hidden, aria-hidden, and data-agent-hidden", ()
   )
 })
 
-test("an aria-labelledby target in a hidden region gives nothing", () => {
+test("an own aria-labelledby target in a hidden region gives nothing, and one outside the control withholds the name, hidden or not", () => {
   const container = mount(`
-    <div data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></div>
-    <div aria-hidden="true"><span id="covered">Covered</span></div>
-    <span id="hidden-target" hidden>Hidden target</span>
-    <button id="subject" aria-labelledby="secret-name covered hidden-target">Open record</button>
+    <button id="subject" aria-labelledby="secret-name covered hidden-target"><span data-agent-hidden><span id="secret-name">Patient: Jo Smith</span></span><span aria-hidden="true"><span id="covered">Covered</span></span><span id="hidden-target" hidden>Hidden target</span>Open record</button>
+    <div data-agent-hidden><span id="outside-name">Patient: Jo Smith</span></div>
+    <button id="borrowing" aria-labelledby="outside-name">Open record</button>
   `)
 
   expect(readAgentName(find(container, "#subject"))).toBe(
     "Open record",
   )
+
+  expect(
+    readNameFromDom(find(container, "#borrowing")),
+  ).toEqual({ hasHiddenText: true, text: "" })
 })
 
 test("hidden above the control hides the control, not its name; aria-hidden and data-agent-hidden hide both", () => {
@@ -535,8 +544,7 @@ test("a name whose hidden text shows during the read, with the same text, throws
   const root = host.attachShadow({ mode: "open" })
 
   root.innerHTML = `
-    <span id="target" data-agent-hidden>Billing</span>
-    <button aria-labelledby="target" aria-label="Billing"></button>
+    <button aria-labelledby="target" aria-label="Billing"><span id="target" data-agent-hidden>Billing</span></button>
   `
 
   const button = find(root, "button")
@@ -662,8 +670,8 @@ test("a control in a panel closed by display keeps its name; one closed by visib
     <div style="visibility: hidden">
       <button id="in-invisible-panel">Payroll</button>
     </div>
-    <div style="display: none"><span id="other-panel">Other</span></div>
-    <button id="by-other" aria-labelledby="other-panel">Own text</button>
+    <div style="display: none"><label for="by-other">Other</label></div>
+    <button id="by-other">Own text</button>
   `)
 
   expect(readAgentName(find(container, "#in-panel"))).toBe(
@@ -731,8 +739,8 @@ test("a slot's fallback gives nothing while nodes are assigned to it", () => {
   const root = host.attachShadow({ mode: "open" })
 
   root.innerHTML = `
-    <slot><span id="fallback">fallback-token</span></slot>
-    <button aria-labelledby="fallback">Own text</button>
+    <slot><label for="slotted">fallback-token</label></slot>
+    <button id="slotted">Own text</button>
   `
 
   const button = find(root, "button")
@@ -841,9 +849,10 @@ test("a name read inside a read uses the closed roots its regions name, so a tab
 test("a source hidden by visibility gives nothing, even when the control is hidden the same way", () => {
   const container = mount(`
     <div style="visibility: hidden">
-      <span id="sibling">sibling-token</span>
-      <button id="shown" style="visibility: visible" aria-labelledby="sibling">Own text</button>
-      <button id="hidden-too" aria-labelledby="sibling">Own text</button>
+      <label for="shown">sibling-token</label>
+      <label for="hidden-too">sibling-token</label>
+      <button id="shown" style="visibility: visible">Own text</button>
+      <button id="hidden-too">Own text</button>
     </div>
   `)
 
@@ -865,8 +874,8 @@ test("content-visibility: hidden hides the content below it, and a control under
     <button id="nested">Report<span style="content-visibility: hidden"><span> cv-token</span></span></button>
     <button id="own" style="content-visibility: hidden">cv-token</button>
     <div style="content-visibility: hidden"><button id="in-panel">Billing</button></div>
-    <div style="content-visibility: hidden"><span id="other">cv-token</span></div>
-    <button id="by-other" aria-labelledby="other">Own text</button>
+    <div style="content-visibility: hidden"><label for="by-other">cv-token</label></div>
+    <button id="by-other">Own text</button>
   `)
 
   for (const id of ["#direct", "#nested"]) {
@@ -1051,36 +1060,41 @@ test("hidden text matches a value as the bridge folds names: case, accents, ß, 
 })
 
 test("a closed panel keeps its names only when the panel's hiding is all that hides a source; visibility always hides", () => {
+  // Each source is the button's own `<label>`, beside it in the panel.
   const container = mount(`
     <div id="by-attribute" hidden>
-      <span id="shared">Shared</span>
-      <span id="inherit" style="visibility: inherit">Inherited</span>
-      <span id="own-hidden" hidden>Private phrase</span>
-      <span id="own-none" style="display: none">Private phrase</span>
-      <span id="own-aria" aria-hidden="true">Private phrase</span>
-      <span id="own-marked" data-agent-hidden>Private phrase</span>
-      <span id="own-visibility" style="visibility: hidden">Private phrase</span>
-      <svg><text id="own-svg" visibility="hidden">SVG private phrase</text></svg>
-      <button id="by-shared" aria-labelledby="shared">Own text</button>
-      <button id="by-inherit" aria-labelledby="inherit">Own text</button>
-      <button id="by-own-hidden" aria-labelledby="own-hidden">Own text</button>
-      <button id="by-own-none" aria-labelledby="own-none">Own text</button>
-      <button id="by-own-aria" aria-labelledby="own-aria">Own text</button>
-      <button id="by-own-marked" aria-labelledby="own-marked">Own text</button>
-      <button id="by-own-visibility" aria-labelledby="own-visibility">Own text</button>
-      <button id="by-own-svg" aria-labelledby="own-svg">Own text</button>
+      <label for="by-shared">Shared</label>
+      <label for="by-inherit" style="visibility: inherit">Inherited</label>
+      <label for="by-own-hidden" hidden>Private phrase</label>
+      <label for="by-own-none" style="display: none">Private phrase</label>
+      <label for="by-own-aria" aria-hidden="true">Private phrase</label>
+      <label for="by-own-marked" data-agent-hidden>Private phrase</label>
+      <label for="by-own-visibility" style="visibility: hidden">Private phrase</label>
+      <label for="by-own-svg"><svg><text visibility="hidden">SVG private phrase</text></svg></label>
+      <button id="by-shared">Own text</button>
+      <button id="by-inherit">Own text</button>
+      <button id="by-own-hidden">Own text</button>
+      <button id="by-own-none">Own text</button>
+      <button id="by-own-aria">Own text</button>
+      <button id="by-own-marked">Own text</button>
+      <button id="by-own-visibility">Own text</button>
+      <button id="by-own-svg">Own text</button>
     </div>
     <div id="by-display" style="display: none">
-      <span id="shared-none">Shared</span>
-      <button id="by-shared-none" aria-labelledby="shared-none">Own text</button>
+      <label for="by-shared-none">Shared</label>
+      <button id="by-shared-none">Own text</button>
     </div>
     <div id="by-visibility" style="visibility: hidden">
-      <span id="shared-visibility">Shared</span>
-      <button id="by-shared-visibility" aria-labelledby="shared-visibility">Own text</button>
+      <label for="by-shared-visibility">Shared</label>
+      <button id="by-shared-visibility">Own text</button>
     </div>
   `)
 
   const hidden = { hasHiddenText: true, text: "Own text" }
+
+  // An own source outside the control under `data-agent-hidden`
+  // withholds the whole name.
+  const withheld = { hasHiddenText: true, text: "" }
 
   const shared = { hasHiddenText: false, text: "Shared" }
 
@@ -1091,7 +1105,7 @@ test("a closed panel keeps its names only when the panel's hiding is all that hi
     },
     "#by-own-aria": hidden,
     "#by-own-hidden": hidden,
-    "#by-own-marked": hidden,
+    "#by-own-marked": withheld,
     "#by-own-none": hidden,
     "#by-own-svg": hidden,
     "#by-own-visibility": hidden,
@@ -1137,8 +1151,7 @@ test("a closed panel keeps its names only when the panel's hiding is all that hi
 test("SVG's visibility attribute hides a source, in a closed panel and an open one", () => {
   const container = mount(`
     <div id="panel" style="visibility: hidden">
-      <svg><text id="svg" visibility="hidden">SVG private phrase</text></svg>
-      <button id="by-svg" aria-labelledby="svg"><span style="visibility: visible">Own text</span></button>
+      <button id="by-svg" aria-labelledby="svg"><svg><text id="svg" visibility="hidden">SVG private phrase</text></svg><span style="visibility: visible">Own text</span></button>
     </div>
   `)
 
@@ -1315,12 +1328,12 @@ test("a control taken out of the page leaves a fresh read", async () => {
 test("aria-hidden is no closed panel: a label that shares it with the control gives nothing", () => {
   const container = mount(`
     <div aria-hidden="true">
-      <span id="wrapped-label">Card holder</span>
-      <button id="wrapped" aria-labelledby="wrapped-label">x</button>
+      <label for="wrapped">Card holder</label>
+      <button id="wrapped">x</button>
     </div>
     <div hidden>
-      <span id="closed-label">Card holder</span>
-      <button id="closed" aria-labelledby="closed-label">x</button>
+      <label for="closed">Card holder</label>
+      <button id="closed">x</button>
     </div>
   `)
 
@@ -1637,8 +1650,8 @@ test("under aria-hidden, a value that repeats the aria-label an aria-labelledby 
 test("a control that can be named keeps a value that repeats one of its shown sources", async () => {
   const { snapshot } = await readUnnameableField(
     `
-      <span id="token">target-token</span>
-      <span id="owner">Owner</span>
+      <label id="token" for="field">target-token</label>
+      <label id="owner" for="field">Owner</label>
       <input id="field" aria-labelledby="token owner">
     `,
     "target-token",

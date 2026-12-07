@@ -1,4 +1,8 @@
 import { useUniqueId } from "@charcuterie/logic"
+import {
+  trackAgentControlPart,
+  useAgentControl,
+} from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { ChangeEvent, ReactNode } from "react"
 
@@ -163,6 +167,14 @@ const DESCRIPTION_INDENT_CLASS: Record<
  * consumer that wants to persist it, and reading it back is the
  * `<input>`'s job. `isChecked` seeds the first paint and nothing
  * after.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, the box is one `checkbox` entry,
+ * owned by the DOM: its value is the `<input>`'s `checked`, its name
+ * is its label, and its description is the hint, each with hidden
+ * text removed. `isReadOnly` offers no verbs. Outside a provider,
+ * none of this runs.
  */
 export const Checkbox = ({
   className,
@@ -177,6 +189,14 @@ export const Checkbox = ({
   value,
 }: CheckboxProps): ReactNode => {
   const baseId = useUniqueId()
+
+  // Outside a provider, `undefined`: the box gets no ref, as before
+  // the agent bridge.
+  const agentRef = useAgentControl<HTMLInputElement>(
+    undefined,
+    "Checkbox",
+    "checkbox",
+  )
 
   const descriptionId = `${baseId}-description`
 
@@ -291,6 +311,7 @@ export const Checkbox = ({
                 keyEvent.preventDefault()
               }
             }}
+            ref={agentRef}
             type="checkbox"
             value={value}
           />
@@ -357,6 +378,10 @@ export const Checkbox = ({
             DESCRIPTION_INDENT_CLASS[size],
           )}
           id={descriptionId}
+          ref={
+            agentRef &&
+            trackAgentControlPart(agentRef, "description")
+          }
         >
           {description}
         </p>

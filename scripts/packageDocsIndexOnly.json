@@ -183,6 +183,7 @@
     "selectVisibleKey",
     "toQueryWords",
     "trackAgentElement",
+    "trackAgentControlPart",
     "attachAgentElement",
     "findAgentElement"
   ],

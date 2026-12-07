@@ -5,6 +5,10 @@
  * a stock `Tabs` attaches, and the seam finds an element the old
  * `trackAgentElement` attaches. An app that deep-imports the controls
  * from `./src/*` may use both.
+ *
+ * Neither test mocks a module. The `Tabs` node is the one the provider's
+ * registry registers it with: a `vi.mock` of the seam did not always
+ * apply on a cold Vite cache, which left the node `undefined`.
  */
 
 import type { AgentNode } from "@charcuterie/logic/agent/react"
@@ -16,7 +20,7 @@ import {
 import type { ReactNode } from "react"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { expect, test, vi } from "vitest"
+import { expect, test } from "vitest"
 
 import {
   requireAgentElement as requireLegacyElement,
@@ -28,29 +32,30 @@ import { Tabs } from "./Tabs/Tabs.tsx"
   globalThis as unknown as Record<string, boolean>
 ).IS_REACT_ACT_ENVIRONMENT = true
 
-/** Each node a stock control's entry hook returned. */
-const nodes = vi.hoisted(() => [] as unknown[])
+/**
+ * A registry that keeps the node each `Tabs` entry registers with, as
+ * the provider hands it over: the entry's own node, made in render.
+ */
+const createTabsRegistry = () => {
+  const registry = createAgentRegistry()
 
-vi.mock(
-  "@charcuterie/logic/agent/react",
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import("@charcuterie/logic/agent/react")
-      >()
+  const nodes: AgentNode[] = []
 
-    return {
-      ...original,
-      useBuiltAgentEntryNode: ((build) => {
-        const node = original.useBuiltAgentEntryNode(build)
+  const register = registry.register
 
-        nodes.push(node)
-
-        return node
-      }) as typeof original.useBuiltAgentEntryNode,
+  registry.register = (
+    descriptor,
+    options,
+  ): ReturnType<typeof register> => {
+    if (descriptor.component === "Tabs" && options?.node) {
+      nodes.push(options.node)
     }
-  },
-)
+
+    return register(descriptor, options)
+  }
+
+  return { nodes, registry }
+}
 
 const render = async (element: ReactNode) => {
   const container = document.createElement("div")
@@ -76,10 +81,10 @@ const render = async (element: ReactNode) => {
 }
 
 test("the old requireAgentElement finds the panel a stock Tabs attaches", async () => {
-  nodes.length = 0
+  const { nodes, registry } = createTabsRegistry()
 
   const view = await render(
-    <AgentRegistryProvider>
+    <AgentRegistryProvider registry={registry}>
       <Tabs
         label="Bay 3"
         tabs={[
@@ -94,9 +99,14 @@ test("the old requireAgentElement finds the panel a stock Tabs attaches", async 
     </AgentRegistryProvider>,
   )
 
-  const node = nodes.at(-1) as AgentNode | null
+  // One `Tabs`, registered once.
+  expect(nodes).toHaveLength(1)
 
-  expect(node).not.toBeNull()
+  const [node] = nodes
+
+  if (!node) {
+    throw new Error("The Tabs registered no node")
+  }
 
   const panel = view.container.querySelector(
     '[role="tabpanel"]',
@@ -107,21 +117,13 @@ test("the old requireAgentElement finds the panel a stock Tabs attaches", async 
     panel?.id.replace(/-panel-0$/, "") ?? ""
 
   expect(
-    requireLegacyElement(
-      node as AgentNode,
-      instanceId,
-      "settings",
-    ),
+    requireLegacyElement(node, instanceId, "settings"),
   ).toBe(panel)
 
   await view.unmount()
 
   expect(() =>
-    requireLegacyElement(
-      node as AgentNode,
-      instanceId,
-      "settings",
-    ),
+    requireLegacyElement(node, instanceId, "settings"),
   ).toThrow("A tracked element is missing.")
 })
 

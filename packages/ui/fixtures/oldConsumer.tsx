@@ -52,6 +52,17 @@ import type {
   AccordionProps,
   RadioGroupProps,
   RadioItem,
+  ButtonLinkProps as RootButtonLinkProps,
+  ButtonProps as RootButtonProps,
+  CatalogPickerProps as RootCatalogPickerProps,
+  CheckboxProps as RootCheckboxProps,
+  FieldProps as RootFieldProps,
+  IconButtonProps as RootIconButtonProps,
+  PickerProps as RootPickerProps,
+  SliderProps as RootSliderProps,
+  SwitchProps as RootSwitchProps,
+  TextLinkProps as RootTextLinkProps,
+  UnstyledLinkProps as RootUnstyledLinkProps,
   SegmentedControlProps,
   SegmentedItem,
   TabItem,
@@ -64,6 +75,17 @@ import type {
 import {
   Accordion,
   RadioGroup,
+  Button as RootButton,
+  type ButtonLink as RootButtonLink,
+  type CatalogPicker as RootCatalogPicker,
+  type Checkbox as RootCheckbox,
+  Field as RootField,
+  type IconButton as RootIconButton,
+  type Picker as RootPicker,
+  type Slider as RootSlider,
+  type Switch as RootSwitch,
+  TextLink as RootTextLink,
+  type UnstyledLink as RootUnstyledLink,
   SegmentedControl,
   Tabs,
 } from "@charcuterie/ui"
@@ -74,11 +96,35 @@ import type {
 import { Accordion as SourceAccordion } from "@charcuterie/ui/src/Accordion/Accordion.tsx"
 import type { AccordionSectionProps } from "@charcuterie/ui/src/Accordion/AccordionSection.tsx"
 import { AccordionSection } from "@charcuterie/ui/src/Accordion/AccordionSection.tsx"
+import type { ButtonProps as SourceButtonProps } from "@charcuterie/ui/src/Button/Button.tsx"
+import { Button as SourceButton } from "@charcuterie/ui/src/Button/Button.tsx"
+import type { ButtonLinkProps as SourceButtonLinkProps } from "@charcuterie/ui/src/ButtonLink/ButtonLink.tsx"
+import { ButtonLink as SourceButtonLink } from "@charcuterie/ui/src/ButtonLink/ButtonLink.tsx"
+import type { CatalogPickerProps as SourceCatalogPickerProps } from "@charcuterie/ui/src/CatalogPicker/CatalogPicker.tsx"
+import { CatalogPicker as SourceCatalogPicker } from "@charcuterie/ui/src/CatalogPicker/CatalogPicker.tsx"
+import type { CheckboxProps as SourceCheckboxProps } from "@charcuterie/ui/src/Checkbox/Checkbox.tsx"
+import { Checkbox as SourceCheckbox } from "@charcuterie/ui/src/Checkbox/Checkbox.tsx"
+import type { FieldProps as SourceFieldProps } from "@charcuterie/ui/src/Field/Field.tsx"
+import { Field as SourceField } from "@charcuterie/ui/src/Field/Field.tsx"
+import type { IconButtonProps as SourceIconButtonProps } from "@charcuterie/ui/src/IconButton/IconButton.tsx"
+import { IconButton as SourceIconButton } from "@charcuterie/ui/src/IconButton/IconButton.tsx"
+import type { PickerProps as SourcePickerProps } from "@charcuterie/ui/src/Picker/Picker.tsx"
+import { Picker as SourcePicker } from "@charcuterie/ui/src/Picker/Picker.tsx"
 import type { RadioGroupProps as SourceRadioGroupProps } from "@charcuterie/ui/src/RadioGroup/RadioGroup.tsx"
 import { RadioGroup as SourceRadioGroup } from "@charcuterie/ui/src/RadioGroup/RadioGroup.tsx"
+import type { UnstyledLinkProps as SourceUnstyledLinkProps } from "@charcuterie/ui/src/RouterLink/UnstyledLink.tsx"
+import { UnstyledLink as SourceUnstyledLink } from "@charcuterie/ui/src/RouterLink/UnstyledLink.tsx"
 import type { SegmentedControlProps as SourceSegmentedControlProps } from "@charcuterie/ui/src/SegmentedControl/SegmentedControl.tsx"
 import { SegmentedControl as SourceSegmentedControl } from "@charcuterie/ui/src/SegmentedControl/SegmentedControl.tsx"
+import type { SliderProps as SourceSliderProps } from "@charcuterie/ui/src/Slider/Slider.tsx"
+import { Slider as SourceSlider } from "@charcuterie/ui/src/Slider/Slider.tsx"
+import type { SwitchProps as SourceSwitchProps } from "@charcuterie/ui/src/Switch/Switch.tsx"
+import { Switch as SourceSwitch } from "@charcuterie/ui/src/Switch/Switch.tsx"
 import { PanelTabs } from "@charcuterie/ui/src/Tabs/PanelTabs.tsx"
+import type { TabLinkProps } from "@charcuterie/ui/src/Tabs/TabLink.tsx"
+import { TabLink } from "@charcuterie/ui/src/Tabs/TabLink.tsx"
+import type { TextLinkProps as SourceTextLinkProps } from "@charcuterie/ui/src/TextLink/TextLink.tsx"
+import { TextLink as SourceTextLink } from "@charcuterie/ui/src/TextLink/TextLink.tsx"
 import type {
   AgentQueries as SourceAgentQueries,
   AgentTarget as SourceAgentTarget,
@@ -95,7 +141,7 @@ import {
   expectAgentDrivable,
   expectHiddenFromAgents,
 } from "@charcuterie/ui/testing"
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps, ReactNode, Ref } from "react"
 
 // `@charcuterie/logic/agent`
 
@@ -951,3 +997,323 @@ export const findPlainSourceDrivable = (
   canvas: SourceAgentQueries,
 ): HTMLElement =>
   sourceExpectAgentDrivable(canvas, { role: "button" })
+
+/*
+ * Phase 5b registers the DOM-owned controls. Each one's published
+ * type is unchanged: the same function type, exactly, and the same
+ * props, read from its parameters. Each is used as a consumer uses
+ * it, with a wrapper whose return type is annotated and a `ref` where
+ * the props take one.
+ */
+
+/** `true` only when `Actual` and `Expected` are exactly one type. */
+type IsSameType<Actual, Expected> =
+  (<Probe>() => Probe extends Actual ? 1 : 2) extends <
+    Probe,
+  >() => Probe extends Expected ? 1 : 2
+    ? true
+    : false
+
+export const isButtonExact: IsSameType<
+  typeof SourceButton,
+  (props: SourceButtonProps) => ReactNode
+> = true
+
+export const isIconButtonExact: IsSameType<
+  typeof SourceIconButton,
+  (props: SourceIconButtonProps) => ReactNode
+> = true
+
+export const isCheckboxExact: IsSameType<
+  typeof SourceCheckbox,
+  (props: SourceCheckboxProps) => ReactNode
+> = true
+
+export const isSwitchExact: IsSameType<
+  typeof SourceSwitch,
+  (props: SourceSwitchProps) => ReactNode
+> = true
+
+export const isSliderExact: IsSameType<
+  typeof SourceSlider,
+  (props: SourceSliderProps) => ReactNode
+> = true
+
+export const isFieldExact: IsSameType<
+  typeof SourceField,
+  (props: SourceFieldProps) => ReactNode
+> = true
+
+export const isTextLinkExact: IsSameType<
+  typeof SourceTextLink,
+  (props: SourceTextLinkProps) => ReactNode
+> = true
+
+export const isButtonLinkExact: IsSameType<
+  typeof SourceButtonLink,
+  (props: SourceButtonLinkProps) => ReactNode
+> = true
+
+export const isUnstyledLinkExact: IsSameType<
+  typeof SourceUnstyledLink,
+  (props: SourceUnstyledLinkProps) => ReactNode
+> = true
+
+export const isTabLinkExact: IsSameType<
+  typeof TabLink,
+  (props: TabLinkProps) => ReactNode
+> = true
+
+/** Each control's props, read from its parameters, exactly. */
+export const areControlPropsExact: [
+  IsSameType<
+    Parameters<typeof SourceButton>[0],
+    SourceButtonProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceIconButton>[0],
+    SourceIconButtonProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceCheckbox>[0],
+    SourceCheckboxProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceSwitch>[0],
+    SourceSwitchProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceSlider>[0],
+    SourceSliderProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceField>[0],
+    SourceFieldProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceTextLink>[0],
+    SourceTextLinkProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceButtonLink>[0],
+    SourceButtonLinkProps
+  >,
+  IsSameType<
+    Parameters<typeof SourceUnstyledLink>[0],
+    SourceUnstyledLinkProps
+  >,
+  IsSameType<Parameters<typeof TabLink>[0], TabLinkProps>,
+] = [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+]
+
+/** Each control's `ref`, as its props type it. */
+export type ControlRefs = [
+  SourceButtonProps["ref"],
+  SourceIconButtonProps["ref"],
+  SourceFieldProps["ref"],
+  SourceTextLinkProps["ref"],
+  SourceButtonLinkProps["ref"],
+  SourceUnstyledLinkProps["ref"],
+]
+
+export const areControlRefsExact: [
+  IsSameType<
+    SourceButtonProps["ref"],
+    ComponentProps<"button">["ref"]
+  >,
+  IsSameType<
+    SourceFieldProps["ref"],
+    Ref<HTMLElement> | undefined
+  >,
+  IsSameType<
+    SourceTextLinkProps["ref"],
+    ComponentProps<"a">["ref"]
+  >,
+] = [true, true, true]
+
+/** The controls, each rendered by a wrapper whose return type is annotated. */
+export const DomControls = ({
+  buttonRef,
+  linkRef,
+}: {
+  buttonRef: Ref<HTMLButtonElement>
+  linkRef: Ref<HTMLAnchorElement>
+}): ReactNode => (
+  <>
+    <SourceButton ref={buttonRef}>Save</SourceButton>
+    <SourceIconButton label="Refresh" ref={buttonRef}>
+      R
+    </SourceIconButton>
+    <SourceCheckbox label="Email me" />
+    <SourceSwitch label="Pause" />
+    <SourceSlider label="Volume" />
+    <SourceField label="Name">
+      <input />
+    </SourceField>
+    <SourceTextLink href="/help" ref={linkRef}>
+      Help
+    </SourceTextLink>
+    <SourceButtonLink href="/billing" ref={linkRef}>
+      Billing
+    </SourceButtonLink>
+    <SourceUnstyledLink href="/docs" ref={linkRef}>
+      Docs
+    </SourceUnstyledLink>
+    <TabLink
+      isCurrent
+      item={{ href: "/general", label: "General" }}
+      orientation="horizontal"
+    />
+  </>
+)
+
+/** The root exports are the same controls, with the same props. */
+export const areRootControlsExact: [
+  IsSameType<
+    typeof RootButton,
+    (props: RootButtonProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootIconButton,
+    (props: RootIconButtonProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootCheckbox,
+    (props: RootCheckboxProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootSwitch,
+    (props: RootSwitchProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootSlider,
+    (props: RootSliderProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootField,
+    (props: RootFieldProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootTextLink,
+    (props: RootTextLinkProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootButtonLink,
+    (props: RootButtonLinkProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootUnstyledLink,
+    (props: RootUnstyledLinkProps) => ReactNode
+  >,
+  IsSameType<RootButtonProps, SourceButtonProps>,
+  IsSameType<RootFieldProps, SourceFieldProps>,
+  IsSameType<RootTextLinkProps, SourceTextLinkProps>,
+] = [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+]
+
+/** A consumer's own button, which passes its props and `ref` through. */
+export const SaveButton = (
+  props: Parameters<typeof RootButton>[0],
+): ReactNode => <RootButton {...props} />
+
+/** A consumer's own field, which passes its props through. */
+export const NameField = (
+  props: Parameters<typeof RootField>[0],
+): ReactNode => <RootField {...props} />
+
+/** A consumer's own link, with its `ref` read from the props type. */
+export const HelpLink = ({
+  linkRef,
+}: {
+  linkRef: RootTextLinkProps["ref"]
+}): ReactNode => (
+  <RootTextLink href="/help" ref={linkRef}>
+    Help
+  </RootTextLink>
+)
+
+/**
+ * The pickers changed inside only: each trigger renders through
+ * `useButtonElement` now. Each keeps its type, at its path and at the
+ * root, and its `ref`.
+ */
+export const arePickersExact: [
+  IsSameType<
+    typeof SourcePicker,
+    (props: SourcePickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof SourceCatalogPicker,
+    (props: SourceCatalogPickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootPicker,
+    (props: RootPickerProps) => ReactNode
+  >,
+  IsSameType<
+    typeof RootCatalogPicker,
+    (props: RootCatalogPickerProps) => ReactNode
+  >,
+  IsSameType<RootPickerProps, SourcePickerProps>,
+  IsSameType<
+    RootCatalogPickerProps,
+    SourceCatalogPickerProps
+  >,
+  IsSameType<
+    SourcePickerProps["ref"],
+    ComponentProps<"button">["ref"]
+  >,
+  IsSameType<
+    SourceCatalogPickerProps["ref"],
+    ComponentProps<"button">["ref"]
+  >,
+] = [true, true, true, true, true, true, true, true]
+
+/** Both pickers, as a consumer renders them, with a button ref. */
+export const Pickers = ({
+  buttonRef,
+}: {
+  buttonRef: Ref<HTMLButtonElement>
+}): ReactNode => (
+  <>
+    <SourcePicker
+      label="Region"
+      onChange={(value: string) => value}
+      options={[{ label: "North", value: "north" }]}
+      ref={buttonRef}
+      value="north"
+    />
+    <SourceCatalogPicker
+      groups={[{ id: "one", label: "One" }]}
+      items={[
+        { groupId: "one", label: "Item", value: "item" },
+      ]}
+      label="Model"
+      onChange={(value: string | null) => value}
+      ref={buttonRef}
+      value="item"
+    />
+  </>
+)

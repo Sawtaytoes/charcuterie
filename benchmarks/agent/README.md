@@ -43,6 +43,21 @@ CI runs this command without launching the fixture, an agent, or a browser for t
 The root `playwright` 1.63.0 pin keeps browser-mode Vitest on the stable Playwright release
 instead of resolving the alpha version that Playwright MCP brings in.
 
+## Measure the bundle size
+
+`size/controls.html` renders one of each control the agent bridge registers, with no
+provider. To measure it and the settings screen, run these commands from the repository root:
+
+```sh
+pnpm build
+pnpm --filter @charcuterie/agent-benchmark size
+```
+
+The command builds each screen with Vite in production mode and prints its JavaScript in
+bytes, uncompressed and gzipped at level 9. To measure a change to one component without
+rebuilding the library, add `--source` to that command. It builds the library from source,
+so compare those figures only with other `--source` figures.
+
 ## Metrics
 
 - **Tool calls** count Claude Code's tool-use requests, including navigation and failed calls.

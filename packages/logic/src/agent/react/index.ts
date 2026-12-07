@@ -14,6 +14,9 @@
  * text removed, for the choices and places a component builds from
  * what it renders. `@charcuterie/ui`'s `Tabs`, `SegmentedControl`,
  * `RadioGroup`, and `Accordion` register through this seam (phase 4).
+ * Its DOM-owned controls, `Button`, `IconButton`, `Checkbox`,
+ * `Switch`, `Slider`, `Field`'s native controls, and the links,
+ * register through `useAgentControl` (phase 5b).
  */
 
 export { getIsAgentChange } from "../agentChange.ts"
@@ -55,6 +58,18 @@ export {
   requireAgentElement,
   trackAgentElement,
 } from "./agentElements.ts"
+export type {
+  AgentControl,
+  AgentControlKind,
+  AgentControlPart,
+  AgentNativeControlKind,
+} from "./useAgentControl.ts"
+export {
+  trackAgentControlPart,
+  useAgentControl,
+  useBuiltAgentControl,
+  useNativeAgentControl,
+} from "./useAgentControl.ts"
 export {
   useAgentEntry,
   useAgentEntryNode,

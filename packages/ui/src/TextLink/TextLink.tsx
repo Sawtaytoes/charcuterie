@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { IntentName } from "@charcuterie/tokens"
 import type {
   ComponentPropsWithRef,
@@ -119,6 +120,14 @@ const TEXT_LINK_ARIA_DISABLED_CLASS =
  * that ignores clicks; `role="link"` + `aria-disabled` keeps it
  * announced. Rarer here than on `ButtonLink` — a dead link in a
  * sentence is usually better written as plain text.
+ *
+ * ### What an agent sees
+ *
+ * Under `AgentRegistryProvider`, it is one `link` entry, owned by the
+ * DOM: its value is its `href`, and its name is its text, with hidden
+ * text removed. A disabled one has no `href` and offers no verbs.
+ * Outside a provider, none of this runs, and `ref` reaches the
+ * element unchanged.
  */
 export const TextLink = ({
   appearance = "inline",
@@ -134,6 +143,13 @@ export const TextLink = ({
   ...anchorProps
 }: TextLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
+
+  // Outside a provider, the caller's own ref itself.
+  const linkRef = useAgentControl(
+    anchorProps.ref,
+    "TextLink",
+    "link",
+  )
 
   // An external destination or a fragment is never the router's, and
   // a disabled one goes nowhere at all — each falls back to the plain
@@ -169,6 +185,7 @@ export const TextLink = ({
       <a
         {...anchorProps}
         aria-disabled="true"
+        ref={linkRef}
         className={linkClassName}
         role="link"
       >
@@ -182,6 +199,11 @@ export const TextLink = ({
       {...anchorProps}
       className={linkClassName}
       href={href}
+      // Only a registration's own ref, so a router link gets the props
+      // it got before the agent bridge: a `ref` only when one was passed.
+      {...(linkRef === anchorProps.ref
+        ? undefined
+        : { ref: linkRef })}
       // `noreferrer` alongside `noopener` on purpose: `noopener`
       // closes the `window.opener` hole, and `noreferrer` is what
       // keeps a private app's URL out of the destination's logs.

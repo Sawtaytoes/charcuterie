@@ -11,7 +11,8 @@ import type {
 } from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import { Button } from "../Button/Button.tsx"
+import type { ButtonProps } from "../Button/Button.tsx"
+import { useButtonElement } from "../Button/Button.tsx"
 import { PANEL_SURFACE_CLASS } from "../Overlay/overlayPanelClass.ts"
 import { useAnchoredOverlay } from "../Overlay/useAnchoredOverlay.ts"
 import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
@@ -108,6 +109,15 @@ const PANEL_MAX_HEIGHT_PX = 448
 
 /** Wide enough for a rail and a long model name; capped to the window on a phone. */
 const PANEL_MAX_WIDTH_PX = 416
+
+/**
+ * The trigger: `Button`'s element, registered as nothing. Its name says
+ * the chosen value, which only the CatalogPicker itself may report to an
+ * agent, under its choice policy, once it registers (phase 5c of the
+ * agent bridge). A person sees and hears the same button.
+ */
+const TriggerButton = (props: ButtonProps): ReactNode =>
+  useButtonElement(props, "CatalogPicker", null)
 
 /**
  * A picker over a large catalog: browsed by group on a rail, or
@@ -282,7 +292,7 @@ export const CatalogPicker = ({
     placement,
     role: "dialog",
     trigger: (
-      <Button
+      <TriggerButton
         {...buttonProps}
         appearance="outline"
         // The chosen row's group in words, as the row says it: the
@@ -324,7 +334,7 @@ export const CatalogPicker = ({
             </span>
           </span>
         )}
-      </Button>
+      </TriggerButton>
     ),
   })
 

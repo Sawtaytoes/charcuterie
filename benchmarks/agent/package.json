@@ -6,6 +6,7 @@
   "scripts": {
     "bench": "node harness/run.ts",
     "dev": "node harness/serve.ts",
+    "size": "node size/measure.ts index.html size/controls.html",
     "test:checker": "vitest run",
     "typecheck": "tsc --noEmit"
   },

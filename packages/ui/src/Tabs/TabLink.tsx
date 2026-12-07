@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
 import { useRouterLink } from "../RouterLink/RouterLinkProvider.tsx"
@@ -48,6 +49,13 @@ export const TabLink = ({
 }: TabLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
 
+  // Each tab is a `link` entry of the routed `Tabs`. Outside a
+  // provider, `undefined`: the tab gets no ref, as before the agent
+  // bridge, and nothing is made for it.
+  const agentRef = useAgentControl<
+    HTMLAnchorElement & HTMLSpanElement
+  >(undefined, "Tabs", "link")
+
   const { href, icon, isDisabled = false, label } = item
 
   const isExternal = item.isExternal === true
@@ -94,6 +102,7 @@ export const TabLink = ({
           "inline-flex shrink-0 items-center gap-2",
           className,
         )}
+        ref={agentRef}
       >
         {content}
       </span>
@@ -115,6 +124,9 @@ export const TabLink = ({
         className,
       )}
       href={href}
+      // A `ref` only inside a provider, so a router link gets the props
+      // it got before the agent bridge.
+      {...(agentRef ? { ref: agentRef } : undefined)}
       // No `onClick`, deliberately — unlike `NavLink`, which has a
       // panel to close behind the reader. A routed tab bar stays on
       // screen across the navigation, so there is nothing to react
