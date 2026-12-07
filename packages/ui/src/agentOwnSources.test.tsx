@@ -884,6 +884,123 @@ test("text under a secret mark nested in a secret stock tab is kept, so a stock 
   await page.unmount()
 })
 
+test("a stock Button or TextLink names hidden or titled content as Chromium does, so an exact deny on Chromium's name holds", async () => {
+  const page = await renderForAgent(
+    <>
+      <Button>
+        Left<span hidden>Gone</span>Right
+      </Button>
+      <TextLink href="/split">
+        Up<span style={{ display: "none" }}>Gone</span>Down
+      </TextLink>
+      <Button>
+        One
+        <span aria-hidden="true">
+          <br />
+        </span>
+        Two
+      </Button>
+      <Button title="Titled 801">
+        <span aria-hidden="true">Glyph</span>
+      </Button>
+      <TextLink href="/titled" title="Titled 802">
+        <span aria-hidden="true">Glyph</span>
+      </TextLink>
+    </>,
+  )
+
+  const chromium = await Promise.all(
+    [...page.container.querySelectorAll("button, a")].map(
+      async (control) =>
+        (await readChromiumText(control)).name,
+    ),
+  )
+
+  // Chromium 153 gives these names.
+  expect(chromium).toEqual([
+    "LeftRight",
+    "UpDown",
+    "One Two",
+    "Titled 801",
+    "Titled 802",
+  ])
+
+  const seen: string[] = []
+
+  const denied = [
+    "LeftRight",
+    "UpDown",
+    "Titled 801",
+    "Titled 802",
+  ]
+
+  const canRead = ({ kind, label }: AgentReadContext) => {
+    if (kind === "button" || kind === "link") {
+      seen.push(label)
+    }
+
+    return !denied.includes(label)
+  }
+
+  const entries = readEntries(page.bridge({ canRead }))
+
+  expect(seen).toEqual(chromium)
+
+  // Every exact deny on Chromium's name holds.
+  expect(
+    entries
+      .filter(
+        (entry) =>
+          entry.component === "Button" ||
+          entry.component === "TextLink",
+      )
+      .map(({ label }) => label),
+  ).toEqual(["One Two"])
+
+  await page.unmount()
+})
+
+test("a stock IconButton named by its label keeps its icon's hidden text, so a stock name elsewhere that spells it is withheld", async () => {
+  // Spread: the markup itself is what is tested.
+  const iconLabel = { "aria-label": "Icon attribute 731" }
+
+  const page = await renderForAgent(
+    <>
+      <IconButton label="Named icon">
+        <span {...iconLabel} />
+        <span>Icon rendered 732</span>
+      </IconButton>
+      <Button>Icon attribute 731</Button>
+      <Button>Icon rendered 732</Button>
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge)
+      .filter(
+        (entry) =>
+          entry.component === "Button" ||
+          entry.component === "IconButton",
+      )
+      .map(({ isNameWithheld, label }) => [
+        label,
+        isNameWithheld === true,
+      ]),
+  ).toEqual([
+    ["Named icon", false],
+    ["", true],
+    ["", true],
+  ])
+
+  expect(
+    await readEveryOutput(bridge, ["Named icon"]),
+  ).not.toMatch(/731|732/)
+
+  await page.unmount()
+})
+
 test("a naming attribute inside a stock secret error neither blanks unrelated text nor hides the text it labels", async () => {
   // Naming attributes on elements that take no name, as a page can
   // render them: spread, since the markup itself is what is tested.

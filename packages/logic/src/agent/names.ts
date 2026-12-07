@@ -473,16 +473,14 @@ const getHasText = (value: string | null) =>
 const getIsBreak = (node: Node) =>
   getIsElement(node) && node.localName === "br"
 
-const getIsInline = (element: Element) => {
+/** An element's computed display, or `undefined` when it cannot be read. */
+const readDisplay = (element: Element) => {
   try {
-    const display =
-      element.ownerDocument.defaultView?.getComputedStyle(
-        element,
-      ).display
-
-    return display === undefined || display === "inline"
+    return element.ownerDocument.defaultView?.getComputedStyle(
+      element,
+    ).display
   } catch {
-    return true
+    return undefined
   }
 }
 
@@ -513,6 +511,11 @@ type Walk = {
    * text is kept as one piece, as its hidden runs always are.
    */
   isAllPrivate?: boolean
+  /**
+   * Below an element with `display: none`, which renders no box: no
+   * element in it sets words apart.
+   */
+  isUndisplayed?: boolean
   /**
    * How a source's privacy is decided: `own` leaves out text under a
    * secret mark the control is not under; `withheld`, for a withheld
@@ -599,6 +602,20 @@ const readContent = (
     labelled.push(piece)
   }
 
+  const display = readDisplay(node)
+
+  // An element that is not displayed renders no box, and nothing below
+  // it does: none of it sets words apart, as Chromium's name does not.
+  // Its hidden text is still kept.
+  const isUndisplayed =
+    walk.isUndisplayed === true ||
+    (!isRoot && display === "none")
+
+  const childWalk =
+    isUndisplayed && walk.isUndisplayed !== true
+      ? { ...walk, isUndisplayed: true }
+      : walk
+
   const root = getOwnRoot(node, walk.exposure.roots)
 
   const assigned =
@@ -617,7 +634,7 @@ const readContent = (
 
   const content = joinPieces(
     children.map((child) =>
-      readContent(child, walk, false, depth + 1),
+      readContent(child, childWalk, false, depth + 1),
     ),
     "",
   )
@@ -656,10 +673,15 @@ const readContent = (
   // An element that is not inline sets its text apart by its computed
   // display, whether or not it gives text, as Chromium's name does: a
   // flex item that holds only a hidden line break still parts the words
-  // around it.
-  return getIsInline(node)
-    ? { hidden, shown }
-    : { hidden: ` ${hidden} `, shown: ` ${shown} ` }
+  // around it. One that is not displayed sets nothing apart.
+  if (display === undefined || display === "inline") {
+    return { hidden, shown }
+  }
+
+  return {
+    hidden: ` ${hidden} `,
+    shown: isUndisplayed ? shown : ` ${shown} `,
+  }
 }
 
 const normalize = (text: string) =>
@@ -837,6 +859,16 @@ const noteEachSource = (
   }
 
   note(readContent(element, walk, true, 0))
+
+  addAttribute(sources, element, "title")
+
+  note(
+    giveIfShown(
+      element,
+      element.getAttribute("title") ?? "",
+      walk,
+    ),
+  )
 }
 
 /**
@@ -935,6 +967,22 @@ const walkName = (
     !getIsInside(source, element, roots) &&
     getIsAcrossBoundary(source, exposure)
 
+  // What the element renders is on the page whatever names it: when
+  // another source names it, its content's hidden text is still kept,
+  // as when its content names it. An element with nothing rendered
+  // inside it, such as an input, is not walked.
+  const keepContent = () => {
+    if (
+      element.firstChild !== null ||
+      getOwnRoot(element, roots) !== null
+    ) {
+      takeShown(
+        readContent(element, walk, true, 0),
+        sources,
+      )
+    }
+  }
+
   addAttribute(sources, element, "aria-labelledby")
 
   const targets = listTargets(element)
@@ -948,6 +996,8 @@ const walkName = (
           getIsAcross(target),
       )
     ) {
+      keepContent()
+
       return withhold(
         targets.map((target) =>
           readTarget(target, withheldWalk),
@@ -968,6 +1018,8 @@ const walkName = (
 
     if (byTarget) {
       targets.forEach(noteOutside)
+
+      keepContent()
 
       return {
         isFromLabels: false,
@@ -994,6 +1046,8 @@ const walkName = (
   )
 
   if (ariaLabel) {
+    keepContent()
+
     return {
       isFromLabels: false,
       isWithheld: false,
@@ -1020,6 +1074,8 @@ const walkName = (
       })
 
     if (isChecked && labels.some(getIsAcross)) {
+      keepContent()
+
       return withhold(readLabels(withheldWalk), sources)
     }
 
@@ -1029,6 +1085,8 @@ const walkName = (
 
     if (byLabel) {
       labels.forEach(noteOutside)
+
+      keepContent()
 
       // Only the labels' own text is the author's: a descendant's
       // `aria-label` can say anything, such as what was typed.
@@ -1041,17 +1099,34 @@ const walkName = (
     }
   }
 
+  const byContent = normalize(
+    takeShown(readContent(element, walk, true, 0), sources),
+  )
+
+  // Last, the element's own `title`, as Chromium's name falls back to
+  // it: a control whose content is all hidden keeps a name.
   return {
     isFromLabels: false,
     isWithheld: false,
     maskSources,
-    text: normalize(
-      takeShown(
-        readContent(element, walk, true, 0),
-        sources,
-      ),
-    ),
+    text: byContent || readTitle(element, walk),
   }
+}
+
+/** An element's own `title`, when it is shown, logged as a source. */
+const readTitle = (element: Element, walk: Walk) => {
+  addAttribute(walk.sources, element, "title")
+
+  const title = element.getAttribute("title") ?? ""
+
+  return getHasText(title)
+    ? normalize(
+        takeShown(
+          giveIfShown(element, title, walk),
+          walk.sources,
+        ),
+      )
+    : ""
 }
 
 const getIsConnected = (node: Node) => node.isConnected

@@ -50,6 +50,7 @@ export const mount = async (element: ReactNode) => {
   })
 
   return {
+    container,
     registry,
     unmount: async () => {
       await act(async () => {

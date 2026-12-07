@@ -339,12 +339,13 @@ bridge.
    when it is a string.
 2. **Otherwise, the element's name from its own sources**, computed by a narrow function that
    covers the ways Charcuterie names things. Its own sources, decided by element identity, are
-   its own content, its own `aria-label`, an `alt` inside it, the `<label>` elements that point
-   at it or wrap it, and the label parts its component tracks for it, such as `Field`'s
-   `<label>` or `Slider`'s and `Switch`'s label. In order, the first that gives text wins: an
-   `aria-labelledby` whose every target is one of those own sources, then `aria-label`, then
-   its `<label>` elements and label parts, then its own content. Any other `aria-labelledby`
-   target is borrowed, and withholds the whole name: it never falls to a later source. An own
+   its own content, its own `aria-label` and `title`, an `alt` inside it, the `<label>` elements
+   that point at it or wrap it, and the label parts its component tracks for it, such as
+   `Field`'s `<label>` or `Slider`'s and `Switch`'s label. In order, the first that gives text
+   wins: an `aria-labelledby` whose every target is one of those own sources, then
+   `aria-label`, then its `<label>` elements and label parts, then its own content, then its own
+   `title`. Any other `aria-labelledby` target is borrowed, and withholds the whole name: it
+   never falls to a later source. An own
    source outside the element that sits under a mark, or in a masked place, the element is not
    under withholds it too. **Hidden text is removed before the name is built**, and so is
    text under `data-agent-secret` the element does not render under. A name that becomes
@@ -1840,7 +1841,10 @@ parts of phase 5. None of it changes a decision.
      part's private text is collected as the part is read for output: its rendered text alone,
      so an `aria-label` or `alt` inside it neither adds a word nor hides the text it labels.
      Every builder of private text reads its source the way output reads that source: names
-     with their naming attributes, and tracked parts as rendered text. A hidden element's
+     with their naming attributes, and tracked parts as rendered text. A control named by
+     another source, such as its own `aria-label`, still keeps its content's hidden text, as
+     one named by its content does: an `IconButton`'s hidden icon text is private too. A hidden
+     element's
      naming attribute and its rendered text are kept as two phrases, as well as joined. The
      hidden text kept from a secret entry's element, whose choices are never read, includes
      text under a `data-agent-secret` mark nested inside that element.
@@ -1851,8 +1855,11 @@ parts of phase 5. None of it changes a decision.
      flex item that holds only a hidden `<br>` still sets words apart:
      `One<span aria-hidden="true"><br></span>Two` in a stock `Button`, a flex box, is
      `One Two`, and `North<span></span>South` there is `North South`. The same markup in an
-     inline span, such as in a field's description, gives `OneTwo`. The page's own name keeps a
-     private `<br>`, as it keeps private text. Tests check these names against Chromium's
+     inline span, such as in a field's description, gives `OneTwo`. An element with
+     `display: none`, such as one with the `hidden` attribute, renders no box, so neither it nor
+     anything inside it sets words apart: `Left<span hidden>…</span>Right` is `LeftRight`. Its
+     hidden text is still kept. The page's own name keeps a private `<br>`, as it keeps private
+     text. Tests check these names against Chromium's
      accessibility tree, read through the DevTools Protocol.
    - At final projection, a value, a choice's value, a choice's
      label, a description, an error, or a place label that spells any of it, as whole words or
