@@ -39,6 +39,13 @@ export const DEFAULT_VIEWPORT = Object.freeze({
 export const DEFAULT_CONCURRENCY = 4
 
 /**
+ * How many shots one page takes before the worker closes it and opens a
+ * fresh one. See `shotPool.js` for why, and `parseShotsPerPage` for the
+ * measurement behind the number.
+ */
+export const DEFAULT_SHOTS_PER_PAGE = 50
+
+/**
  * A prefix becomes a directory name, so it is held to the same rule as
  * the rest of the path: letters, digits, dot, underscore and hyphen. An
  * id from Storybook already obeys that (Storybook sanitizes ids), so the
@@ -165,6 +172,30 @@ export const parseConcurrency = (value) => {
   if (!Number.isInteger(parsed) || parsed < 1) {
     throw new Error(
       `Concurrency \`${value}\` is not a positive whole number.`,
+    )
+  }
+
+  return parsed
+}
+
+/**
+ * Shots per page before a fresh page. `0` keeps one page per worker for
+ * the whole run, which is how the capture behaved before pages were
+ * replaced.
+ *
+ * @param {string | number | undefined | null} value
+ * @returns {number}
+ */
+export const parseShotsPerPage = (value) => {
+  if (value == null || String(value).trim() === "") {
+    return DEFAULT_SHOTS_PER_PAGE
+  }
+
+  const parsed = Number(value)
+
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(
+      `Shots per page \`${value}\` is not a whole number. Use \`0\` to keep one page for the whole run.`,
     )
   }
 
@@ -363,6 +394,7 @@ export const parseCaptureArguments = (argv, env) => {
     "--scheme-attribute",
     "--scheme-global",
     "--schemes",
+    "--shots-per-page",
     "--viewport",
   ])
 
@@ -443,6 +475,9 @@ export const parseCaptureArguments = (argv, env) => {
         flags["--schemes"] ?? env.VRT_SCHEMES,
       ),
     }),
+    shotsPerPage: parseShotsPerPage(
+      flags["--shots-per-page"] ?? env.VRT_SHOTS_PER_PAGE,
+    ),
     sources: parseStorybookSources(sourceSpecs),
     viewport: parseViewport(
       flags["--viewport"] ?? env.VRT_VIEWPORT,

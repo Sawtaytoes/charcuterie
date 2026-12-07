@@ -38,6 +38,9 @@
  *                         preview stamps once the scheme lands; waited for
  *   --viewport <WxH>      page size             VRT_VIEWPORT (default 1280x800)
  *   --concurrency <n>     parallel pages        VRT_CONCURRENCY (default 4)
+ *   --shots-per-page <n>  shots before a page   VRT_SHOTS_PER_PAGE (default 50;
+ *                         is replaced by a      0 keeps one page all run)
+ *                         fresh one
  *   --include <ids>       id substrings/globs   VRT_INCLUDE
  *   --exclude <ids>       id substrings/globs   VRT_EXCLUDE
  *   --limit <n>           stories per Storybook VRT_LIMIT (dry runs)
@@ -67,6 +70,7 @@ import {
   chooseSharedMemory,
   readAvailableSharedMemory,
 } from "./sharedMemory.js"
+import { drainShots } from "./shotPool.js"
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -219,7 +223,8 @@ export const captureStorybooks = async (argv, env) => {
 
   console.log(
     `[vrt] ${shots.length} shots, ${options.schemes.length} scheme pass(es), ` +
-      `viewport ${options.viewport.width}x${options.viewport.height}, concurrency ${options.concurrency}`,
+      `viewport ${options.viewport.width}x${options.viewport.height}, concurrency ${options.concurrency}, ` +
+      `${options.shotsPerPage > 0 ? `a fresh page every ${options.shotsPerPage} shots` : "one page per worker"}`,
   )
 
   if (shots.length === 0) {
@@ -266,9 +271,6 @@ export const captureStorybooks = async (argv, env) => {
     chromiumSandbox: false,
     ignoreDefaultArgs: sharedMemory.ignoreDefaultArgs,
   })
-
-  /** @type {{ fileName: string, message: string }[]} */
-  const failures = []
 
   /**
    * @param {import("playwright").Page} page
@@ -370,48 +372,44 @@ export const captureStorybooks = async (argv, env) => {
     ),
   )
 
-  let cursor = 0
-
   /**
-   * @param {import("playwright").BrowserContext} context
+   * @param {number} workerIndex
+   * @returns {Promise<import("./shotPool.js").PageLease<import("playwright").Page>>}
    */
-  const worker = async (context) => {
-    const page = await context.newPage()
+  const openPage = async (workerIndex) => {
+    const page = await contexts[workerIndex].newPage()
+    let hasCrashed = false
 
-    while (cursor < shots.length) {
-      const shot = shots[cursor]
+    page.on("crash", () => {
+      hasCrashed = true
+    })
 
-      cursor += 1
-
-      try {
-        await capture(page, shot)
-      } catch (error) {
-        const message = String(error).split("\n")[0]
-
-        failures.push({ fileName: shot.fileName, message })
-        console.warn(
-          `[vrt] FAILED ${shot.fileName}: ${message}`,
-        )
-      }
+    return {
+      close: () => page.close(),
+      isUsable: () => !hasCrashed && !page.isClosed(),
+      page,
     }
-
-    await page.close()
   }
 
-  try {
-    await Promise.all(
-      contexts.map((context) => worker(context)),
-    )
-  } finally {
+  const { failures, pagesOpened } = await drainShots({
+    capture,
+    onFailure: ({ fileName, message }) => {
+      console.warn(`[vrt] FAILED ${fileName}: ${message}`)
+    },
+    openPage,
+    shots,
+    shotsPerPage: options.shotsPerPage,
+    workerCount: contexts.length,
+  }).finally(async () => {
     await browser.close()
 
     for (const server of servers.values()) {
       server.close()
     }
-  }
+  })
 
   console.log(
-    `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${actualDir}`,
+    `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${actualDir} with ${pagesOpened} page(s)`,
   )
 
   return { failures, shots }
