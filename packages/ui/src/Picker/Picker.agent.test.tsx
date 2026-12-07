@@ -675,9 +675,9 @@ test("a chosen option whose label is empty on purpose is named as its option is,
 
   // A chosen member with text whose element is missing still fails
   // closed: only a label empty on purpose names the choice with none.
-  const describe = (isLabelEmpty: boolean) =>
+  const describe = (isTextAbsent: boolean) =>
     describePicker({
-      chosen: { isLabelEmpty, value: "alpha" },
+      chosen: { isTextAbsent, value: "alpha" },
       component: "Picker",
       isOpen: false,
       label: "Region",
@@ -693,4 +693,134 @@ test("a chosen option whose label is empty on purpose is named as its option is,
   expect(describe(true).getChoices?.()).toEqual([
     { label: "", value: "alpha" },
   ])
+})
+
+/** Labels that show no text, each as Chromium names its option: `""`. */
+const TEXTLESS_LABELS = [
+  { label: <></>, name: "an empty fragment" },
+  { label: "   ", name: "whitespace only" },
+  {
+    label: (
+      <span
+        aria-hidden="true"
+        className="block size-3 bg-current"
+      />
+    ),
+    name: "a decorative icon only",
+  },
+]
+
+test.each(TEXTLESS_LABELS)(
+  "an accepted option whose label is $name stays the choice, named with no text, closed and then open; in a private picker, its value stays a placeholder",
+  async ({ label }) => {
+    for (const privacy of ["plain", "secret"] as const) {
+      const options: readonly PickerOption[] = [
+        { label, textValue: "Alpha", value: "alpha" },
+        { label: "Beta", value: "beta" },
+      ]
+
+      const page = await renderForAgent(
+        <Region options={options} value="alpha" />,
+        privacy,
+      )
+
+      const trigger = findTrigger(page.canvas)
+
+      const expectEntry = (choices: unknown[]) => {
+        expect(findEntry(page.bridge(), "Region")).toEqual(
+          privacy === "secret"
+            ? {
+                actions: ["setValue"],
+                component: "Picker",
+                isSecret: true,
+                kind: "singlePicker",
+                label: "Region",
+                ref: expect.any(String),
+                value: "[redacted]",
+              }
+            : {
+                actions: ["setValue"],
+                choices,
+                component: "Picker",
+                kind: "singlePicker",
+                label: "Region",
+                ref: expect.any(String),
+                value: "alpha",
+              },
+        )
+      }
+
+      expectEntry([{ label: "", value: "alpha" }])
+
+      const listbox = await openList(trigger)
+
+      // Chromium names the accepted option with no text, as the entry
+      // does, and leaves out the check mark a person sees beside it.
+      expect(await readChromiumOptions(listbox)).toEqual([
+        { label: "", value: "" },
+        { label: "Beta", value: "" },
+      ])
+
+      // Open, the accepted choice stays, read from its own option.
+      expectEntry([
+        { label: "", value: "alpha" },
+        { label: "Beta", value: "beta" },
+      ])
+
+      await closeList()
+
+      await page.unmount()
+    }
+  },
+)
+
+test("an open option marked hidden is left out, read from its own element, whether, with no text, the option itself is marked or its text is, and the accepted value is still published", async () => {
+  for (const hidden of [
+    // An option with no text, marked as a whole, as an app may mark it.
+    { label: "", textValue: "Blank", value: "blank" },
+    {
+      label: <span data-agent-hidden="">Vault 5150</span>,
+      textValue: "Vault",
+      value: "vault",
+    },
+  ]) {
+    const page = await renderForAgent(
+      <Region
+        options={[...REGIONS, hidden]}
+        value="atlas"
+      />,
+    )
+
+    const listbox = await openList(findTrigger(page.canvas))
+
+    const last = within(listbox)
+      .getAllByRole("option")
+      .at(-1)
+
+    if (!last) {
+      throw new Error("The list rendered no options.")
+    }
+
+    if (hidden.label === "") {
+      last.setAttribute("data-agent-hidden", "")
+    }
+
+    expect(findEntry(page.bridge(), "Region")).toEqual({
+      actions: ["setValue"],
+      choices: EVERY_CHOICE,
+      component: "Picker",
+      kind: "singlePicker",
+      label: "Region",
+      ref: expect.any(String),
+      value: "atlas",
+    })
+
+    expect(
+      await readEveryOutput(page.bridge(), ["Region"]),
+    ).not.toMatch(/Blank|Vault|5150/)
+
+    await closeList()
+
+    await page.unmount()
+  }
 })

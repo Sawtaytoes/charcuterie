@@ -26,16 +26,6 @@ import { toClassName } from "../toClassName.ts"
 export type PickerOption = ListboxItem
 
 /**
- * A label that renders nothing, on purpose: the trigger shows no text
- * for it, and its option only its check mark when selected.
- */
-const getIsLabelEmpty = (label: ReactNode) =>
-  label === undefined ||
-  label === null ||
-  label === "" ||
-  typeof label === "boolean"
-
-/**
  * A constant element rather than a component, for the same reason
  * `Select` inlines its own: a second component in this file trips the
  * house rule, and this never varies.
@@ -239,21 +229,17 @@ export const Picker = ({
   useBuiltAgentEntry(() => {
     agentLink = readPickerAgentLink(getState)
 
-    const members = options.map((option) => ({
-      isDisabled: option.isDisabled,
-      isLabelEmpty: getIsLabelEmpty(option.label),
-      value: option.value,
-    }))
-
     return describePicker({
-      chosen: members.find(
-        (member) => member.value === value,
-      ),
+      chosen: currentOption && {
+        isDisabled: currentOption.isDisabled,
+        isTextAbsent: !hasTriggerContent,
+        value: currentOption.value,
+      },
       component: "Picker",
       isOpen,
       label,
       link: agentLink,
-      members,
+      members: options,
       value,
     })
   })

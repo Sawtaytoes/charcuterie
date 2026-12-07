@@ -83,5 +83,13 @@ test("importing pickerAgent.ts fresh makes no WeakMap in it, and the first link 
     expect(readPickerAgentFrames()).toHaveLength(1)
   } finally {
     globalThis.WeakMap = NativeWeakMap
+
+    vi.doUnmock("@charcuterie/logic")
+
+    vi.doUnmock("@charcuterie/logic/agent/react")
+
+    vi.doUnmock("./agentNames.ts")
+
+    vi.resetModules()
   }
 })

@@ -150,18 +150,20 @@ export const withAgentRef = <Instance extends Element>(
 
 type MergeableRef = Parameters<typeof mergeRefs>[0]
 
-/**
- * A member a picker may render: its value, whether it is disabled, and
- * whether its label renders nothing, on purpose. Such a member shows no
- * text, on the trigger or as an option, where the selected option shows
- * only its decorative check mark, so Chromium names its option with no
- * text. Its choice is named the same, with no text, never as a hidden
- * one.
- */
+/** A member a picker may render: its value, and whether it is disabled. */
 export type PickerAgentMember = {
   isDisabled?: boolean
-  isLabelEmpty?: boolean
   value: string
+}
+
+/**
+ * The member the trigger shows. `isTextAbsent` says the trigger renders
+ * no text for it, on purpose, as `Picker` does for a label that renders
+ * nothing: there is no element to read, so its choice, while no
+ * rendered option names it, has no text.
+ */
+export type PickerAgentChosen = PickerAgentMember & {
+  isTextAbsent?: boolean
 }
 
 /**
@@ -184,9 +186,10 @@ export type PickerAgentMember = {
  *   panel is closed, or does not render the chosen member, the chosen
  *   choice is named by that text, from the trigger's own content, as a
  *   choice and never as a name: a chosen member whose text is all
- *   hidden is a hidden choice, and the value is withheld. A member
- *   whose label renders nothing is named with no text, open or closed,
- *   as Chromium names its option.
+ *   hidden is a hidden choice, and the value is withheld. A chosen
+ *   member the trigger shows no text for, on purpose, is named with no
+ *   text. Every rendered member is read from its own element: one whose
+ *   content gives no text is named with none, as Chromium names it.
  * - **The panel anchors its own part.** It is portaled, so its DOM marks
  *   are not the trigger's. As a composite's part, a panel under
  *   `data-agent-hidden` gives nothing, its secret mark included, and a
@@ -209,7 +212,7 @@ export const describePicker = ({
   value,
 }: {
   /** The member the trigger shows, or `undefined` when it shows none. */
-  chosen: PickerAgentMember | undefined
+  chosen: PickerAgentChosen | undefined
   component: string
   /** The panel is open and not leaving. */
   isOpen: boolean
@@ -270,9 +273,7 @@ export const describePicker = ({
             choices.push(
               toRenderedChoice({
                 isDisabled: item.isDisabled,
-                name: item.isLabelEmpty
-                  ? EMPTY_NAME
-                  : readElementName(element),
+                name: readElementName(element),
                 value: member,
               }),
             )
@@ -288,10 +289,9 @@ export const describePicker = ({
         choices.push(
           toRenderedChoice({
             isDisabled: chosen.isDisabled,
-            // A label that renders nothing, which the trigger shows
-            // as no text, names the choice as its option does, with no
-            // text. Any other missing text fails closed.
-            name: chosen.isLabelEmpty
+            // No text on the trigger, on purpose: nothing to read, so
+            // no text. Any other missing text fails closed.
+            name: chosen.isTextAbsent
               ? EMPTY_NAME
               : readElementName(link.elements.get("value")),
             value,

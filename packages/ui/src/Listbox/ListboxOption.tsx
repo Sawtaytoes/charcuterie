@@ -119,12 +119,14 @@ export const ListboxOption = ({
       {isSelected ? (
         <span
           // Decoration: the announced state is `aria-selected`, so the
-          // check must not also read out.
+          // check must not also read out. Drawn as generated content,
+          // not a text node, so it is no text of the option's at all:
+          // an option whose label shows nothing has no name, as
+          // Chromium reads it, and no hidden text an agent read would
+          // take for a hidden choice.
           aria-hidden="true"
-          className="shrink-0 text-intent-accent-content"
-        >
-          ✓
-        </span>
+          className="shrink-0 text-intent-accent-content before:content-['✓']"
+        />
       ) : null}
     </button>
   )

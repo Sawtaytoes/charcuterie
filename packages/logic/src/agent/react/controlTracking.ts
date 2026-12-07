@@ -74,27 +74,49 @@ const partCallbacks = new WeakMap<
 
 /**
  * A DOM element from any realm, such as a frame's, where `instanceof
- * Element` is false: told by its node type, as the composed tree does.
+ * Element` is false. Told by the platform's own `nodeType` getter,
+ * never by the value's own property: an imperative handle may define a
+ * `nodeType` of its own, or one that throws. The getter's brand check
+ * throws for anything that is not a node, from any realm, which says
+ * "not an element". With no DOM, as on a server, nothing is one.
  */
-const getIsElement = (value: unknown): value is Element =>
-  typeof value === "object" &&
-  value !== null &&
-  (value as { nodeType?: unknown }).nodeType === 1
+const getIsElement = (value: unknown): value is Element => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    typeof Node === "undefined"
+  ) {
+    return false
+  }
+
+  try {
+    return (
+      Object.getOwnPropertyDescriptor(
+        Node.prototype,
+        "nodeType",
+      )?.get?.call(value) === Node.ELEMENT_NODE
+    )
+  } catch {
+    return false
+  }
+}
 
 /**
  * Sets the caller's own ref as React would have, with the value React
- * gave, unchanged: an object gets `current`, and a callback gets the
- * value, then either its returned cleanup or `null`. React detaches a
- * ref with `null`, so any other value, `0` or `""` included, attaches.
- * Returns the cleanup to call on detach.
+ * gave, unchanged, once. On attach, an object gets `current` and a
+ * callback gets the value, which may be any handle, `null` included,
+ * and returns the cleanup to call on detach. On detach, an object gets
+ * `null`, and a callback gets its cleanup, or `null` when it returned
+ * none.
  */
 const forward = (
   ref: Ref<unknown> | undefined,
+  isAttaching: boolean,
   value: unknown,
   cleanup: unknown,
 ): unknown => {
   if (typeof ref === "function") {
-    if (value !== null) {
+    if (isAttaching) {
       return ref(value)
     }
 
@@ -110,7 +132,9 @@ const forward = (
   if (ref) {
     // Only `current`: a React ref object gets no other field, since the
     // development server renderer seals it.
-    ;(ref as { current: unknown }).current = value
+    ;(ref as { current: unknown }).current = isAttaching
+      ? value
+      : null
   }
 
   return undefined
@@ -122,6 +146,11 @@ const forward = (
  * returns no cleanup, so React 18 logs no warning, and React 18 and
  * React 19 both detach it with a call with `null`. Each attachment is
  * its own record, so a stale detach never removes a newer attachment.
+ *
+ * An imperative handle may itself be `null`, so `null` is a detach
+ * only while the callback is attached: React attaches and detaches a
+ * callback in turn, so a `null` handle attaches, once, and the next
+ * `null` detaches it.
  *
  * Only a DOM element is held, from any realm, such as a frame's. A
  * custom child's imperative handle, which may be a number, an object,
@@ -137,8 +166,15 @@ const createTracker = (
 
   let cleanup: unknown
 
+  let isAttached = false
+
   return (value) => {
-    const element = getIsElement(value) ? value : undefined
+    const isAttaching = value !== null || !isAttached
+
+    isAttached = isAttaching
+
+    const element =
+      isAttaching && getIsElement(value) ? value : undefined
 
     const slots =
       attachments.get(latest) ?? new Map<Slot, Attachment>()
@@ -170,7 +206,7 @@ const createTracker = (
       attachments.delete(latest)
     }
 
-    cleanup = forward(ref, value, cleanup)
+    cleanup = forward(ref, isAttaching, value, cleanup)
 
     return undefined
   }

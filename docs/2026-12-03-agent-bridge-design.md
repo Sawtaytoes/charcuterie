@@ -2074,14 +2074,23 @@ registers nothing.
      both cases the chosen choice is named by the text the trigger shows, after the members
      the panel renders, which come in the order the page renders them. So a closed `CatalogPicker`'s one choice is its label alone, while the
      same item's row is named by its label, its description, and its group.
-   - **A `Picker` member whose label renders nothing is named with no text.** Such a member
-     is legal: its `textValue` names the trigger, as `"<label>: <textValue>"`, but the
-     trigger shows no text for it, and its option shows only its decorative, `aria-hidden`
-     check mark when selected, so Chromium names the option with no text. Its choice is named
-     the same, with no text, open or closed, and its value is published. Before, the closed
-     picker found no text to read and failed the read, and the open one read the check mark
-     as hidden text and withheld the value. Any other text that cannot be found still fails
-     closed.
+   - **A `Picker` option whose label shows no text is a choice named with no text.** Such
+     a label is legal: an empty string, an empty fragment, whitespace, or a decorative icon,
+     with `textValue` naming the trigger, as `"<label>: <textValue>"`. Chromium names the
+     option with no text. Every rendered option is read from its own element, with its marks
+     and the read's recheck, as any other option is: one whose content gives no text is a
+     choice named `""`, not a read failure, and one marked hidden, by its text or as a whole,
+     is left out. The selected option's check mark is drawn as CSS generated content, not a
+     text node, so it is no text of the option's: Chromium leaves it out for its
+     `aria-hidden`, and the engine finds no text in it. Before, the read took the check
+     mark's `✓` for hidden text, so opening the picker turned the accepted choice into a
+     hidden one and withheld the value. A person sees the same mark. The trigger renders no
+     value text for an empty string, on purpose, so while no rendered option names the
+     chosen one, its choice is named with no text; text missing for any other reason still
+     fails closed. One limit is the engine's, and fails closed: a visible choice that repeats
+     a hidden choice's label is hidden too (`splitChoices`), and a hidden choice's label is
+     `""`, so while the list shows a hidden option, an option with no text is withheld with
+     it.
    - **The portaled panel anchors its own part.** It does not render under the trigger, so
      the trigger's marks are not its marks. A panel under `data-agent-hidden` gives no
      members, and the chosen choice comes from the trigger. A shown panel under
@@ -2101,10 +2110,15 @@ registers nothing.
      entry reports only `hasError`. Before, the picker's entry had no description and no
      error. `readAgentControlParts` runs only inside an agent read, as a descriptor callback
      does, and throws anywhere else, after a provider has rendered too. The host holds only a
-     DOM element, from any realm. A custom child whose ref gets an imperative handle, such as
-     a number, an object, or a function, mounts as it did before: the handle is held as
-     nothing and reaches the caller's ref unchanged, with any cleanup, `0` included. Before
-     the second review, a number handle crashed the page inside a provider.
+     DOM element, from any realm, told by the platform's own `nodeType` getter, whose brand
+     check throws for anything that is not a node, so a handle's own `nodeType`, even one
+     that throws, is never read. A custom child whose ref gets an imperative handle, such as
+     `null`, a number, an object, or a function, mounts as it did before: the handle is held
+     as nothing and reaches the caller's ref unchanged, once, with its cleanup. React
+     attaches and detaches a ref callback in turn, so a `null` while it is attached is the
+     detach, and a `null` handle attaches. Before the second review, a number handle crashed
+     the page inside a provider; before the third, so did a throwing `nodeType`, and a `null`
+     handle reached a callback ref twice and lost its cleanup.
    - **`CatalogPicker`'s clear button is part of the picker.** While the panel searches, its
      "Clear search" button used to register as a `button` entry of its own, even when
      `canRead` denied the picker or the trigger was under `data-agent-hidden`. The panel now
@@ -2164,16 +2178,17 @@ registers nothing.
 
    | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
    | --- | --- | --- | --- |
-   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,147 bytes, 100,699 gzip | +759 gzip |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,040 bytes, 100,695 gzip | +755 gzip |
    | Controls | 247,923 bytes, 77,324 gzip | 247,981 bytes, 77,350 gzip | +26 gzip |
-   | Pickers | 308,585 bytes, 98,229 gzip | 311,647 bytes, 99,345 gzip | +1,116 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 311,540 bytes, 99,322 gzip | +1,093 gzip |
 
    The cost is the pickers' builder and link, which ship with the component, and the name
    helpers they import. The first review's fixes added 116 gzip to settings, 18 to
    controls, and 178 to pickers. Of that, the `Field` parts are about 58 on settings and
    118 on pickers, and the catalog's own clear button about 74 on pickers; the rendered
    order and the other fixes are the rest. The second review's fixes added 71 gzip to
-   settings and 94 to pickers, and none to controls. A one-off read of 500 closed pickers inside a provider took a median
+   settings and 94 to pickers, and none to controls; the third review's took 4 from settings
+   and 23 from pickers. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
 6. **Tests.**
@@ -2195,18 +2210,27 @@ registers nothing.
      tracked for its element, in a plain and a secret region; that `readAgentControlParts`
      throws outside a read after a provider has rendered; and that a custom child whose
      handle is `0`, a number, an object, or a function forwards it, and its cleanup,
-     unchanged, with a provider and without. `Field.handle.agent.test.tsx` checks the same
-     in a stock `Field`, across a re-render that changes each handle.
+     unchanged, with a provider and without. For a `null` handle, a handle whose own
+     `nodeType` throws, and a handle that turns from `null` to the child's element and back,
+     it counts every call an object ref and a callback ref get, and every cleanup, against
+     what React gives with no hook between. `Field.handle.agent.test.tsx` checks the same in
+     a stock `Field`, across a re-render that changes each handle.
    - `pickerAgentImport.test.ts` imports `pickerAgent.ts` fresh, with its imports stubbed,
      and finds no `WeakMap` constructed in it; reading two links then makes one. Importing
      it is all a picker does with it outside a provider, since the seam never calls the
      builder, which `agentOptOut.test.tsx` checks by render.
    - `Picker.agent.test.tsx` checks a chosen option whose label is empty, open and closed,
      against Chromium's names, and that a chosen member with text whose element is missing
-     still fails closed. Every test added in the second review fails against `fc2c272`.
+     still fails closed. Every test added in the second review fails against `fc2c272`. It
+     checks an accepted option whose label is an empty fragment, whitespace, or an icon,
+     closed and then open, in a plain and a private picker, and an open option marked
+     hidden, by its text or as a whole. Every test added in the third review fails against
+     `e99c2d7`.
    - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
      bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
-     list's selected and focused option, and an accepting parent the new one.
+     list's selected and focused option, and an accepting parent the new one. The selected
+     option's text no longer ends in `✓`; the test reads the check from its generated
+     content instead.
    - Three `Field.agent.test.tsx` tests, which name a field by a picker's trigger, now also
      expect the picker's own entry, named by its own label. The fields' names are still
      withheld whole. In the one with a plain `Size` picker, that picker's own choice is no

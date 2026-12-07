@@ -293,11 +293,27 @@ test.each([
       const listbox = await body.findByRole("listbox")
 
       await waitFor(() => {
+        const selected = within(listbox).getAllByRole(
+          "option",
+          { selected: true },
+        )
+
         expect(
-          within(listbox)
-            .getAllByRole("option", { selected: true })
-            .map((option) => option.textContent),
-        ).toEqual([`${expected}✓`])
+          selected.map((option) => option.textContent),
+        ).toEqual([expected])
+
+        // The check a person sees is drawn, not text of the option's.
+        expect(
+          selected.map(
+            (option) =>
+              getComputedStyle(
+                option.querySelector(
+                  '[aria-hidden="true"]',
+                ) as Element,
+                "::before",
+              ).content,
+          ),
+        ).toEqual(['"✓"'])
 
         expect(document.activeElement).toBe(
           within(listbox).getByRole("option", {

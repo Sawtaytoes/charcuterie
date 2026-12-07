@@ -23,8 +23,10 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s
   `PickerListbox`; and `CatalogPickerPanel`'s `agentLink`. The package's `exports` refuses
-  `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label renders
-  nothing is named with no text, as Chromium names it, and its value is read.
+  `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label shows no
+  text is a choice named with no text, as Chromium names it, open or closed, and its value
+  is read. `Listbox`'s selected option draws its check mark as CSS generated content, so a
+  person sees the same mark, and the option's `textContent` no longer ends in `✓`.
 - `@charcuterie/ui`, a fix for people: inside `Picker`, the list shows the accepted value.
   The selected option, and the option the list opens on, come from the picker's `value`
   prop. So when a parent ignores a choice, the reopened list no longer shows that choice as
