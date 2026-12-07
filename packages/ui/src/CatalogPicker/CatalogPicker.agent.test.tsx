@@ -10,6 +10,7 @@
  * `CatalogPicker.test.tsx`; this file covers only the bridge.
  */
 
+import type { ReactNode } from "react"
 import { act, useState } from "react"
 import { userEvent, waitFor, within } from "storybook/test"
 import { expect, test } from "vitest"
@@ -22,6 +23,9 @@ import {
 } from "../agentBridge.testHelpers.tsx"
 import { Button } from "../Button/Button.tsx"
 import { readChromiumText } from "../chromiumName.testHelpers.ts"
+import { Field } from "../Field/Field.tsx"
+import { IconButton } from "../IconButton/IconButton.tsx"
+import { readPickerAgentLink } from "../pickerAgent.ts"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -31,6 +35,7 @@ import type {
   CatalogPickerItem,
 } from "./CatalogPicker.tsx"
 import { CatalogPicker } from "./CatalogPicker.tsx"
+import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
 
 // Invented. The chosen item's text is what a secret output must never
 // spell.
@@ -64,20 +69,28 @@ const FIRST_TAB = [
 
 /** A parent that accepts each choice, or ignores it. */
 const Model = ({
+  clearIcon,
+  favorites,
   isAccepting = true,
   isDisabled = false,
+  label = "Model",
 }: {
+  clearIcon?: ReactNode
+  favorites?: readonly string[]
   isAccepting?: boolean
   isDisabled?: boolean
+  label?: string
 }) => {
   const [value, setValue] = useState("atlas")
 
   return (
     <CatalogPicker
+      clearIcon={clearIcon}
+      favorites={favorites}
       groups={GROUPS}
       isDisabled={isDisabled}
       items={ITEMS}
-      label="Model"
+      label={label}
       onChange={(next) => {
         if (isAccepting) {
           setValue(next)
@@ -429,31 +442,316 @@ test("a disabled picker is disabled, and offers no action", async () => {
   await page.unmount()
 })
 
-test("hidden: the picker is left out, open or closed", async () => {
+test("hidden: the picker is left out, open or closed, and so is its clear button while it searches; a visible picker beside it registers", async () => {
   const page = await renderForAgent(
     <>
       <div data-agent-hidden="">
-        <Model />
+        <Model clearIcon="x" />
       </div>
+      <Model label="Backup" />
       <Button>Save</Button>
     </>,
   )
 
   const bridge = page.bridge()
 
+  // The positive control: the visible picker is there, so an empty
+  // registry cannot pass this test.
   expect(
     readEntries(bridge).map(({ label }) => label),
-  ).toEqual(["Save"])
+  ).toEqual(["Backup", "Save"])
 
   await openPanel(findTrigger(page.canvas))
 
+  await searchFor("be")
+
   expect(
     readEntries(bridge).map(({ label }) => label),
-  ).toEqual(["Save"])
+  ).toEqual(["Backup", "Save"])
 
   expect(await readEveryOutput(bridge, LABELS)).not.toMatch(
-    /Model|Harbor|Beta|Gamma/,
+    /Model|Harbor|Beta|Gamma|Clear search/,
   )
 
   await page.unmount()
 })
+
+/** Types `query` into the open panel's search field, and waits for its clear button. */
+const searchFor = async (query: string) => {
+  await act(async () => {
+    await userEvent.type(body.getByRole("combobox"), query)
+  })
+
+  await waitFor(() => {
+    expect(
+      within(body.getByRole("dialog")).getByRole("button", {
+        name: "Clear search",
+      }),
+    ).toBeVisible()
+  })
+}
+
+test.each([
+  {
+    canRead: () => true,
+    case: "visible",
+    expected: ["Model", "Clear search", "Save"],
+    isHidden: false,
+  },
+  {
+    canRead: ({ label }: { label: string }) =>
+      label !== "Model",
+    case: "read-denied",
+    expected: ["Clear search", "Save"],
+    isHidden: false,
+  },
+  {
+    canRead: () => true,
+    case: "hidden",
+    expected: ["Clear search", "Save"],
+    isHidden: true,
+  },
+])(
+  "while a $case picker searches, its clear button is part of it, never a button of its own; a clear button outside it keeps its name",
+  async ({ canRead, expected, isHidden }) => {
+    const picker = <Model clearIcon="x" />
+
+    const page = await renderForAgent(
+      <>
+        {isHidden ? (
+          <div data-agent-hidden="">{picker}</div>
+        ) : (
+          picker
+        )}
+        <IconButton label="Clear search">x</IconButton>
+        <Button>Save</Button>
+      </>,
+    )
+
+    const bridge = page.bridge({ canRead })
+
+    await openPanel(findTrigger(page.canvas))
+
+    await searchFor("be")
+
+    // The one "Clear search" is the button outside the picker.
+    expect(
+      readEntries(bridge).map(({ label }) => label),
+    ).toEqual(expected)
+
+    expect(findEntry(bridge, "Clear search")).toMatchObject(
+      {
+        component: "IconButton",
+      },
+    )
+
+    if (!isHidden && expected.includes("Model")) {
+      // The search narrows the rows, and the entry says so.
+      expect(findEntry(bridge, "Model").choices).toEqual([
+        { label: "Beta, Provider One", value: "beta" },
+        CHOSEN,
+      ])
+    }
+
+    await page.unmount()
+  },
+)
+
+test("an open picker's choices come in the order its panel lists them, as Chromium reads them", async () => {
+  const page = await renderForAgent(
+    <Model favorites={["beta", "atlas"]} />,
+  )
+
+  const bridge = page.bridge()
+
+  const dialog = await openPanel(findTrigger(page.canvas))
+
+  await act(async () => {
+    await userEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Favorites",
+      }),
+    )
+  })
+
+  const listbox = within(dialog).getByRole("listbox")
+
+  await waitFor(() => {
+    expect(
+      within(listbox).getAllByRole("option")[0],
+    ).toHaveAccessibleName("Beta, Provider One")
+  })
+
+  const shown = await Promise.all(
+    within(listbox)
+      .getAllByRole("option")
+      .map(
+        async (option) =>
+          (await readChromiumText(option)).name,
+      ),
+  )
+
+  expect(shown).toEqual([
+    "Beta, Provider One",
+    "Harbor Atlas Quill 4410, Provider One",
+  ])
+
+  expect(
+    findEntry(bridge, "Model").choices?.map(
+      ({ label }) => label,
+    ),
+  ).toEqual(shown)
+
+  await page.unmount()
+})
+
+test("a panel marked both hidden and secret is ignored whole: the visible trigger's entry keeps its value, then and after", async () => {
+  const page = await renderForAgent(PAGE)
+
+  const bridge = page.bridge()
+
+  const dialog = await openPanel(findTrigger(page.canvas))
+
+  const portal = dialog.parentElement as HTMLElement
+
+  portal.setAttribute("data-agent-hidden", "")
+
+  portal.setAttribute("data-agent-secret", "")
+
+  expect(findEntry(bridge, "Model")).toEqual({
+    actions: ["setValue"],
+    choices: [CHOSEN],
+    component: "CatalogPicker",
+    kind: "singlePicker",
+    label: "Model",
+    ref: expect.any(String),
+    value: "atlas",
+  })
+
+  portal.removeAttribute("data-agent-hidden")
+
+  portal.removeAttribute("data-agent-secret")
+
+  // No secret was seeded: the value reads plainly once the marks go.
+  expect(findEntry(bridge, "Model")).toMatchObject({
+    choices: FIRST_TAB,
+    value: "atlas",
+  })
+
+  await page.unmount()
+})
+
+test("a row that leaves the panel leaves nothing behind in the picker's link", async () => {
+  const link = readPickerAgentLink({})
+
+  const page = await renderForAgent(null)
+
+  const renderPanel = (
+    items: readonly CatalogPickerItem[],
+  ) =>
+    page.rerender(
+      <CatalogPickerPanel
+        agentLink={link}
+        emptyLabel="No matches"
+        favorites={[]}
+        favoritesLabel="Favorites"
+        groups={GROUPS}
+        itemSize="md"
+        items={items}
+        label="Model"
+        onDismiss={() => undefined}
+        onSelect={() => undefined}
+        searchPlaceholder="Search"
+        value="atlas"
+      />,
+    )
+
+  await renderPanel(ITEMS)
+
+  expect([...link.choices.keys()].sort()).toEqual([
+    "atlas",
+    "beta",
+  ])
+
+  await renderPanel(
+    ITEMS.filter(({ value }) => value !== "beta"),
+  )
+
+  expect([...link.choices.keys()]).toEqual(["atlas"])
+
+  // The link holds its three fixed parts and its map of rows, and
+  // nothing kept for each row it has seen.
+  expect(Object.keys(link).sort()).toEqual([
+    "choices",
+    "elements",
+    "track",
+  ])
+
+  expect(Object.keys(link.track).sort()).toEqual([
+    "panel",
+    "trigger",
+    "value",
+  ])
+
+  await page.rerender(null)
+
+  expect(link.choices.size).toBe(0)
+
+  await page.unmount()
+})
+
+test.each([
+  { privacy: "plain" as const },
+  { privacy: "secret" as const },
+])(
+  "inside a $privacy Field, the picker's entry has the field's description and error, under the field's own rules",
+  async ({ privacy }) => {
+    const page = await renderForAgent(
+      <>
+        <Field
+          description="Billed per call"
+          error="Pick a cheaper model"
+          label="Model"
+        >
+          <CatalogPicker
+            groups={GROUPS}
+            items={ITEMS}
+            label="Model"
+            onChange={() => undefined}
+            value="atlas"
+          />
+        </Field>
+        <Model label="Backup" />
+      </>,
+      privacy,
+    )
+
+    const bridge = page.bridge()
+
+    expect(findEntry(bridge, "Model")).toMatchObject(
+      privacy === "plain"
+        ? {
+            description: "Billed per call",
+            error: "Pick a cheaper model",
+          }
+        : { hasError: true, isSecret: true },
+    )
+
+    if (privacy === "secret") {
+      expect(
+        await readEveryOutput(bridge, ["Model", "Backup"]),
+      ).not.toMatch(/Billed|cheaper/)
+    }
+
+    // A picker outside a field has none.
+    const backup = findEntry(bridge, "Backup")
+
+    expect(backup).not.toHaveProperty("description")
+
+    expect(backup).not.toHaveProperty("error")
+
+    expect(backup).not.toHaveProperty("hasError")
+
+    await page.unmount()
+  },
+)

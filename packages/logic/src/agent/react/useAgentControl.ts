@@ -38,6 +38,17 @@ export type AgentControlPart =
   | "error"
   | "label"
 
+/**
+ * The description and error a `Field` tracks for a control that
+ * registers its own entry: see `readAgentControlParts`.
+ */
+export type AgentControlParts = Required<
+  Pick<
+    AgentEntryDescriptor,
+    "getDescription" | "getError" | "getHasError"
+  >
+>
+
 /** What `useBuiltAgentControl`'s builder returns. */
 export type AgentControl = {
   component: string
@@ -93,6 +104,15 @@ const useControlRegistration = <
 
   const seam = active && readProvidedSeam()
 
+  // A `Field` around a child that is not a native control, such as a
+  // `Picker`, registers nothing, but inside a provider it still holds
+  // the element its ref reaches, so the child's own entry can read the
+  // field's parts: see `readAgentControlParts`.
+  const host =
+    scope && native !== undefined && !control
+      ? readProvidedSeam()
+      : null
+
   // The descriptor finds this control's elements by its latest-ref,
   // which the next hook makes, and reads them only after a commit.
   let latest: AgentEntryRef | undefined
@@ -122,8 +142,10 @@ const useControlRegistration = <
     [active, latest],
   )
 
-  return seam
-    ? (seam.trackControl(
+  const tracker = seam || host
+
+  return tracker
+    ? (tracker.trackControl(
         latest,
         ref,
       ) as Ref<ControlElement>)
@@ -184,8 +206,11 @@ export const useBuiltAgentControl = <
  * props, as `Field` does. It registers the element the clone renders:
  * a `<textarea>`, or an `<input>` of type `text`, `search`, `email`,
  * `url`, `tel`, or `password`, as `text`, and a number `<input>` as
- * `number`. Anything else registers nothing, and the hook returns
- * `ref`.
+ * `number`. Anything else registers nothing. Outside a provider the
+ * hook then returns `ref`; inside one, it returns a ref callback that
+ * passes the element on to `ref` and holds it, so the parts tracked
+ * from it belong to that element, for a child that registers its own
+ * entry, such as a `Picker`, to read through `readAgentControlParts`.
  *
  * The type is the one the clone renders: `slotProps.type` whenever
  * `slotProps` has an **own, enumerable** `type` key, the one a spread
@@ -238,3 +263,21 @@ export const trackAgentControlPart = (
   part: AgentControlPart,
 ): ((element: Element | null) => undefined) | undefined =>
   peekProvidedSeam()?.trackControlPart(control, part)
+
+/**
+ * The description and error parts a `Field` tracks for `element`, the
+ * element its ref reached, for a component that registers its own
+ * entry for that element, such as a `Picker` whose trigger a `Field`
+ * labels. Call it from the entry's `getElement`, once a read, and use
+ * what it returns for `getDescription`, `getError`, and `getHasError`:
+ * as for a `Field`'s own text control, a secret entry reports only
+ * whether it has an error, all of the parts' text stays private, and a
+ * part outside the control's own sources gives nothing. An element no
+ * `Field` tracks has no description and no error. Like every
+ * descriptor callback, it runs only inside a provider: outside one it
+ * throws.
+ */
+export const readAgentControlParts = (
+  element: Element,
+): AgentControlParts =>
+  readProvidedSeam().readControlParts(element)

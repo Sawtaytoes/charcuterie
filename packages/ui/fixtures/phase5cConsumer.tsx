@@ -1,15 +1,20 @@
 /**
  * A strict consumer of what phase 5c of the agent bridge adds: the
- * seam's `readAgentMark`, `renderButtonElement` at `Button`'s source
- * path, the optional props `CatalogPicker`'s panel and option take for
- * the picker's one agent entry, and the context the assembled `Picker`
- * gives its `Listbox`. These exist only at this head, so
- * `publishedTypes.test.ts` compiles this file against the head alone.
- * Each type is pinned exactly, so a change to one is a decision, not
- * an accident, once it publishes.
+ * seam's `readAgentMark` and `readAgentControlParts`,
+ * `renderButtonElement` at `Button`'s source path, and the props that
+ * `Listbox.tsx`'s `PickerListbox` and `CatalogPicker`'s panel and option
+ * take for the picker's one agent entry. These exist only at this head,
+ * so `publishedTypes.test.ts` compiles this file against the head
+ * alone. Each type is pinned exactly, so a change to one is a decision,
+ * not an accident, once it publishes. `Listbox`'s own type is pinned
+ * too: it is unchanged.
  */
 
-import { readAgentMark } from "@charcuterie/logic/agent/react"
+import type { AgentControlParts } from "@charcuterie/logic/agent/react"
+import {
+  readAgentControlParts,
+  readAgentMark,
+} from "@charcuterie/logic/agent/react"
 import type {
   ButtonProps,
   renderButtonElement,
@@ -17,11 +22,12 @@ import type {
 import type { CatalogPickerOptionProps } from "@charcuterie/ui/src/CatalogPicker/CatalogPickerOption.tsx"
 import type { CatalogPickerPanelProps } from "@charcuterie/ui/src/CatalogPicker/CatalogPickerPanel.tsx"
 import type {
-  ListboxPickerContext,
-  ListboxPickerState,
-} from "@charcuterie/ui/src/Listbox/ListboxPickerContext.ts"
+  Listbox,
+  ListboxProps,
+  PickerListbox,
+} from "@charcuterie/ui/src/Listbox/Listbox.tsx"
 import type { PickerAgentLink } from "@charcuterie/ui/src/pickerAgent.ts"
-import type { Context, ReactNode, Ref } from "react"
+import type { ReactNode, Ref } from "react"
 
 /** `true` only when `Actual` and `Expected` are exactly one type. */
 type IsExact<Actual, Expected> =
@@ -37,35 +43,50 @@ export const arePhase5cTypesExact: [
     (element: Element, selectors: string) => boolean
   >,
   IsExact<
+    typeof readAgentControlParts,
+    (element: Element) => AgentControlParts
+  >,
+  IsExact<
+    AgentControlParts,
+    {
+      getDescription: () => string | undefined
+      getError: () => string | undefined
+      getHasError: () => boolean
+    }
+  >,
+  IsExact<
     typeof renderButtonElement,
     (props: ButtonProps) => ReactNode
   >,
   IsExact<
-    CatalogPickerPanelProps["trackChoice"],
-    | ((
-        value: string,
-      ) => (element: Element | null) => undefined)
-    | undefined
+    CatalogPickerPanelProps["agentLink"],
+    PickerAgentLink | null | undefined
   >,
   IsExact<
     CatalogPickerOptionProps["ref"],
     Ref<HTMLButtonElement> | undefined
   >,
   IsExact<
-    ListboxPickerState,
-    {
-      link: PickerAgentLink | null
-      value: string | undefined
-    }
+    typeof PickerListbox,
+    (
+      props: ListboxProps & {
+        acceptedValue?: string | null
+        agentLink?: PickerAgentLink | null
+      },
+    ) => ReactNode
   >,
   IsExact<
-    typeof ListboxPickerContext,
-    Context<ListboxPickerState | null>
+    typeof Listbox,
+    (props: ListboxProps) => ReactNode
   >,
-] = [true, true, true, true, true, true]
+] = [true, true, true, true, true, true, true, true]
 
 /** Outside a bridge, nothing is known, so every element counts as marked. */
 export const isMarked: boolean = readAgentMark(
   document.body,
   "[data-agent-hidden]",
 )
+
+/** For an entry's `getElement`, which runs only inside a provider. */
+export const readParts = (trigger: Element): boolean =>
+  readAgentControlParts(trigger).getHasError()

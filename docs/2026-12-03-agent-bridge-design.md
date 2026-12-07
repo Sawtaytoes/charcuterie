@@ -2055,8 +2055,9 @@ registers nothing.
    | Anchor | the trigger | the trigger |
    | Name | its `label` prop | its `label` prop |
    | Value | its `value` prop, or `null` when no option matches it | its `value` prop, or `null` when no item matches it |
-   | Choices while open | each option the list renders, named by the option's own element | each row the panel renders, named by the row's own element: its label, its description, and its group |
+   | Choices while open | each option the list renders, in its order, named by the option's own element | each row the panel renders, in its order, named by the row's own element: its label, its description, and its group |
    | Choices while closed | the chosen option, named by the text the trigger shows | the chosen item, named by the text the trigger shows: its label |
+   | Description and error | the `Field`'s around it | the `Field`'s around it |
    | Actions | `setValue` | `setValue` |
 
    - **The trigger is the anchor.** It stays mounted while the panel opens and closes. The
@@ -2071,42 +2072,72 @@ registers nothing.
    - **A chosen member the panel does not render is still a choice.** A closed panel renders
      no members, and an open `CatalogPicker` renders only the rows of the tab it shows. In
      both cases the chosen choice is named by the text the trigger shows, after the members
-     the panel renders. So a closed `CatalogPicker`'s one choice is its label alone, while the
+     the panel renders, which come in the order the page renders them. So a closed `CatalogPicker`'s one choice is its label alone, while the
      same item's row is named by its label, its description, and its group.
    - **The portaled panel anchors its own part.** It does not render under the trigger, so
      the trigger's marks are not its marks. A panel under `data-agent-hidden` gives no
-     members, and the chosen choice comes from the trigger. A panel under
+     members, and the chosen choice comes from the trigger. A shown panel under
      `data-agent-secret` makes the whole entry secret, as a composite's part does. The engine
      keeps a secret's text for the entry after the mark is gone, as it does for any secret.
+     As in a composite, a hidden panel is ignored before its secret mark is read: a panel
+     under both marks gives nothing, never makes the visible trigger's entry secret, and
+     leaves no secret history for it.
      `readAgentMark`, now exported from `@charcuterie/logic/agent/react`, reads the panel's
      marks in the composed tree, as the engine's own checks do.
+   - **A `Field` around it lends its description and error.** A `Field` tracks its
+     description and error for the element its ref reaches, here the trigger. Inside a
+     provider, `useNativeAgentControl` around a child that registers its own entry now
+     tracks that element as a part host, with no entry of its own. The picker reads the
+     parts with `readAgentControlParts(trigger)`, new in `@charcuterie/logic/agent/react`,
+     from its `getElement`, and reports them as a `Field`'s own text control does: a secret
+     entry reports only `hasError`. Before, the picker's entry had no description and no
+     error.
+   - **`CatalogPicker`'s clear button is part of the picker.** While the panel searches, its
+     "Clear search" button used to register as a `button` entry of its own, even when
+     `canRead` denied the picker or the trigger was under `data-agent-hidden`. The panel now
+     draws the same button with `renderButtonElement`, which registers nothing, in place of
+     `SearchInput`'s own. A person sees, hears, and uses the same button. It was not wrapped
+     in `AgentRegion isHidden`, because a hidden entry's name joins the hidden phrases, so
+     every other "Clear search" button on the page would lose its name. The panel's search
+     field and tab rail already registered nothing.
    - **Phase 5b's rules hold.** Every name and choice comes from the picker's own elements,
      held by ref: the trigger, the text on it that shows the chosen value, the panel, and each
      rendered member. A choice that spells a secret field's error is withheld, and so is the
      value it names.
 2. **Not `AgentCompositeScope`.** A picker builds its one entry with `useBuiltAgentEntry`
-   and holds its elements in a small link of its own, `pickerAgent.ts`. The link is kept in
+   and holds its elements in a small link of its own, `pickerAgent.ts`, which is internal:
+   the package ships every source file, and the repo has no other convention for an
+   internal module, so its doc says so. The link is kept in
    a `WeakMap` keyed by the picker's visibility core's `getState`, which the core makes once
    for its life, so a picker needs no new hook, and two pickers in one composite never share
    a link. `AgentCompositeScope` was not used for three reasons:
    - it imports the live descriptor, which would add size to a page with no provider;
    - it would collect `CatalogPicker`'s own search field and rail as parts;
    - a standalone `Listbox` would need a hook to register its panel.
-3. **The list shows the accepted value.** Inside `Picker`, the `Listbox` reads the picker's
-   `value` prop through `ListboxPickerContext`, for the selected option and for the option
-   it opens on. Before, the list kept its own selection after a click. So when a parent
+
+   The link holds each rendered member's element only while it is mounted. `Picker` uses
+   the list's own map of its options, which the list keeps to move focus; each
+   `CatalogPicker` row gets a new ref callback each render, as each option does. So a member
+   that leaves the panel leaves nothing behind, element or callback.
+3. **The list shows the accepted value.** `Listbox.tsx`'s list is one function,
+   `PickerListbox`, which `Picker` renders with two internal props: `acceptedValue`, the
+   picker's `value` prop, for the selected option and for the option it opens on, and
+   `agentLink`, the picker's link, only inside a provider. `Listbox` is the same function,
+   typed with its public props alone, so its generated docs and its type are unchanged. No
+   context carries either prop. Before, the list kept its own selection after a click. So when a parent
    ignored a choice, the trigger showed the old value, while the reopened list showed the
    ignored one as selected and focused it. Now the trigger, the selected option, and the
-   focused option all show the value the parent accepted. A standalone `Listbox` reads no
-   context and keeps its behavior: its `selectedValue` seeds the selection. `CatalogPicker`
+   focused option all show the value the parent accepted. A standalone `Listbox` keeps its
+   behavior: its `selectedValue` seeds the selection. `CatalogPicker`
    already rendered from `value`; its accept and ignore tests pass on master too, and guard
    that behavior.
 4. **No provider, no new work.** Outside a provider, each picker calls `useBuiltAgentEntry`
    once a render, with a builder the seam never calls. It calls no control hook for its
    trigger, makes no link, and sets no ref callback of its own. The trigger keeps the
    overlay's ref and passes the caller's `ref` through, the value text has no ref, and no
-   element is written into a map. `Listbox` reads one context more for every caller. The
-   trigger renders through `renderButtonElement`, a new export of `Button.tsx`: the same
+   element is written into a map. A standalone `Listbox` calls the same hooks as before the
+   bridge, reads no context more, and calls no seam hook. The
+   trigger renders through `renderButtonElement`, a new internal export of `Button.tsx`: the same
    `<button>` as `useButtonElement` with no hook, so the trigger no longer calls
    `useAgentControl`. The exact type of `useButtonElement` is unchanged. A server render
    inside a provider registers nothing and sets no ref.
@@ -2118,21 +2149,34 @@ registers nothing.
 
    | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
    | --- | --- | --- | --- |
-   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 318,775 bytes, 100,512 gzip | +572 gzip |
-   | Controls | 247,923 bytes, 77,324 gzip | 247,940 bytes, 77,332 gzip | +8 gzip |
-   | Pickers | 308,585 bytes, 98,229 gzip | 310,919 bytes, 99,073 gzip | +844 gzip |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 318,922 bytes, 100,628 gzip | +688 gzip |
+   | Controls | 247,923 bytes, 77,324 gzip | 247,981 bytes, 77,350 gzip | +26 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 311,422 bytes, 99,251 gzip | +1,022 gzip |
 
    The cost is the pickers' builder and link, which ship with the component, and the name
-   helpers they import. A one-off read of 500 closed pickers inside a provider took a median
+   helpers they import. The first review's fixes added 116 gzip to settings, 18 to
+   controls, and 178 to pickers. Of that, the `Field` parts are about 58 on settings and
+   118 on pickers, and the catalog's own clear button about 74 on pickers; the rendered
+   order and the other fixes are the rest. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
 6. **Tests.**
    - `Picker.agent.test.tsx` and `CatalogPicker.agent.test.tsx` cover the entry, closed and
      open; each open choice's label against Chromium's own name for its element, and the
      trigger's Chromium name, in all four viewports; a secret region; a hidden region; the
-     panel's own hidden and secret marks; a hidden chosen choice; a disabled picker; three
+     panel's own hidden and secret marks, and both at once; the rendered order; a member
+     that leaves the panel; a picker inside a plain and a secret `Field`; a hidden chosen
+     choice; a disabled picker; three
      reads of a static page, one pass each; and the value an accepting and an ignoring
      parent leave.
+   - `CatalogPicker.agent.test.tsx` checks the clear button while a visible, a read-denied,
+     and a hidden picker searches, against a "Clear search" `IconButton` outside it, which
+     keeps its own name. The hidden-catalog test has a visible catalog beside it as a
+     positive control, and searches the hidden one. Every test added in the first review
+     fails against `879f8be`.
+   - `useAgentControl.browser.test.ts` checks that the native-control hook around a child
+     with its own entry registers nothing, and that the child's entry reads the parts
+     tracked for its element, in a plain and a secret region.
    - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
      bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
      list's selected and focused option, and an accepting parent the new one.
@@ -2141,11 +2185,14 @@ registers nothing.
      withheld whole. In the one with a plain `Size` picker, that picker's own choice is no
      longer expected to be missing from every output, only from the fields' entries, since it
      is now the picker's own choice to show.
-   - `agentOptOut.test.tsx`'s picker test now expects one `useBuiltAgentEntry` call a render
-     and no `useAgentControl` call. `agentOwnSources.test.tsx` and the server render test
+   - `agentOptOut.test.tsx`'s picker test now expects exactly one `useBuiltAgentEntry` call
+     for each render it counts, and no `useAgentControl` call. A new test opens a standalone
+     `Listbox` with no provider and expects master's own hooks: no seam hook, no context
+     more, and writes only into the list's own map of its options. `agentOwnSources.test.tsx` and the server render test
      cover both pickers.
-   - `phase5cConsumer.tsx` pins `readAgentMark`, `renderButtonElement`, the new optional
-     props, and `ListboxPickerContext` against this head alone. The three earlier fixtures
+   - `phase5cConsumer.tsx` pins `readAgentMark`, `readAgentControlParts`,
+     `renderButtonElement`, `PickerListbox`, the new optional props, and `Listbox`'s
+     unchanged type against this head alone. The three earlier fixtures
      compile against this head, and against the published 2.17.0 and 4.33.0.
 
 ## Sources

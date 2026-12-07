@@ -14,8 +14,7 @@ import type { ButtonProps } from "../Button/Button.tsx"
 import { renderButtonElement } from "../Button/Button.tsx"
 import type { IntentAppearance } from "../intentStyles.ts"
 import type { ListboxItem } from "../Listbox/Listbox.tsx"
-import { Listbox } from "../Listbox/Listbox.tsx"
-import { ListboxPickerContext } from "../Listbox/ListboxPickerContext.ts"
+import { PickerListbox } from "../Listbox/Listbox.tsx"
 import type { PickerAgentLink } from "../pickerAgent.ts"
 import {
   describePicker,
@@ -142,7 +141,8 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * list renders, each named by its own element. While the list is
  * closed, its one choice is the chosen option, named by the text the
  * trigger shows. The trigger's own name, which says the value, never
- * names the entry. Outside a provider, none of this runs: the picker
+ * names the entry. Inside a `Field`, the field's description and error
+ * are the entry's. Outside a provider, none of this runs: the picker
  * calls the seam's hook once a render in place of its trigger, and
  * `ref` reaches the trigger unchanged.
  *
@@ -243,59 +243,59 @@ export const Picker = ({
   const link = agentLink as PickerAgentLink | null
 
   const triggerRef = link
-    ? withAgentRef(ref, link.track("trigger"))
+    ? withAgentRef(ref, link.track.trigger)
     : ref
 
   return (
-    <ListboxPickerContext.Provider value={{ link, value }}>
-      <Listbox
-        // A disabled control must not open, and hiding the panel is a
-        // truer way to say that than trusting the trigger's click alone —
-        // Escape and outside-press both route through `onDismiss`.
-        isVisible={isOpen}
-        onDismiss={hide}
-        onSelect={onChange}
-        options={options}
-        placement={placement}
-        selectedValue={value}
-        trigger={
-          <TriggerButton
-            {...buttonProps}
-            appearance={appearance}
-            aria-label={`${label}: ${triggerText}`}
-            className={toClassName(
-              "justify-between",
-              className,
-            )}
-            iconEnd={iconEnd}
-            intent={intent}
-            isDisabled={isDisabled}
-            onClick={(clickEvent) => {
-              buttonProps.onClick?.(clickEvent)
+    <PickerListbox
+      acceptedValue={value ?? null}
+      agentLink={link}
+      // A disabled control must not open, and hiding the panel is a
+      // truer way to say that than trusting the trigger's click alone —
+      // Escape and outside-press both route through `onDismiss`.
+      isVisible={isOpen}
+      onDismiss={hide}
+      onSelect={onChange}
+      options={options}
+      placement={placement}
+      selectedValue={value}
+      trigger={
+        <TriggerButton
+          {...buttonProps}
+          appearance={appearance}
+          aria-label={`${label}: ${triggerText}`}
+          className={toClassName(
+            "justify-between",
+            className,
+          )}
+          iconEnd={iconEnd}
+          intent={intent}
+          isDisabled={isDisabled}
+          onClick={(clickEvent) => {
+            buttonProps.onClick?.(clickEvent)
 
-              toggle()
-            }}
-            ref={triggerRef}
-            size={size}
-            type="button"
-          >
-            {hasTriggerContent ? (
-              // Not `truncate`. Its `overflow: hidden` clips the
-              // anti-aliased edge pixels of glyphs and a rich label's
-              // badge, so a content-width trigger stopped rendering
-              // pixel-identically to the unwrapped one. `overflow-x-clip`
-              // leaves the block axis alone, and `-mx-1 px-1` moves the
-              // inline clip edge 4px outward without moving the text.
-              <span
-                className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap"
-                ref={link?.track("value")}
-              >
-                {triggerContent}
-              </span>
-            ) : null}
-          </TriggerButton>
-        }
-      />
-    </ListboxPickerContext.Provider>
+            toggle()
+          }}
+          ref={triggerRef}
+          size={size}
+          type="button"
+        >
+          {hasTriggerContent ? (
+            // Not `truncate`. Its `overflow: hidden` clips the
+            // anti-aliased edge pixels of glyphs and a rich label's
+            // badge, so a content-width trigger stopped rendering
+            // pixel-identically to the unwrapped one. `overflow-x-clip`
+            // leaves the block axis alone, and `-mx-1 px-1` moves the
+            // inline clip edge 4px outward without moving the text.
+            <span
+              className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap"
+              ref={link?.track.value}
+            >
+              {triggerContent}
+            </span>
+          ) : null}
+        </TriggerButton>
+      }
+    />
   )
 }

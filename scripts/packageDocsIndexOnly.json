@@ -156,6 +156,7 @@
     "nextColorSchemeMode",
     "parsePrefixCommand",
     "rankWordPrefixMatches",
+    "readAgentControlParts",
     "readAgentMark",
     "readAgentName",
     "renderChartSvg",

@@ -1,9 +1,13 @@
 import { mergeRefs } from "@charcuterie/logic"
 import type {
   AgentChoice,
+  AgentControlParts,
   AgentEntryDescriptor,
 } from "@charcuterie/logic/agent/react"
-import { readAgentMark } from "@charcuterie/logic/agent/react"
+import {
+  readAgentControlParts,
+  readAgentMark,
+} from "@charcuterie/logic/agent/react"
 import type { Ref } from "react"
 
 import {
@@ -13,40 +17,49 @@ import {
 } from "./agentNames.ts"
 
 /**
- * The elements of one `Picker` or `CatalogPicker`, held by ref, for its
- * one agent entry. Made only inside a provider: outside one, a picker
- * makes no link, so it passes no ref callback and writes nothing.
+ * **Internal** to `Picker` and `CatalogPicker`: not part of the public
+ * API, though the package ships every source file.
  *
- * `track(key)` holds one element: the trigger (`"trigger"`), the text
- * on the trigger that shows the chosen choice (`"value"`), and the
- * portaled panel (`"panel"`). `trackChoice(value)` holds a rendered
- * member of the open panel by its value. Each callback is made once a
- * key and kept, so React attaches it once, and each returns no cleanup.
+ * The elements of one picker, held by ref, for its one agent entry.
+ * Made only inside a provider: outside one, a picker makes no link, so
+ * it passes no ref callback and writes nothing.
+ *
+ * - `track.trigger`, `track.value`, and `track.panel` hold the trigger,
+ *   the text on it that shows the chosen choice, and the portaled
+ *   panel. Each is made with the link and kept, so React attaches it
+ *   once, and each returns no cleanup.
+ * - `choices` holds each rendered member's element by its value, while
+ *   it is mounted: `Listbox`'s own map of its options, which it keeps
+ *   to move focus, and `CatalogPicker`'s rows, through
+ *   `trackPickerChoice`. A member that unmounts leaves nothing behind.
+ *
  * An element is held by its ref, never found by its id or its role.
  */
 export type PickerAgentLink = {
-  choices: Map<string, Element>
-  elements: Map<string, Element>
-  track: (
-    key: "panel" | "trigger" | "value",
-  ) => (element: Element | null) => undefined
-  trackChoice: (
-    value: string,
-  ) => (element: Element | null) => undefined
+  readonly choices: Map<string, HTMLElement>
+  readonly elements: Map<PickerAgentPart, Element>
+  readonly track: Readonly<
+    Record<
+      PickerAgentPart,
+      (element: Element | null) => undefined
+    >
+  >
 }
+
+type PickerAgentPart = "panel" | "trigger" | "value"
 
 /**
  * A callback that holds the element it is given under `key`, until
  * React detaches it. Its own attachment only: a detach after another
  * element took the key leaves that element.
  */
-const createTracker = (
-  map: Map<string, Element>,
-  key: string,
+const createTracker = <Key, Value extends Element>(
+  map: Map<Key, Value>,
+  key: Key,
 ) => {
-  let attached: Element | undefined
+  let attached: Value | undefined
 
-  return (element: Element | null): undefined => {
+  return (element: Value | null): undefined => {
     if (
       attached !== undefined &&
       map.get(key) === attached
@@ -83,33 +96,15 @@ export const readPickerAgentLink = (
     return kept
   }
 
-  const callbacks = new Map<
-    string,
-    (element: Element | null) => undefined
-  >()
+  const elements = new Map<PickerAgentPart, Element>()
 
   const link: PickerAgentLink = {
     choices: new Map(),
-    elements: new Map(),
-    track: (key) => {
-      const callback =
-        callbacks.get(key) ??
-        createTracker(link.elements, key)
-
-      callbacks.set(key, callback)
-
-      return callback
-    },
-    trackChoice: (value) => {
-      const key = `choice:${value}`
-
-      const callback =
-        callbacks.get(key) ??
-        createTracker(link.choices, value)
-
-      callbacks.set(key, callback)
-
-      return callback
+    elements,
+    track: {
+      panel: createTracker(elements, "panel"),
+      trigger: createTracker(elements, "trigger"),
+      value: createTracker(elements, "value"),
     },
   }
 
@@ -117,6 +112,16 @@ export const readPickerAgentLink = (
 
   return link
 }
+
+/**
+ * A `CatalogPicker` row's ref: holds the row's element in `choices`
+ * under its value while it is mounted. A new callback each render, as
+ * `Listbox` gives each option, so no callback outlives its row.
+ */
+export const trackPickerChoice = (
+  link: PickerAgentLink,
+  value: string,
+) => createTracker(link.choices, value)
 
 /**
  * `ref` and a link's `tracker` on one element, or the tracker alone.
@@ -144,9 +149,6 @@ export type PickerAgentMember = {
   value: string
 }
 
-const getIsInert = (element: Element) =>
-  readAgentMark(element, "[inert]")
-
 /**
  * A picker's one agent entry, a `singlePicker` its caller owns. Built
  * in render, inside a provider only.
@@ -169,9 +171,13 @@ const getIsInert = (element: Element) =>
  *   choice and never as a name: a chosen member whose text is all
  *   hidden is a hidden choice, and the value is withheld.
  * - **The panel anchors its own part.** It is portaled, so its DOM marks
- *   are not the trigger's. A panel under `data-agent-hidden` gives no
- *   members, and one under `data-agent-secret` makes the whole entry
- *   secret, as a composite's part does.
+ *   are not the trigger's. As a composite's part, a panel under
+ *   `data-agent-hidden` gives nothing, its secret mark included, and a
+ *   shown one under `data-agent-secret` makes the whole entry secret.
+ *   Its choices come in the order the page renders them.
+ * - **A `Field` around it lends its parts.** The description and the
+ *   error a `Field` tracks for the trigger are the entry's, read as a
+ *   `Field`'s own text control reads them: see `readAgentControlParts`.
  *
  * An element a callback needs and cannot find throws, so the read
  * withholds what depends on it.
@@ -192,44 +198,66 @@ export const describePicker = ({
   isOpen: boolean
   label: string
   link: PickerAgentLink
-  /** Every member the panel can render, in order. */
+  /** Every member the panel can render. */
   members: readonly PickerAgentMember[]
   value: string | undefined
 }): AgentEntryDescriptor => {
   const requireTrigger = () =>
     requireAgentPart(link.elements.get("trigger"))
 
-  /** The open panel, or `undefined` while it is closed. */
-  const readPanel = () =>
-    isOpen
+  /**
+   * The open panel, when it is not hidden, or `undefined`. A hidden
+   * part gives nothing, as in a composite: it is ignored before its
+   * secret mark is asked, so it never makes the entry secret.
+   */
+  const readShownPanel = () => {
+    const panel = isOpen
       ? requireAgentPart(link.elements.get("panel"))
       : undefined
+
+    return panel && !readAgentMark(panel, HIDDEN)
+      ? panel
+      : undefined
+  }
+
+  /**
+   * The field's parts, read with the trigger, once a read. The engine
+   * calls `getElement` before any other field, so a read that cannot
+   * find the trigger fails before it needs them.
+   */
+  let parts = undefined as unknown as AgentControlParts
 
   return {
     component,
     getChoices: () => {
-      const panel = readPanel()
-
-      const isPanelShown =
-        panel !== undefined &&
-        !readAgentMark(panel, "[data-agent-hidden]")
-
       const choices: AgentChoice[] = []
 
-      for (const {
-        isDisabled,
-        value: member,
-      } of isPanelShown ? members : []) {
-        const element = link.choices.get(member)
+      if (readShownPanel()) {
+        const byValue = new Map(
+          members.map((member) => [member.value, member]),
+        )
 
-        if (element) {
-          choices.push(
-            toRenderedChoice({
-              isDisabled,
-              name: readElementName(element),
-              value: member,
-            }),
-          )
+        // In the order the panel renders them, which is the page's.
+        const rendered = [...link.choices].sort(
+          ([, one], [, other]) =>
+            one.compareDocumentPosition(other) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+              ? -1
+              : 1,
+        )
+
+        for (const [member, element] of rendered) {
+          const item = byValue.get(member)
+
+          if (item) {
+            choices.push(
+              toRenderedChoice({
+                isDisabled: item.isDisabled,
+                name: readElementName(element),
+                value: member,
+              }),
+            )
+          }
         }
       }
 
@@ -251,18 +279,27 @@ export const describePicker = ({
 
       return choices
     },
-    getElement: requireTrigger,
+    getDescription: () => parts.getDescription(),
+    getElement: () => {
+      const trigger = requireTrigger()
+
+      parts = readAgentControlParts(trigger)
+
+      return trigger
+    },
+    getError: () => parts.getError(),
+    getHasError: () => parts.getHasError(),
     getIsDisabled: () => {
       const trigger = requireTrigger()
 
       return (
         trigger.matches(":disabled") ||
         trigger.getAttribute("aria-disabled") === "true" ||
-        getIsInert(trigger)
+        readAgentMark(trigger, "[inert]")
       )
     },
     get isSecret() {
-      const panel = readPanel()
+      const panel = readShownPanel()
 
       return (
         panel !== undefined &&
@@ -278,3 +315,5 @@ export const describePicker = ({
         : value,
   }
 }
+
+const HIDDEN = "[data-agent-hidden]"

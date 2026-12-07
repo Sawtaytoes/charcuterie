@@ -24,6 +24,9 @@ import {
 } from "../agentBridge.testHelpers.tsx"
 import { Button } from "../Button/Button.tsx"
 import { readChromiumText } from "../chromiumName.testHelpers.ts"
+import { Field } from "../Field/Field.tsx"
+import { PickerListbox } from "../Listbox/Listbox.tsx"
+import { readPickerAgentLink } from "../pickerAgent.ts"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -464,3 +467,151 @@ test("hidden: the picker is left out, open or closed; a visible picker beside it
 
   await page.unmount()
 })
+
+test("a list marked both hidden and secret is ignored whole: the visible trigger's entry keeps its value, then and after", async () => {
+  const page = await renderForAgent(PAGE)
+
+  const bridge = page.bridge()
+
+  const listbox = await openList(findTrigger(page.canvas))
+
+  const portal = listbox.parentElement as HTMLElement
+
+  portal.setAttribute("data-agent-hidden", "")
+
+  portal.setAttribute("data-agent-secret", "")
+
+  expect(findEntry(bridge, "Region")).toEqual({
+    actions: ["setValue"],
+    choices: [CHOSEN],
+    component: "Picker",
+    kind: "singlePicker",
+    label: "Region",
+    ref: expect.any(String),
+    value: "atlas",
+  })
+
+  portal.removeAttribute("data-agent-hidden")
+
+  portal.removeAttribute("data-agent-secret")
+
+  // No secret was seeded: the value reads plainly once the marks go.
+  expect(findEntry(bridge, "Region")).toMatchObject({
+    choices: EVERY_CHOICE,
+    value: "atlas",
+  })
+
+  await page.unmount()
+})
+
+test("an option that leaves the list leaves nothing behind in the picker's link", async () => {
+  const link = readPickerAgentLink({})
+
+  const page = await renderForAgent(null)
+
+  const renderList = (options: readonly PickerOption[]) =>
+    page.rerender(
+      <PickerListbox
+        acceptedValue="atlas"
+        agentLink={link}
+        isVisible
+        onDismiss={() => undefined}
+        onSelect={() => undefined}
+        options={options}
+        trigger={<button type="button">Region</button>}
+      />,
+    )
+
+  await renderList(REGIONS)
+
+  expect([...link.choices.keys()]).toEqual([
+    "atlas",
+    "beta",
+    "gamma",
+  ])
+
+  await renderList(
+    REGIONS.filter(({ value }) => value !== "beta"),
+  )
+
+  expect([...link.choices.keys()].sort()).toEqual([
+    "atlas",
+    "gamma",
+  ])
+
+  // The link holds its three fixed parts and the list's own map of
+  // options, and nothing kept for each option it has seen.
+  expect(Object.keys(link).sort()).toEqual([
+    "choices",
+    "elements",
+    "track",
+  ])
+
+  await page.rerender(null)
+
+  expect(link.choices.size).toBe(0)
+
+  expect(link.elements.size).toBe(0)
+
+  await page.unmount()
+})
+
+test.each([
+  { privacy: "plain" as const },
+  { privacy: "secret" as const },
+])(
+  "inside a $privacy Field, the picker's entry has the field's description and error, under the field's own rules",
+  async ({ privacy }) => {
+    const page = await renderForAgent(
+      <>
+        <Field
+          description="Where the data lives"
+          error="Pick a closer region"
+          label="Region"
+        >
+          <Picker
+            label="Region"
+            onChange={() => undefined}
+            options={REGIONS}
+            value="atlas"
+          />
+        </Field>
+        <Picker
+          label="Size"
+          onChange={() => undefined}
+          options={[{ label: "Small", value: "small" }]}
+          value="small"
+        />
+      </>,
+      privacy,
+    )
+
+    const bridge = page.bridge()
+
+    expect(findEntry(bridge, "Region")).toMatchObject(
+      privacy === "plain"
+        ? {
+            description: "Where the data lives",
+            error: "Pick a closer region",
+          }
+        : { hasError: true, isSecret: true },
+    )
+
+    if (privacy === "secret") {
+      expect(
+        await readEveryOutput(bridge, ["Region", "Size"]),
+      ).not.toMatch(/data lives|closer/)
+    }
+
+    // A picker outside a field has none.
+    const size = findEntry(bridge, "Size")
+
+    expect(size).not.toHaveProperty("description")
+
+    expect(size).not.toHaveProperty("error")
+
+    expect(size).not.toHaveProperty("hasError")
+
+    await page.unmount()
+  },
+)

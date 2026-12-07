@@ -216,6 +216,21 @@ test("inside a provider, the development server renderer renders phase 5c's Pick
         ref,
         value: "atlas",
       }),
+      // A field lends a picker its parts: on a server, nothing either.
+      createElement(
+        Field,
+        {
+          description: "Where it ships",
+          error: "Required",
+          label: "Depot",
+        } as FieldProps,
+        createElement(Picker, {
+          label: "Depot",
+          onChange: () => undefined,
+          options: [{ label: "North", value: "north" }],
+          value: "north",
+        }),
+      ),
       createElement(CatalogPicker, {
         groups: [{ id: "one", label: "Provider One" }],
         items: [
@@ -236,6 +251,8 @@ test("inside a provider, the development server renderer renders phase 5c's Pick
   expect(html).toContain("Atlas")
 
   expect(html).toContain("Gamma")
+
+  expect(html).toContain("Where it ships")
 
   expect(ref.current).toBeNull()
 

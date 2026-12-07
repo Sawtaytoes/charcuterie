@@ -187,10 +187,13 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * Under `AgentRegistryProvider`, a catalog picker is one `singlePicker`
  * entry, owned by its caller and anchored on the trigger, as `Picker`
  * is: named by `label`, its value the caller's `value`, and its choices
- * the rows the open panel lists, each named by its own row's name. While
- * the panel is closed, or does not list the chosen row, the chosen
- * choice is named by the label the trigger shows. Outside a provider,
- * none of this runs.
+ * the rows the open panel lists, in the order it lists them, each named
+ * by its own row's name. While the panel is closed, or does not list
+ * the chosen row, the chosen choice is named by the label the trigger
+ * shows. The panel's own controls, its search field, its clear button,
+ * and its rail, are parts of the picker and never entries of their own.
+ * Inside a `Field`, the field's description and error are the entry's.
+ * Outside a provider, none of this runs.
  */
 export const CatalogPicker = ({
   className,
@@ -352,9 +355,7 @@ export const CatalogPicker = ({
           toggle()
         }}
         ref={
-          link
-            ? withAgentRef(ref, link.track("trigger"))
-            : ref
+          link ? withAgentRef(ref, link.track.trigger) : ref
         }
         size={size}
         type="button"
@@ -374,7 +375,7 @@ export const CatalogPicker = ({
                 `overflow: hidden` clips glyph edges. */}
             <span
               className="-mx-1 min-w-0 grow overflow-x-clip px-1 text-start text-ellipsis whitespace-nowrap"
-              ref={link?.track("value")}
+              ref={link?.track.value}
             >
               {triggerText}
             </span>
@@ -418,7 +419,7 @@ export const CatalogPicker = ({
                 link
                   ? withAgentRef(
                       setFloating,
-                      link.track("panel"),
+                      link.track.panel,
                     )
                   : setFloating
               }
@@ -441,9 +442,7 @@ export const CatalogPicker = ({
                 onDismiss={hide}
                 onSelect={choose}
                 searchPlaceholder={searchPlaceholder}
-                {...(link
-                  ? { trackChoice: link.trackChoice }
-                  : {})}
+                agentLink={link}
                 value={value}
               />
             </div>

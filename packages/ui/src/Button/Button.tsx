@@ -98,6 +98,9 @@ export const useButtonElement = (
   })
 
 /**
+ * **Internal** to `Picker` and `CatalogPicker`: not part of the public
+ * API, though the package ships every source file.
+ *
  * The same `<button>`, with no hook and no registration: `ref` reaches
  * it unchanged. For a trigger whose control registers as a whole, such
  * as `Picker`'s and `CatalogPicker`'s, whose names hold the chosen

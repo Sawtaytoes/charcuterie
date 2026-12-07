@@ -26,16 +26,19 @@ import type {
 import type {
   AgentControl,
   AgentControlKind,
+  AgentControlParts,
 } from "./index.ts"
 import {
   AgentOwnedPlaceScope,
   AgentRegion,
   AgentRegistryProvider,
+  readAgentControlParts,
   readAgentName,
   trackAgentControlPart,
   useAgentControl,
   useAgentEntryNode,
   useBuiltAgentControl,
+  useBuiltAgentEntry,
   useNativeAgentControl,
 } from "./index.ts"
 
@@ -2014,4 +2017,157 @@ test("an owner whose name points outside it is withheld whole, so a private sour
   ownerElement.remove()
 
   vault.remove()
+})
+
+/**
+ * A component that registers its own entry for its element, as a
+ * `Picker` does for its trigger, and reads the parts a field around it
+ * tracks for that element.
+ */
+const PartOwner = ({
+  ref,
+}: {
+  ref?: Ref<HTMLButtonElement>
+}) => {
+  const own = useRef<HTMLButtonElement | null>(null)
+
+  let parts: AgentControlParts | undefined
+
+  useBuiltAgentEntry(() => ({
+    component: "Owner",
+    getDescription: () => parts?.getDescription(),
+    getElement: () => {
+      const element = own.current
+
+      if (element) {
+        parts = readAgentControlParts(element)
+      }
+
+      return element
+    },
+    getError: () => parts?.getError(),
+    getHasError: () => parts?.getHasError() ?? false,
+    kind: "button",
+    label: "Owner",
+    ownership: "dom",
+  }))
+
+  return createElement(
+    "button",
+    {
+      ref: (element: HTMLButtonElement | null) => {
+        own.current = element
+
+        if (typeof ref === "function") {
+          ref(element)
+        } else if (ref) {
+          ref.current = element
+        }
+      },
+      type: "button",
+    },
+    "Owner",
+  )
+}
+
+/** A field around a child that is not a native control, as `Field` is. */
+const PartHost = ({
+  callerRef,
+}: {
+  callerRef?: Ref<HTMLButtonElement>
+}) => {
+  const child = createElement(PartOwner)
+
+  const ref = useNativeAgentControl(
+    callerRef,
+    "Field",
+    child,
+    {},
+  )
+
+  hostRefs.push(ref)
+
+  return createElement(
+    "div",
+    null,
+    cloneElement(child, { ref }),
+    createElement(
+      "p",
+      {
+        ref:
+          ref && trackAgentControlPart(ref, "description"),
+      },
+      "Shown on invoices",
+    ),
+    createElement(
+      "p",
+      { ref: ref && trackAgentControlPart(ref, "error") },
+      "Required",
+    ),
+  )
+}
+
+const hostRefs: unknown[] = []
+
+test("around a child that is not a native control, the hook registers nothing, and inside a provider the child's own entry reads the parts tracked for its element", async () => {
+  const caller = {
+    current: null as HTMLButtonElement | null,
+  }
+
+  // Without a provider: the caller's own ref, and nothing to read.
+  hostRefs.length = 0
+
+  const plain = await mount(
+    createElement(PartHost, { callerRef: caller }),
+  )
+
+  expect(hostRefs.every((ref) => ref === caller)).toBe(true)
+
+  await plain.unmount()
+
+  for (const isSecret of [false, true]) {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    hostRefs.length = 0
+
+    const page = await mount(
+      createElement(
+        AgentRegion,
+        { isSecret },
+        createElement(PartHost, { callerRef: caller }),
+      ),
+      registry,
+    )
+
+    // One entry, the child's own: the field registers nothing.
+    expect(
+      readEntries(registry).map(({ label }) => label),
+    ).toEqual(["Owner"])
+
+    expect(findEntry(registry, "Owner")).toMatchObject(
+      isSecret
+        ? { hasError: true, isSecret: true }
+        : {
+            description: "Shown on invoices",
+            error: "Required",
+          },
+    )
+
+    if (isSecret) {
+      expect(
+        JSON.stringify(
+          createAgentBridge(registry).snapshot(),
+        ),
+      ).not.toMatch(/invoices|Required/)
+    }
+
+    // The caller's ref still gets the element.
+    expect(caller.current?.textContent).toBe("Owner")
+
+    await page.unmount()
+
+    expect(caller.current).toBeNull()
+  }
 })

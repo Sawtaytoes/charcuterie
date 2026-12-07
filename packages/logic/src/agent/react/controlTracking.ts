@@ -54,6 +54,16 @@ const controlCallbacks = new WeakMap<
 /** The control a ref callback tracks, so its parts can find it. */
 const owners = new WeakMap<object, AgentEntryRef>()
 
+/**
+ * The control each element is attached as, by identity, so a
+ * component that registers its own entry for that element can read
+ * the parts a `Field` around it tracks: see `readControlParts`.
+ */
+const controlsByElement = new WeakMap<
+  Element,
+  AgentEntryRef
+>()
+
 /** Each control's part callbacks, one for each part, kept for its life. */
 const partCallbacks = new WeakMap<
   AgentEntryRef,
@@ -115,12 +125,23 @@ const createTracker = (
 
     if (attachment && slots.get(slot) === attachment) {
       slots.delete(slot)
+
+      if (
+        slot === "control" &&
+        controlsByElement.get(attachment.element) === latest
+      ) {
+        controlsByElement.delete(attachment.element)
+      }
     }
 
     attachment = element ? { element } : undefined
 
     if (attachment) {
       slots.set(slot, attachment)
+
+      if (slot === "control") {
+        controlsByElement.set(attachment.element, latest)
+      }
     }
 
     if (slots.size > 0) {
@@ -252,6 +273,7 @@ const readPartText = (
 export const CONTROL_TRACKING: Pick<
   AgentProvidedSeam,
   | "describeControl"
+  | "readControlParts"
   | "toNativeControlKind"
   | "trackControl"
   | "trackControlPart"
@@ -359,6 +381,30 @@ export const CONTROL_TRACKING: Pick<
         : {
             read: () => readValue(kind, requireElement()),
           }),
+    }
+  },
+  readControlParts: (element) => {
+    const slots = attachments.get(
+      controlsByElement.get(element) as AgentEntryRef,
+    )
+
+    const description = slots?.get("description")?.element
+
+    const error = slots?.get("error")?.element
+
+    // As a tracked control's `getElement` does: a read that finds the
+    // entry secret keeps all of their text private, never reading it.
+    noteControlParts(
+      [description, error].filter(
+        (part) => part !== undefined,
+      ),
+    )
+
+    return {
+      getDescription: () =>
+        readPartText(element, description),
+      getError: () => readPartText(element, error),
+      getHasError: () => error !== undefined,
     }
   },
   toNativeControlKind: (control, slotProps) => {

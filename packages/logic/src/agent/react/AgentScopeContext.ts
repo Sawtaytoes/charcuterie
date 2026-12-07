@@ -10,6 +10,7 @@ import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
 import type {
   AgentControl,
   AgentControlPart,
+  AgentControlParts,
   AgentNativeControlKind,
 } from "./useAgentControl.ts"
 
@@ -56,6 +57,8 @@ export type AgentProvidedSeam = {
     control: AgentControl,
     getLatest: () => AgentEntryRef,
   ) => AgentEntryDescriptor
+  /** See `readAgentControlParts`. */
+  readControlParts: (element: Element) => AgentControlParts
   /** The place `AgentOwnedPlaceScope` renders inside a provider. */
   OwnedPlace: (
     props: AgentOwnedPlaceScopeProps,

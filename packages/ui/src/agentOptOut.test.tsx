@@ -48,6 +48,7 @@ import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
+import { Listbox } from "./Listbox/Listbox.tsx"
 import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
 import { RouterLinkProvider } from "./RouterLink/RouterLinkProvider.tsx"
@@ -275,6 +276,10 @@ vi.mock("@charcuterie/logic", async (importOriginal) => {
       callLogicHook("useUniqueId", () =>
         original.useUniqueId(),
       )) as typeof original.useUniqueId,
+    useVisibility: ((...args) =>
+      callLogicHook("useVisibility", () =>
+        original.useVisibility(...args),
+      )) as typeof original.useVisibility,
     useVisibilityGroup: ((...args) =>
       callLogicHook("useVisibilityGroup", () =>
         original.useVisibilityGroup(...args),
@@ -1678,13 +1683,21 @@ test.each(PICKERS)(
           hook === "useNativeAgentControl",
       )
 
-      // One entry hook a render, for the whole picker: no control hook
-      // for its trigger, and no other seam hook. `CatalogPicker`
-      // renders once more than the app does, as it did before.
-      expect(seamHooks.length).toBeGreaterThanOrEqual(2)
+      // Each render of the picker calls its visibility core once, and
+      // nothing else in a closed picker calls it, so it counts them.
+      const renders = control.hooks.filter(
+        (hook) => hook === "useVisibility",
+      ).length
 
-      expect(new Set(seamHooks)).toEqual(
-        new Set(["useBuiltAgentEntry"]),
+      expect(renders).toBeGreaterThanOrEqual(2)
+
+      // Exactly one entry hook a render, for the whole picker: no
+      // control hook for its trigger, and no other seam hook.
+      expect(seamHooks).toEqual(
+        Array.from(
+          { length: renders },
+          () => "useBuiltAgentEntry",
+        ),
       )
 
       expect(controlCalls.calls).toEqual([])
@@ -1712,6 +1725,79 @@ test.each(PICKERS)(
     }
   },
 )
+
+test("without a provider, an open standalone Listbox calls no seam hook, reads no context, and writes nothing, as before the bridge", async () => {
+  const control = await recordControl(
+    (ref, count) => (
+      <Listbox
+        isVisible
+        onDismiss={() => undefined}
+        onSelect={() => undefined}
+        options={[
+          { label: `Alpha ${count}`, value: "alpha" },
+          { label: "Beta", value: "beta" },
+        ]}
+        selectedValue="beta"
+        trigger={
+          <button
+            ref={ref as Ref<HTMLButtonElement>}
+            type="button"
+          >
+            Open
+          </button>
+        }
+      />
+    ),
+    undefined,
+    ["button"],
+  )
+
+  // No seam hook, and no context read of the bridge's: the six reads
+  // over these renders are floating-ui's, as on master. A copy of
+  // master's `Listbox`, recorded the same way, called the very same
+  // hooks in the same order.
+  expect(
+    control.hooks.filter(
+      (hook) =>
+        hook.startsWith("useBuilt") ||
+        hook.startsWith("useAgent") ||
+        hook === "useNativeAgentControl",
+    ),
+  ).toEqual([])
+
+  expect(
+    control.hooks.filter((hook) => hook === "useContext"),
+  ).toHaveLength(6)
+
+  expect(control.builds).toBe(0)
+
+  expect(control.parts).toBe(0)
+
+  // Its only writes are its own focus map's, which predates the
+  // bridge: each option's own element, under its value, in one map.
+  const writes = [
+    ...control.writes,
+    ...control.unmountWrites,
+  ]
+
+  expect(writes.length).toBeGreaterThan(0)
+
+  expect(new Set(writes.map(({ map }) => map)).size).toBe(1)
+
+  for (const { element, isRecord, key } of writes) {
+    expect(isRecord).toBe(false)
+
+    expect((element as Element).getAttribute("role")).toBe(
+      "option",
+    )
+
+    expect(
+      (element as Element).textContent?.startsWith(
+        key === "alpha" ? "Alpha" : "Beta",
+      ),
+    ).toBe(true)
+  }
+})
 
 /** Renders `element` and unmounts it, and returns nothing. */
 const renderOnce = async (element: ReactNode) => {

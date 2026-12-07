@@ -13,6 +13,9 @@ import {
   useState,
 } from "react"
 
+import { renderButtonElement } from "../Button/Button.tsx"
+import type { PickerAgentLink } from "../pickerAgent.ts"
+import { trackPickerChoice } from "../pickerAgent.ts"
 import { SearchInput } from "../SearchInput/SearchInput.tsx"
 import { toClassName } from "../toClassName.ts"
 import { CatalogPickerOption } from "./CatalogPickerOption.tsx"
@@ -27,6 +30,12 @@ import {
 } from "./catalogPickerView.ts"
 
 export type CatalogPickerPanelProps = {
+  /**
+   * **Internal** to `CatalogPicker`: leave it unset. Inside an agent
+   * provider, the picker's link, which holds each listed row's element
+   * for the picker's one agent entry. Without it, a row gets no ref.
+   */
+  agentLink?: PickerAgentLink | null
   /** The glyph inside the search field's clear button. Without one there is no clear button; Escape clears. */
   clearIcon?: ReactNode
   /** The query the panel opens with. For the stories' boards; `CatalogPicker` always opens empty. */
@@ -46,14 +55,6 @@ export type CatalogPickerPanelProps = {
   onDismiss: () => void
   onSelect: (value: string) => void
   searchPlaceholder: string
-  /**
-   * Inside an agent provider only: holds each listed row's element by
-   * its value, for the picker's one agent entry. Without it, a row gets
-   * no ref.
-   */
-  trackChoice?: (
-    value: string,
-  ) => (element: Element | null) => undefined
   value?: string
 }
 
@@ -145,7 +146,7 @@ export const CatalogPickerPanel = ({
   onDismiss,
   onSelect,
   searchPlaceholder,
-  trackChoice,
+  agentLink,
   value,
 }: CatalogPickerPanelProps): ReactNode => {
   const listId = useUniqueId()
@@ -332,6 +333,10 @@ export const CatalogPickerPanel = ({
       toRows(nextQuery, tabKey),
       toQueryWords(nextQuery).length > 0,
     )
+  }
+
+  const clearQuery = () => {
+    changeQuery("")
   }
 
   const showTab = (nextTabKey: string) => {
@@ -588,7 +593,7 @@ export const CatalogPickerPanel = ({
   }
 
   /**
-   * Keys on the clear button, which `SearchInput` draws: Tab goes on to
+   * Keys on the clear button, drawn beside the field: Tab goes on to
    * the rail (Shift+Tab goes back to the field by itself), and Escape
    * does what it does in the field.
    */
@@ -671,7 +676,7 @@ export const CatalogPickerPanel = ({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for keys bubbling up from the clear button inside, which is the focusable control. */}
         <div
-          className="shrink-0 border-border-subtle border-b p-1.5"
+          className="relative shrink-0 border-border-subtle border-b p-1.5"
           onKeyDown={handleSearchBoxKeyDown}
           ref={searchBoxRef}
         >
@@ -684,16 +689,15 @@ export const CatalogPickerPanel = ({
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
-            clearIcon={clearIcon ?? null}
-            isClearVisible={
-              clearIcon !== undefined && query.length > 0
-            }
+            // The clear button is drawn below, not by `SearchInput`: it is
+            // part of this picker, so it never registers with the agent
+            // bridge as a button of its own.
+            clearIcon={null}
+            isClearVisible={false}
             onChange={(changeEvent) => {
               changeQuery(changeEvent.currentTarget.value)
             }}
-            onClear={() => {
-              changeQuery("")
-            }}
+            onClear={clearQuery}
             onKeyDown={handleSearchKeyDown}
             placeholder={searchPlaceholder}
             ref={inputRef}
@@ -702,6 +706,35 @@ export const CatalogPickerPanel = ({
             spellCheck={false}
             value={query}
           />
+
+          {clearIcon !== undefined && query.length > 0 ? (
+            // Where `SearchInput` draws its own: at the field's inline
+            // end, inside this box's padding.
+            <span className="absolute inset-y-1.5 end-1.5 flex items-center">
+              {renderButtonElement({
+                appearance: "ghost",
+                "aria-label": "Clear search",
+                children: (
+                  <span
+                    aria-hidden="true"
+                    className="contents"
+                  >
+                    {clearIcon}
+                  </span>
+                ),
+                onClick: () => {
+                  clearQuery()
+
+                  inputRef.current?.focus()
+                },
+                onPointerDown: (pointerEvent) => {
+                  pointerEvent.preventDefault()
+                },
+                size: SEARCH_SIZE[itemSize],
+                sizing: "icon",
+              })}
+            </span>
+          ) : null}
         </div>
 
         {hasRows ? (
@@ -736,9 +769,14 @@ export const CatalogPickerPanel = ({
                   // section gets a new button, which cancels the click.
                   key={row.item.value}
                   onChoose={onSelect}
-                  {...(trackChoice
-                    ? { ref: trackChoice(row.item.value) }
-                    : {})}
+                  ref={
+                    agentLink
+                      ? trackPickerChoice(
+                          agentLink,
+                          row.item.value,
+                        )
+                      : undefined
+                  }
                   onPoint={() => {
                     if (
                       row.index !== resolvedActiveIndex &&
