@@ -1,5 +1,14 @@
 # @charcuterie/agent-benchmark
 
+## 0.0.6
+
+### Patch Changes
+
+- 9918cb9: Adds `size/pickers.html`, a screen with a `Picker` and a `CatalogPicker` and no provider, to
+  `pnpm size`.
+- Updated dependencies [9918cb9]
+  - @charcuterie/ui@5.0.0
+
 ## 0.0.5
 
 ### Patch Changes
