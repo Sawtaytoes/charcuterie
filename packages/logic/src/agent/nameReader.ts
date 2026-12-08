@@ -26,7 +26,10 @@ export type AgentName = {
   text: string
 }
 
-type NameReader = (element: Element) => AgentName
+type NameReader = (
+  element: Element,
+  excluding?: Element,
+) => AgentName
 
 let installed: NameReader | null = null
 
@@ -59,6 +62,35 @@ export const readAgentName = (
   // hidden. A new object each call, so no caller can change another's.
   installed
     ? installed(element)
+    : { hasHiddenText: true, text: "" }
+
+/**
+ * `readAgentName`, leaving `excluding` out of the name whole: call it
+ * only from a descriptor callback, as `readAgentName`.
+ *
+ * `excluding` is an element strictly inside `element`, in the composed
+ * tree, that the name leaves out whole. The name never reads it, or
+ * any element or text under it, by any route: not through `element`'s
+ * content, even where a slot forwards it into another slot, not as an
+ * `aria-labelledby` target, and not as a `<label>`.
+ * So none of that text is shown, none counts as hidden, none is kept
+ * to withhold a value that spells it, and none is checked again at the
+ * end of the read. A target or label that is it or under it is
+ * dropped as if `element` did not name it; when every
+ * `aria-labelledby` target is dropped, the name comes from the next
+ * source, as with no `aria-labelledby`. Any other `excluding`, such as
+ * `element` itself or an element outside it, excludes nothing. It is
+ * for a component's own decoration that Chromium leaves out of the
+ * name too, such as a selected option's `aria-hidden` check mark,
+ * which would otherwise make an option with no other text read as a
+ * hidden choice.
+ */
+export const readAgentNameExcluding = (
+  element: Element,
+  excluding: Element,
+): AgentName =>
+  installed
+    ? installed(element, excluding)
     : { hasHiddenText: true, text: "" }
 
 type ControlTextReader = (

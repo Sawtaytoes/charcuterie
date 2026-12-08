@@ -16,7 +16,7 @@
  */
 
 import fc from "fast-check"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   createAgentBridge,
   UNKNOWN_NAME_ERROR,
@@ -90,6 +90,12 @@ const register = (load: Load, label: string) => {
     }),
   })
 }
+
+// Each property takes about half a second alone, but CI runs this file
+// beside the browser projects: the second property took 5.4 seconds there
+// and failed Vitest's 5-second default twice. A minute keeps ten times
+// that, the same allowance `agentBridge.properties.test.ts` gives.
+vi.setConfig({ testTimeout: 60_000 })
 
 test("a ref is never reused, and a stale ref never resolves", async () => {
   await fc.assert(

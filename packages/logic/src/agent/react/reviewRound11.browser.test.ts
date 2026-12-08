@@ -11,7 +11,7 @@
 import type { ReactNode } from "react"
 import { createElement } from "react"
 import { expect, test } from "vitest"
-import { readChromiumText } from "../../../testHelpers/chromiumText.ts"
+import { readChromiumTexts } from "../../../testHelpers/chromiumText.ts"
 import { createAgentBridge } from "../createAgentBridge.ts"
 import type { AgentReadContext } from "../types.ts"
 import { useAgentControl } from "./index.ts"
@@ -135,12 +135,12 @@ const readThreeWays = async (
         : [],
     )
 
-  const chromium = await Promise.all(
-    [...page.container.querySelectorAll("button, a")].map(
-      async (control) =>
-        (await readChromiumText(control)).name,
-    ),
-  )
+  // One batch: each protocol round trip is slow on a busy runner.
+  const chromium = (
+    await readChromiumTexts([
+      ...page.container.querySelectorAll("button, a"),
+    ])
+  ).map(({ name }) => name)
 
   await page.unmount()
 

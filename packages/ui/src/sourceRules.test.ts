@@ -793,11 +793,21 @@ const ENTRY_POINT_RUNTIMES: Record<
       "@charcuterie/logic/core",
       "@charcuterie/tokens",
       "@floating-ui/react",
+      // The same package. `getTabbableOptions` from here gives the
+      // focus fallback floating-ui's own `tabbable` settings.
+      "@floating-ui/react/utils",
       // `Combobox`'s virtualization — the second runtime dependency
       // this package has ever taken. MIT, US-origin (Tanner Linsley),
       // tree-shakeable, ~4 KB gz.
       "@tanstack/react-virtual",
       "react",
+      // `OverlayPanel`'s focus fallback, when focus returned into a
+      // modal that another one covered does not arrive. Not a new
+      // install: `@floating-ui/react` depends on it, and its focus
+      // manager finds a panel's first tabbable element with it, so the
+      // fallback lands where the panel's own initial focus does. MIT,
+      // from the focus-trap project.
+      "tabbable",
       // `toClassName`'s conflict resolution — the third runtime
       // dependency this package has ever taken. MIT, German origin
       // (Dany Castillo), ~7 KB gz, no transitive deps.
@@ -828,6 +838,9 @@ const ENTRY_POINT_RUNTIMES: Record<
       "@charcuterie/logic/browser",
       "@charcuterie/tokens",
       "@floating-ui/react",
+      // Its dialogs are `OverlayPanel`s, with the focus fallback; see
+      // the main entry.
+      "@floating-ui/react/utils",
       "@tiptap/extension-image",
       "@tiptap/extension-text-align",
       "@tiptap/extension-text-style",
@@ -835,6 +848,7 @@ const ENTRY_POINT_RUNTIMES: Record<
       "@tiptap/starter-kit",
       "parse5",
       "react",
+      "tabbable",
       "tailwind-merge",
     ],
     // The opt-in live-preview editor. Every `@codemirror/*` and

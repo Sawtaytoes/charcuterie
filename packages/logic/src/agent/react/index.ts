@@ -17,13 +17,22 @@
  * Its DOM-owned controls, `Button`, `IconButton`, `Checkbox`,
  * `Switch`, `Slider`, `Field`'s native controls, and the links,
  * register through `useAgentControl` (phase 5b).
+ *
+ * `readAgentMark` says whether an element renders under a selector in
+ * the composed tree, as the engine's own mark checks read, for a
+ * composite whose part sits outside its anchor: `Picker`'s and
+ * `CatalogPicker`'s portaled panels (phase 5c).
  */
 
 export { getIsAgentChange } from "../agentChange.ts"
 export type { AgentRegistryOptions } from "../createAgentRegistry.ts"
 export { createAgentRegistry } from "../createAgentRegistry.ts"
 export type { AgentName } from "../nameReader.ts"
-export { readAgentName } from "../nameReader.ts"
+export {
+  readAgentMark,
+  readAgentName,
+  readAgentNameExcluding,
+} from "../nameReader.ts"
 export type {
   AgentChoice,
   AgentElement,
@@ -50,6 +59,7 @@ export {
 } from "./AgentRegistryProvider.ts"
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
+export type { AgentComposite } from "./AgentScopeContext.ts"
 export {
   attachAgentElement,
   findAgentElement,
@@ -62,17 +72,22 @@ export type {
   AgentControl,
   AgentControlKind,
   AgentControlPart,
+  AgentControlParts,
   AgentNativeControlKind,
 } from "./useAgentControl.ts"
 export {
+  readAgentControlParts,
   trackAgentControlPart,
   useAgentControl,
   useBuiltAgentControl,
   useNativeAgentControl,
 } from "./useAgentControl.ts"
+export type { AgentEntryBuilder } from "./useAgentEntry.ts"
 export {
   useAgentEntry,
   useAgentEntryNode,
   useBuiltAgentEntry,
+  useBuiltAgentEntryInComposite,
   useBuiltAgentEntryNode,
+  useBuiltAgentEntryNodeInComposite,
 } from "./useAgentEntry.ts"

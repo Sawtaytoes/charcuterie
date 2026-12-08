@@ -2,9 +2,9 @@
  * Outside a provider, `Tabs`, `Accordion`, `RadioGroup`, and
  * `SegmentedControl`, and phase 5b's DOM-owned controls, `Button`,
  * `IconButton`, `Checkbox`, `Switch`, `Slider`, `Field`, `TextLink`,
- * `ButtonLink`, `UnstyledLink`, a routed `Tabs`' links, and the
- * `Picker` and `CatalogPicker` triggers, which register nothing, do the
- * work they did before the agent bridge
+ * `ButtonLink`, `UnstyledLink`, a routed `Tabs`' links, and phase
+ * 5c's `Picker` and `CatalogPicker`, do the work they did before the
+ * agent bridge
  * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
  * and two layout effects. No agent work beyond that: no place
  * wrapper, no ref callback, no element map or capture written, and no
@@ -48,6 +48,7 @@ import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
+import { Listbox } from "./Listbox/Listbox.tsx"
 import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
 import { RouterLinkProvider } from "./RouterLink/RouterLinkProvider.tsx"
@@ -106,12 +107,16 @@ const countBuilds = vi.hoisted(
         return input
       }
 
-      const build = input as unknown as () => unknown
+      const build = input as unknown as (
+        ...args: unknown[]
+      ) => unknown
 
-      return (() => {
+      // Passes on exactly the arguments it is given, so a builder
+      // sees the composite only where the hook gives it one.
+      return ((...args: unknown[]) => {
         descriptors.builds += 1
 
-        return build()
+        return build(...args)
       }) as Input
     },
 )
@@ -275,6 +280,10 @@ vi.mock("@charcuterie/logic", async (importOriginal) => {
       callLogicHook("useUniqueId", () =>
         original.useUniqueId(),
       )) as typeof original.useUniqueId,
+    useVisibility: ((...args) =>
+      callLogicHook("useVisibility", () =>
+        original.useVisibility(...args),
+      )) as typeof original.useVisibility,
     useVisibilityGroup: ((...args) =>
       callLogicHook("useVisibilityGroup", () =>
         original.useVisibilityGroup(...args),
@@ -439,6 +448,20 @@ vi.mock(
             countBuilds(build),
           ),
         )) as typeof original.useBuiltAgentEntryNode,
+      useBuiltAgentEntryInComposite: ((build) =>
+        callLogicHook("useBuiltAgentEntryInComposite", () =>
+          original.useBuiltAgentEntryInComposite(
+            countBuilds(build),
+          ),
+        )) as typeof original.useBuiltAgentEntryInComposite,
+      useBuiltAgentEntryNodeInComposite: ((build) =>
+        callLogicHook(
+          "useBuiltAgentEntryNodeInComposite",
+          () =>
+            original.useBuiltAgentEntryNodeInComposite(
+              countBuilds(build),
+            ),
+        )) as typeof original.useBuiltAgentEntryNodeInComposite,
       AgentOwnedPlaceScope: (
         props: ComponentProps<
           typeof original.AgentOwnedPlaceScope
@@ -1617,6 +1640,7 @@ test("without a provider, a routed Tabs calls its pre-bridge hooks, passes its p
 
 const PICKERS = [
   {
+    entryHook: "useBuiltAgentEntryInComposite",
     name: "Picker",
     render: (ref: CallerRef, count: number) => (
       <Picker
@@ -1632,6 +1656,8 @@ const PICKERS = [
     ),
   },
   {
+    // Its node owns the search field's clear button.
+    entryHook: "useBuiltAgentEntryNodeInComposite",
     name: "CatalogPicker",
     render: (ref: CallerRef, count: number) => (
       <CatalogPicker
@@ -1654,9 +1680,17 @@ const PICKERS = [
 ]
 
 test.each(PICKERS)(
-  "without a provider, the $name trigger calls the seam's hook once a render with no kind, keeps the ref it was given, and builds and writes nothing",
-  async ({ render }) => {
-    for (const ref of [undefined, callerCallback]) {
+  "without a provider, $name calls the seam's entry hook once a render with a builder it never calls, sets no ref callback of its own, passes the caller's ref to the trigger, and writes nothing",
+  async ({ entryHook, render }) => {
+    for (const isCallerRef of [false, true]) {
+      const attached: (Element | null)[] = []
+
+      const ref: CallerRef = isCallerRef
+        ? (element) => {
+            attached.push(element)
+          }
+        : undefined
+
       controlCalls.calls = []
 
       const control = await recordControl(render, ref, [
@@ -1664,47 +1698,124 @@ test.each(PICKERS)(
       ])
 
       const seamHooks = control.hooks.filter(
-        (hook) => hook === "useAgentControl",
+        (hook) =>
+          hook.startsWith("useBuilt") ||
+          hook.startsWith("useAgent") ||
+          hook === "useNativeAgentControl",
       )
 
-      // One trigger, one call a render, and no other seam hook.
-      expect(seamHooks.length).toBe(
-        controlCalls.calls.length,
+      // Each render of the picker calls its visibility core once, and
+      // nothing else in a closed picker calls it, so it counts them.
+      const renders = control.hooks.filter(
+        (hook) => hook === "useVisibility",
+      ).length
+
+      expect(renders).toBeGreaterThanOrEqual(2)
+
+      // Exactly one entry hook a render, for the whole picker: no
+      // control hook for its trigger, and no other seam hook.
+      expect(seamHooks).toEqual(
+        Array.from({ length: renders }, () => entryHook),
       )
 
-      expect(
-        controlCalls.calls.length,
-      ).toBeGreaterThanOrEqual(2)
+      expect(controlCalls.calls).toEqual([])
 
-      for (const call of controlCalls.calls) {
-        expect(call.kind).toBeNull()
+      expect(control.kinds).toEqual(["function"])
 
-        expect(call.isRefReturned).toBe(true)
-      }
+      expect(control.builds).toBe(0)
 
-      // The trigger's element keeps the very ref the trigger received:
-      // the overlay's own, which predates the bridge.
-      expect(control.refs[0]).toBe(
-        controlCalls.calls.at(-1)?.ref,
-      )
+      // The trigger keeps the one ref callback it had before the
+      // bridge, the overlay's, and no other element has one.
+      expectSameElements(control.functionRefs, [
+        control.elements[0],
+      ])
 
-      expect(
-        control.hooks.filter(
-          (hook) =>
-            hook.startsWith("useBuilt") ||
-            hook === "useAgentEntry" ||
-            hook === "useAgentEntryNode",
-        ),
-      ).toEqual([])
+      expect(control.parts).toBe(0)
 
       expectFocusWrites(control.writes, {}, [])
 
       expectFocusWrites(control.unmountWrites, {}, [])
 
-      expect(control.builds).toBe(0)
+      // The caller's ref reaches the trigger, and is released with it.
+      expect(attached).toEqual(
+        isCallerRef ? [control.elements[0], null] : [],
+      )
     }
   },
 )
+
+test("without a provider, an open standalone Listbox calls no seam hook, reads no context, and writes nothing, as before the bridge", async () => {
+  const control = await recordControl(
+    (ref, count) => (
+      <Listbox
+        isVisible
+        onDismiss={() => undefined}
+        onSelect={() => undefined}
+        options={[
+          { label: `Alpha ${count}`, value: "alpha" },
+          { label: "Beta", value: "beta" },
+        ]}
+        selectedValue="beta"
+        trigger={
+          <button
+            ref={ref as Ref<HTMLButtonElement>}
+            type="button"
+          >
+            Open
+          </button>
+        }
+      />
+    ),
+    undefined,
+    ["button"],
+  )
+
+  // No seam hook, and no context read of the bridge's: the six reads
+  // over these renders are floating-ui's, as on master. A copy of
+  // master's `Listbox`, recorded the same way, called the very same
+  // hooks in the same order.
+  expect(
+    control.hooks.filter(
+      (hook) =>
+        hook.startsWith("useBuilt") ||
+        hook.startsWith("useAgent") ||
+        hook === "useNativeAgentControl",
+    ),
+  ).toEqual([])
+
+  expect(
+    control.hooks.filter((hook) => hook === "useContext"),
+  ).toHaveLength(6)
+
+  expect(control.builds).toBe(0)
+
+  expect(control.parts).toBe(0)
+
+  // Its only writes are its own focus map's, which predates the
+  // bridge: each option's own element, under its value, in one map.
+  const writes = [
+    ...control.writes,
+    ...control.unmountWrites,
+  ]
+
+  expect(writes.length).toBeGreaterThan(0)
+
+  expect(new Set(writes.map(({ map }) => map)).size).toBe(1)
+
+  for (const { element, isRecord, key } of writes) {
+    expect(isRecord).toBe(false)
+
+    expect((element as Element).getAttribute("role")).toBe(
+      "option",
+    )
+
+    expect(
+      (element as Element).textContent?.startsWith(
+        key === "alpha" ? "Alpha" : "Beta",
+      ),
+    ).toBe(true)
+  }
+})
 
 /** Renders `element` and unmounts it, and returns nothing. */
 const renderOnce = async (element: ReactNode) => {

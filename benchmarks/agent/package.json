@@ -1,12 +1,12 @@
 {
   "name": "@charcuterie/agent-benchmark",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "type": "module",
   "scripts": {
     "bench": "node harness/run.ts",
     "dev": "node harness/serve.ts",
-    "size": "node size/measure.ts index.html size/controls.html",
+    "size": "node size/measure.ts index.html size/controls.html size/pickers.html",
     "test:checker": "vitest run",
     "typecheck": "tsc --noEmit"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@charcuterie/ui",
-  "version": "4.33.0",
+  "version": "5.0.0",
   "description": "The Charcuterie components. Tokens for look, @charcuterie/logic for state, ARIA that agents can actually drive.",
   "license": "MIT",
   "type": "module",
@@ -46,6 +46,7 @@
       "default": "./dist/tokens.js"
     },
     "./src/*": "./src/*",
+    "./src/pickerAgent.ts": null,
     "./html-editor": {
       "source": "./src/htmlEditor/index.ts",
       "types": "./dist/htmlEditor/index.d.ts",
@@ -74,6 +75,7 @@
     "@charcuterie/tokens": "workspace:*",
     "@floating-ui/react": "^0.27.20",
     "@tanstack/react-virtual": "^3.13.12",
+    "tabbable": "^6.5.0",
     "tailwind-merge": "^3.6.0"
   },
   "peerDependencies": {

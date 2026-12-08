@@ -46,7 +46,8 @@ instead of resolving the alpha version that Playwright MCP brings in.
 ## Measure the bundle size
 
 `size/controls.html` renders one of each control the agent bridge registers, with no
-provider. To measure it and the settings screen, run these commands from the repository root:
+provider. `size/pickers.html` renders a `Picker` and a `CatalogPicker`, with no provider. To
+measure them and the settings screen, run these commands from the repository root:
 
 ```sh
 pnpm build

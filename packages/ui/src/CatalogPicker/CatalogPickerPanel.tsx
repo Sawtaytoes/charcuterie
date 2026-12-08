@@ -1,4 +1,6 @@
 import { useUniqueId } from "@charcuterie/logic"
+import type { AgentNode } from "@charcuterie/logic/agent/react"
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -13,6 +15,9 @@ import {
   useState,
 } from "react"
 
+import { requireAgentPart } from "../agentNames.ts"
+import type { PickerAgentLink } from "../pickerAgent.ts"
+import { trackPickerChoice } from "../pickerAgent.ts"
 import { SearchInput } from "../SearchInput/SearchInput.tsx"
 import { toClassName } from "../toClassName.ts"
 import { CatalogPickerOption } from "./CatalogPickerOption.tsx"
@@ -27,6 +32,22 @@ import {
 } from "./catalogPickerView.ts"
 
 export type CatalogPickerPanelProps = {
+  /**
+   * **Internal** to `CatalogPicker`: leave it unset. Inside an agent
+   * provider, the picker's link, which holds each listed row's element
+   * for the picker's one agent entry. Without it, a row gets no ref.
+   */
+  agentLink?: PickerAgentLink | null
+  /**
+   * **Internal** to `CatalogPicker`: leave it unset. Inside an agent
+   * provider, the node of a picker that is not a composite's part,
+   * which owns the search field's clear button, so a picker that is
+   * hidden or read-denied takes the button along. The button also
+   * follows the marks on the picker's trigger, which `agentLink` holds.
+   * Without it, the button registers as it did in 4.33.0: on its own,
+   * or, inside a composite, as one more of the composite's parts.
+   */
+  agentOwner?: AgentNode | null
   /** The glyph inside the search field's clear button. Without one there is no clear button; Escape clears. */
   clearIcon?: ReactNode
   /** The query the panel opens with. For the stories' boards; `CatalogPicker` always opens empty. */
@@ -123,6 +144,9 @@ const nextEnabledIndex = (
  * reseeded: to the chosen row if the view shows it, else the first
  * enabled row.
  */
+/** The search field's owned place adds no name to an entry's place. */
+const readNoLabel = () => ""
+
 export const CatalogPickerPanel = ({
   clearIcon,
   defaultQuery = "",
@@ -137,6 +161,8 @@ export const CatalogPickerPanel = ({
   onDismiss,
   onSelect,
   searchPlaceholder,
+  agentLink,
+  agentOwner,
   value,
 }: CatalogPickerPanelProps): ReactNode => {
   const listId = useUniqueId()
@@ -323,6 +349,10 @@ export const CatalogPickerPanel = ({
       toRows(nextQuery, tabKey),
       toQueryWords(nextQuery).length > 0,
     )
+  }
+
+  const clearQuery = () => {
+    changeQuery("")
   }
 
   const showTab = (nextTabKey: string) => {
@@ -619,6 +649,34 @@ export const CatalogPickerPanel = ({
 
   const hasRows = rows.length > 0
 
+  const searchInput = (
+    <SearchInput
+      aria-activedescendant={activeRow?.id}
+      aria-autocomplete="list"
+      aria-controls={hasRows ? listId : undefined}
+      aria-expanded={hasRows}
+      aria-label={label}
+      autoCapitalize="off"
+      autoComplete="off"
+      autoCorrect="off"
+      clearIcon={clearIcon ?? null}
+      isClearVisible={
+        clearIcon !== undefined && query.length > 0
+      }
+      onChange={(changeEvent) => {
+        changeQuery(changeEvent.currentTarget.value)
+      }}
+      onClear={clearQuery}
+      onKeyDown={handleSearchKeyDown}
+      placeholder={searchPlaceholder}
+      ref={inputRef}
+      role="combobox"
+      size={SEARCH_SIZE[itemSize]}
+      spellCheck={false}
+      value={query}
+    />
+  )
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: only records which control inside took focus (see `lastFocusRef`); the controls themselves are the focusable elements.
     <div
@@ -666,33 +724,25 @@ export const CatalogPickerPanel = ({
           onKeyDown={handleSearchBoxKeyDown}
           ref={searchBoxRef}
         >
-          <SearchInput
-            aria-activedescendant={activeRow?.id}
-            aria-autocomplete="list"
-            aria-controls={hasRows ? listId : undefined}
-            aria-expanded={hasRows}
-            aria-label={label}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            clearIcon={clearIcon ?? null}
-            isClearVisible={
-              clearIcon !== undefined && query.length > 0
-            }
-            onChange={(changeEvent) => {
-              changeQuery(changeEvent.currentTarget.value)
-            }}
-            onClear={() => {
-              changeQuery("")
-            }}
-            onKeyDown={handleSearchKeyDown}
-            placeholder={searchPlaceholder}
-            ref={inputRef}
-            role="combobox"
-            size={SEARCH_SIZE[itemSize]}
-            spellCheck={false}
-            value={query}
-          />
+          {agentOwner === undefined ? (
+            searchInput
+          ) : (
+            // An owned place with no name: the clear button keeps the
+            // entry it had, with no place added. It goes with the
+            // picker's entry, and with the marks on the picker's own
+            // trigger. A trigger that cannot be found withholds it.
+            <AgentOwnedPlaceScope
+              getElement={() =>
+                requireAgentPart(
+                  agentLink?.elements.get("trigger"),
+                )
+              }
+              getLabel={readNoLabel}
+              owner={agentOwner}
+            >
+              {searchInput}
+            </AgentOwnedPlaceScope>
+          )}
         </div>
 
         {hasRows ? (
@@ -727,6 +777,14 @@ export const CatalogPickerPanel = ({
                   // section gets a new button, which cancels the click.
                   key={row.item.value}
                   onChoose={onSelect}
+                  ref={
+                    agentLink
+                      ? trackPickerChoice(
+                          agentLink,
+                          row.item.value,
+                        )
+                      : undefined
+                  }
                   onPoint={() => {
                     if (
                       row.index !== resolvedActiveIndex &&

@@ -27,6 +27,7 @@ import type { ShadowRoots } from "./marks.ts"
 import {
   getReadRoots,
   installComposedMarks,
+  readOncePerRead,
   samplePage,
 } from "./marks.ts"
 import { installMarkReader } from "./nameReader.ts"
@@ -41,6 +42,82 @@ export const getIsNode = (value: unknown): value is Node =>
 
 export const getIsElement = (node: Node): node is Element =>
   node.nodeType === ELEMENT_NODE
+
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
+
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+
+/**
+ * Whether `node` is an HTML `<slot>`, in any realm: an element of the
+ * HTML namespace named `slot` that can list its assigned nodes. An SVG
+ * or other element named `slot` is an ordinary element.
+ */
+export const getIsHtmlSlot = (
+  node: Node,
+): node is HTMLSlotElement =>
+  getIsElement(node) &&
+  node.localName === "slot" &&
+  node.namespaceURI === HTML_NAMESPACE &&
+  typeof (node as { assignedNodes?: unknown })
+    .assignedNodes === "function"
+
+/** Whether `node` is an HTML `<slot>` in a shadow tree, which forwards. */
+export const getIsShadowSlot = (
+  node: Node,
+): node is HTMLSlotElement =>
+  getIsHtmlSlot(node) &&
+  node.getRootNode().nodeType === DOCUMENT_FRAGMENT_NODE
+
+/**
+ * `roots` and every shadow root each element sits in, up to its
+ * document, closed ones included: code that holds an element can reach
+ * each root above it. A slot that forwards into an element's own
+ * shadow tree is in one of these trees or in one below the element, so
+ * with them a forwarded node's chain is known, with each slot it
+ * passes through and that slot's marks.
+ */
+export const withAncestorRoots = (
+  roots: ShadowRoots,
+  ...elements: readonly Element[]
+): ShadowRoots => {
+  const found = new Set(roots ?? [])
+
+  for (const element of elements) {
+    for (const root of listAncestorRoots(element)) {
+      found.add(root)
+    }
+  }
+
+  return found.size === (roots?.length ?? 0)
+    ? roots
+    : [...found]
+}
+
+/** Each shadow root `element` sits in, closed ones included, innermost first. */
+export const listAncestorRoots = (element: Element) => {
+  const found: ShadowRoot[] = []
+
+  let root: Node = element.getRootNode()
+
+  for (
+    let depth = 0;
+    root.nodeType === DOCUMENT_FRAGMENT_NODE &&
+    depth < DEPTH_LIMIT;
+    depth += 1
+  ) {
+    const { host } = root as ShadowRoot
+
+    if (!host) {
+      break
+    }
+
+    found.push(root as ShadowRoot)
+
+    root = host.getRootNode()
+  }
+
+  return found
+}
 
 /** An element's own shadow root: an open one, or a closed one in `roots`. */
 export const getOwnRoot = (
@@ -82,7 +159,10 @@ const findAssignedSlot = (
   }
 
   for (const slot of root.querySelectorAll("slot")) {
-    if (slot.assignedNodes().includes(node as ChildNode)) {
+    if (
+      getIsHtmlSlot(slot) &&
+      slot.assignedNodes().includes(node as ChildNode)
+    ) {
       return slot
     }
   }
@@ -96,10 +176,8 @@ const findAssignedSlot = (
  * is assigned.
  */
 const getIsFilledSlot = (element: Element) =>
-  element.localName === "slot" &&
-  element.getRootNode().nodeType ===
-    DOCUMENT_FRAGMENT_NODE &&
-  (element as HTMLSlotElement).assignedNodes().length > 0
+  getIsShadowSlot(element) &&
+  element.assignedNodes().length > 0
 
 const NOT_RENDERED = Symbol("not rendered")
 
@@ -224,6 +302,460 @@ const getIsClosed = (element: Element) =>
 const getIsAriaHidden = (element: Element) =>
   element.getAttribute("aria-hidden") === "true"
 
+const getIsSvg = (node: Node): node is SVGElement =>
+  getIsElement(node) && node.namespaceURI === SVG_NAMESPACE
+
+/**
+ * The children that name or describe their SVG element: a `<title>`
+ * names it, and a `<desc>` describes it. Neither ever has a box.
+ */
+const SVG_NAMING_CHILDREN = new Set(["desc", "title"])
+
+const getIsSvgNamingChild = (element: Element) =>
+  getIsSvg(element) &&
+  SVG_NAMING_CHILDREN.has(element.localName)
+
+/** An SVG `<desc>`, which describes its element and names nothing. */
+export const getIsSvgDescription = (element: Element) =>
+  getIsSvg(element) && element.localName === "desc"
+
+const TEXT_NODE = 3
+
+/**
+ * Whether the browser gave `element` a box, and draws it: it has a
+ * client rect, of any size, and `checkVisibility` says it is not under
+ * `display: none` or `content-visibility: hidden`, nor content
+ * `content-visibility: auto` skips offscreen, which Chromium's name
+ * leaves out too. The stricter of the two decides: an SVG element in
+ * `defs` has no rect, and an element under `content-visibility: hidden`
+ * keeps one. `checkVisibility` is false without a box, so outside SVG
+ * it alone is asked. Where it is missing, the rect decides. Asked once
+ * for each element in a read.
+ */
+const getHasBox = (element: Element, isUnderSvg: boolean) =>
+  readOncePerRead(element, `box:${isUnderSvg}`, () => {
+    // Missing in older browsers, where the rect alone decides.
+    const isVisible =
+      typeof element.checkVisibility !== "function"
+        ? null
+        : element.checkVisibility({
+            contentVisibilityAuto: true,
+          })
+
+    if (isVisible === false) {
+      return false
+    }
+
+    // `checkVisibility` alone decides for HTML: it is false without a
+    // box. Under SVG it is not: an element in `defs` passes it.
+    if (isVisible && !isUnderSvg) {
+      return true
+    }
+
+    const [rect] = element.getClientRects()
+
+    return (
+      rect !== undefined &&
+      // A `<use>` draws only what it points at: with nothing to draw,
+      // its box is empty, and it is not drawn.
+      (!getIsSvg(element) ||
+        element.localName !== "use" ||
+        rect.width > 0 ||
+        rect.height > 0)
+    )
+  })
+
+/**
+ * Whether the document has a layout engine at all: a browser gives its
+ * root element a box. A DOM with none, such as jsdom, cannot say what
+ * is shown, so every source there is hidden.
+ */
+const getHasLayoutEngine = (document: Document) =>
+  readOncePerRead(
+    document,
+    "layout",
+    () =>
+      (document.documentElement?.getClientRects().length ??
+        0) > 0,
+  )
+
+/**
+ * Form controls that draw their own content, from their value or
+ * their chosen option: what is under one is judged by its box.
+ */
+const SELF_DRAWN_CONTROLS = new Set(["select", "textarea"])
+
+const getIsSelfDrawnControl = (element: Element) =>
+  element.namespaceURI === HTML_NAMESPACE &&
+  SELF_DRAWN_CONTROLS.has(element.localName)
+
+const getIsHtml = (element: Element, localName: string) =>
+  element.namespaceURI === HTML_NAMESPACE &&
+  element.localName === localName
+
+/**
+ * Whether `parent` draws `child`, a node with no box of its own, such
+ * as text or a `display: contents` element, whose box is `parent`'s.
+ * Layout cannot say, so this does, and shows less when unsure:
+ *
+ * - A closed `<details>` draws its first `<summary>` alone.
+ * - `content-visibility: auto` skips its content offscreen, and then
+ *   draws none of it (see `getIsSkipping`).
+ * - A `<title>` or a `<desc>` gives its own text, and nothing an
+ *   element inside it holds.
+ */
+const getIsDrawnIn = (child: Node, parent: Element) => {
+  if (getIsHtml(parent, "details")) {
+    return (
+      parent.hasAttribute("open") ||
+      child === findSummary(parent)
+    )
+  }
+
+  if (getIsSvgNamingChild(parent)) {
+    return child.nodeType === TEXT_NODE
+  }
+
+  return (
+    readStyle(parent).contentVisibility !== "auto" ||
+    !readOncePerRead(parent, "skipping", () =>
+      getIsSkipping(parent),
+    )
+  )
+}
+
+/**
+ * Whether a `content-visibility: auto` region skips its content now.
+ * Its content skips as one, so the first element it renders with a
+ * box, through `display: contents` elements, slots, and open roots,
+ * answers: it passes `checkVisibility`, and fails it once skipped
+ * content counts. The search stops at that element, so a nested
+ * region, which skips on its own, is never entered. A region with no
+ * element with a box in it cannot be asked, so it counts as skipping,
+ * and its text is hidden even where Chromium draws it: neither layout
+ * nor Chromium's `contentvisibilityautostatechange`, which can arrive
+ * late or not at all, says so exactly. A consumer puts such a label in
+ * an element: `<li style="content-visibility: auto"><span>Label</span></li>`.
+ */
+const getIsSkipping = (region: Element) => {
+  const pending = getRenderedChildren(region).reverse()
+
+  for (
+    let element = pending.pop();
+    element !== undefined;
+    element = pending.pop()
+  ) {
+    if (typeof element.checkVisibility !== "function") {
+      break
+    }
+
+    if (element.checkVisibility()) {
+      return getIsSkipped(element)
+    }
+
+    // Only a `display: contents` element, which has no box,
+    // holds one below it.
+    if (readStyle(element).display === "contents") {
+      pending.push(
+        ...getRenderedChildren(element).reverse(),
+      )
+    }
+  }
+
+  return true
+}
+
+/**
+ * Whether a `content-visibility: auto` region above `element`, which
+ * has a box, skips it now: the same pair `getIsSkipping` asks. A
+ * frame's document is laid out on its own, so only its frame element
+ * says whether a region in the page above skips all of it.
+ */
+const getIsSkipped = (element: Element) =>
+  typeof element.checkVisibility === "function" &&
+  element.checkVisibility() &&
+  !element.checkVisibility({ contentVisibilityAuto: true })
+
+/**
+ * The elements `element` renders, as far as can be seen: an open
+ * root's, a filled slot's assigned elements, or else its children. A
+ * closed root's host renders what cannot be seen, and its children,
+ * which then render in no slot or in one, are asked as they are.
+ */
+const getRenderedChildren = (
+  element: Element,
+): Element[] =>
+  element.shadowRoot
+    ? [...element.shadowRoot.children]
+    : getIsShadowSlot(element) &&
+        element.assignedNodes().length > 0
+      ? element.assignedElements()
+      : [...element.children]
+
+/**
+ * Whether what is drawn decides nothing for `node`: each node with no
+ * box of its own, from `node` up to the first element with one, is
+ * drawn in the element above it. Every source checks this, laid out or
+ * not.
+ */
+const getIsContentDrawn = (
+  node: Node,
+  elements: readonly Element[],
+) => {
+  let child: Node = node
+
+  for (const [index, element] of elements.entries()) {
+    if (element === node) {
+      if (!getIsBoxless(element)) {
+        return true
+      }
+
+      continue
+    }
+
+    if (
+      !getIsDrawnIn(child, element) ||
+      // An element in a `<title>` or `<desc>`, at any depth, gives
+      // nothing.
+      elements
+        .slice(index)
+        .some(
+          (above, aboveIndex) =>
+            getIsSvgNamingChild(above) &&
+            !(
+              aboveIndex === 0 &&
+              child.nodeType === TEXT_NODE
+            ),
+        )
+    ) {
+      return false
+    }
+
+    if (!getIsBoxless(element)) {
+      return true
+    }
+
+    child = element
+  }
+
+  return true
+}
+
+/**
+ * An element the browser never gives a box of its own: a `<title>`, a
+ * `<desc>`, or a `display: contents` element, a slot by default. Each
+ * is drawn, or not, in the element above it.
+ */
+const getIsBoxless = (element: Element) =>
+  getIsSvgNamingChild(element) ||
+  readStyle(element).display === "contents"
+
+/**
+ * Whether the browser lays out `node`, as far as layout can tell, along
+ * the chain it renders under. The engine copies none of the rules
+ * that decide what renders, such as an SVG `<switch>`'s branch or a
+ * shadow root's slots: it asks the browser.
+ *
+ * - An element is laid out when it has a box. A boxless one is judged
+ *   by the first element above it with a box.
+ * - Text that holds more than white space, which can collapse to
+ *   nothing, needs a client rect of its own too, unless it is a
+ *   `<title>`'s or a `<desc>`'s: light-DOM text a closed root renders
+ *   in no slot sits in a laid-out host and has none.
+ * - What is under a `<select>` or a `<textarea>` is judged by the
+ *   control's box: the control draws its options or its value itself.
+ *
+ * A zero-size box is a box: an empty `<g>` or a 0-width span keeps its
+ * text, as Chromium's name does. A `<use>` with an empty box is the
+ * one exception: it draws nothing.
+ */
+const getIsLaidOut = (
+  node: Node,
+  elements: readonly Element[],
+) => {
+  const isUnderSvg = elements.some(getIsSvg)
+
+  const control = elements.find(getIsSelfDrawnControl)
+
+  if (control) {
+    return getHasBox(control, isUnderSvg)
+  }
+
+  if (
+    node.nodeType === TEXT_NODE &&
+    (node.nodeValue ?? "").trim() !== "" &&
+    !elements.some(getIsSvgNamingChild) &&
+    !getIsTextDrawn(node as Text, elements[0])
+  ) {
+    return false
+  }
+
+  const boxed = elements.find(
+    (element) => !getIsBoxless(element),
+  )
+
+  return boxed !== undefined && getHasBox(boxed, isUnderSvg)
+}
+
+/**
+ * HTML elements that cannot hold a shadow root and draw their text
+ * whenever they are drawn: text in one needs no rect of its own. Any
+ * other parent's text is measured. Only a shortcut: leaving an element
+ * out costs time, never what is shown.
+ */
+const TEXT_PARENTS = new Set([
+  "a",
+  "abbr",
+  "b",
+  "button",
+  "caption",
+  "code",
+  "dd",
+  "dt",
+  "em",
+  "figcaption",
+  "i",
+  "kbd",
+  "label",
+  "legend",
+  "li",
+  "mark",
+  "q",
+  "s",
+  "small",
+  "strong",
+  "sub",
+  "summary",
+  "sup",
+  "td",
+  "th",
+  "time",
+  "u",
+])
+
+/**
+ * Whether the browser drew a text node, as its parent's other text:
+ * a parent renders all its text, or, holding a shadow root, slots all
+ * of it in one default slot or none. So one rect is measured for each
+ * parent in a read.
+ */
+const getIsTextDrawn = (
+  text: Text,
+  parent: Element | undefined,
+) =>
+  parent === undefined
+    ? getHasTextRect(text)
+    : (parent.namespaceURI === HTML_NAMESPACE &&
+        TEXT_PARENTS.has(parent.localName)) ||
+      readOncePerRead(parent, "textDrawn", () =>
+        getHasTextRect(text),
+      )
+
+const ranges = new WeakMap<Document, Range>()
+
+/** Whether the browser drew any of a text node's text. */
+const getHasTextRect = (text: Text) => {
+  const document = text.ownerDocument
+
+  // One range for each document, moved to each text node.
+  const range =
+    ranges.get(document) ?? document.createRange()
+
+  ranges.set(document, range)
+
+  range.selectNodeContents(text)
+
+  return range.getClientRects().length > 0
+}
+
+/** The first `<summary>` of a `<details>`: the one it draws closed. */
+const findSummary = (details: Element) =>
+  Array.from(details.children).find((one) =>
+    getIsHtml(one, "summary"),
+  )
+
+/**
+ * Whether `node` sits in a closed `<details>`, at any depth, other than
+ * in its summary.
+ */
+const getIsInClosedDetails = (
+  node: Node,
+  elements: readonly Element[],
+) => {
+  let child: Node = node
+
+  for (const element of elements) {
+    if (element === node) {
+      continue
+    }
+
+    if (
+      getIsHtml(element, "details") &&
+      !element.hasAttribute("open") &&
+      child !== findSummary(element)
+    ) {
+      return true
+    }
+
+    child = element
+  }
+
+  return false
+}
+
+/**
+ * A closed panel, which lays out nothing below it: `hidden`,
+ * `display: none`, or `content-visibility: hidden`.
+ */
+const getIsUnlaidPanel = (element: Element) =>
+  getIsClosed(element) ||
+  readStyle(element).contentVisibility === "hidden"
+
+/**
+ * Whether a source under a closed panel, where the browser lays out
+ * nothing, might be one it would not draw: the rules layout would have
+ * answered, judged from the DOM, failing closed.
+ *
+ * - Anything under SVG, HTML in a `foreignObject` included: only
+ *   layout knows what SVG draws.
+ * - Anything in a closed `<details>` but its summary.
+ * - An element no slot renders: the browser gives it no computed
+ *   style, so its `display` reads empty.
+ * - Text whose parent may hold a closed root no region names, which
+ *   may render it in no slot: a custom element with no root the read
+ *   knows, or any element with a child named for a slot or one the
+ *   browser gives no style. A built-in element whose closed root no
+ *   region names, holding text alone, cannot be told apart from one
+ *   with no root, so its text shows.
+ */
+const getIsUndrawnWithoutLayout = (
+  node: Node,
+  elements: readonly Element[],
+  roots: ShadowRoots,
+) => {
+  const [nearest] = elements
+
+  if (
+    nearest === undefined ||
+    elements.some(getIsSvg) ||
+    getIsInClosedDetails(node, elements) ||
+    readStyle(nearest).display === ""
+  ) {
+    return true
+  }
+
+  return (
+    node.nodeType === TEXT_NODE &&
+    getOwnRoot(nearest, roots) === null &&
+    (nearest.localName.includes("-") ||
+      Array.from(nearest.children).some(
+        (child) =>
+          child.hasAttribute("slot") ||
+          readStyle(child).display === "",
+      ))
+  )
+}
+
 /**
  * The element at each document boundary: the start, and each frame
  * element above it. Computed `visibility` inherits within a document
@@ -267,15 +799,32 @@ const readPageChain = (node: Node, roots: ShadowRoots) => {
   return elements
 }
 
-const readStyle = (element: Element) => {
-  const style =
-    element.ownerDocument.defaultView?.getComputedStyle(
-      element,
-    )
+/**
+ * Each element's computed style, kept with the window that made it. A
+ * computed style is live: each value reads as it is now, so one kept
+ * declaration serves every read, and making one is the costly part.
+ */
+const styles = new WeakMap<
+  Element,
+  { style: CSSStyleDeclaration; view: Window }
+>()
 
-  if (!style) {
+const readStyle = (element: Element) => {
+  const view = element.ownerDocument.defaultView
+
+  if (!view) {
     throw new Error("no computed style")
   }
+
+  const kept = styles.get(element)
+
+  if (kept?.view === view) {
+    return kept.style
+  }
+
+  const style = view.getComputedStyle(element)
+
+  styles.set(element, { style, view })
 
   return style
 }
@@ -287,8 +836,14 @@ const readStyle = (element: Element) => {
  * reads attributes and computed styles only, never a stylesheet.
  *
  * - A node that is not on the page is never exposed: one taken out of
- *   its document, one in a removed frame, one that does not render,
- *   and one under `data-agent-hidden`.
+ *   its document, one in a removed frame, one no slot renders, and one
+ *   under `data-agent-hidden`.
+ * - **A node the browser does not lay out is never exposed**, as
+ *   `getIsLaidOut` asks it: one in an SVG `defs` or `<switch>` branch
+ *   the browser did not draw, one under a closed `<details>`, or
+ *   light-DOM text a shadow root renders in no slot. Under a closed
+ *   panel the control shares, nothing is laid out, so there layout is
+ *   not asked, and a source under an SVG element is hidden.
  * - **A closed panel keeps its names.** `hidden` or `display: none` on
  *   an element the control renders under hides the whole control, not
  *   its name, as a closed tab panel does. On an element between the
@@ -330,7 +885,30 @@ export const getIsSourceExposed = (
       (element) => !controlChain.has(element),
     )
 
-    if (own.some(getIsClosed)) {
+    if (
+      own.some(getIsClosed) ||
+      !getIsContentDrawn(node, elements)
+    ) {
+      return false
+    }
+
+    // What the browser does not lay out is not shown, with one
+    // exception. Under a closed panel the control shares, nothing is
+    // laid out, so layout cannot tell, and only there what layout would
+    // have caught is judged from the DOM, failing closed. With no layout
+    // engine at all, nothing can be known to be shown.
+    if (
+      !getIsLaidOut(node, elements) &&
+      (!getHasLayoutEngine(
+        node.ownerDocument as Document,
+      ) ||
+        !elements.some(
+          (element) =>
+            controlChain.has(element) &&
+            getIsUnlaidPanel(element),
+        ) ||
+        getIsUndrawnWithoutLayout(node, elements, roots))
+    ) {
       return false
     }
 
@@ -354,10 +932,13 @@ export const getIsSourceExposed = (
       start !== undefined &&
       readStyle(start).visibility === "visible" &&
       // A frame element is no panel: whatever hides it hides the
-      // frame's names.
+      // frame's names, a region that skips it included.
       frames.every(
         (frame) =>
           !getIsClosed(frame) &&
+          !readOncePerRead(frame, "frameSkipped", () =>
+            getIsSkipped(frame),
+          ) &&
           readStyle(frame).visibility === "visible",
       )
     )
