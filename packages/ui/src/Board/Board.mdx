@@ -252,6 +252,10 @@ its own midpoint must be **no move at all**.
 - Every move handle's accessible name says *which* card and *where it is now*. Thirty controls
   named "Move" are thirty indistinguishable buttons to a screen reader and to
   `getByRole("button", { name })`.
+- **Each card is an agent row.** Inside an `AgentRegistryProvider`, a card is keyed by its
+  `key` and named by its `title`, so every control on it, `trailing` and `footer` included,
+  tells the agent bridge which card it is on. A card that moves to another lane is a new
+  row there, with new refs. Two cards with the same `title` are ambiguous.
 
 <Canvas of={BoardStories.AllStates} />
 

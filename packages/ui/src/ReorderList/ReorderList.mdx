@@ -68,6 +68,11 @@ grids have nothing in common. The library ships no icons either, so the position
 doubling as the handle is the pattern to copy: a list that is ordered wants the number
 printed anyway.
 
+Inside an `AgentRegistryProvider`, each row is an agent row, keyed by the item's `key` and
+named by its `label`. The controls `renderItem` draws then tell the agent bridge which row
+they are in, and a row keeps them as it moves. Two rows with the same `label` are
+ambiguous.
+
 ## The move is announced, with its position
 
 Every commit writes a sentence into a named `role="status"` region: *"Moved Sand the cut

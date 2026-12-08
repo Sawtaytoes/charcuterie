@@ -223,6 +223,7 @@ function TemplateChoice() {
 <DataTable
   columns={[{ header: "Name", key: "name", renderCell: (row) => row.name }]}
   getRowKey={(row) => row.id}
+  getRowLabel={(row) => row.name}
   label="Projects"
   rows={[{ id: "plan", name: "Planning" }]}
 />

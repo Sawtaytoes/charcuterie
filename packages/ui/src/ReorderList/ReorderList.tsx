@@ -1,3 +1,7 @@
+import {
+  AgentRowScope,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode, Ref } from "react"
 import { useCallback, useState } from "react"
 
@@ -230,6 +234,11 @@ export const ReorderList = <TItem extends ReorderListItem>({
     items,
   })
 
+  // Inside a provider, each row is an agent row named by its label, so
+  // the controls `renderItem` draws say which row they are in. Outside
+  // one, nothing more.
+  const hasAgentRegistry = useAgentRegistry() !== null
+
   const ListElement = elementType
 
   const ItemElement =
@@ -266,7 +275,7 @@ export const ReorderList = <TItem extends ReorderListItem>({
             // has no grip and no attribute, so a drag never measures it
             // as a drop slot, and `moveBy` does nothing on it.
 
-            return (
+            const row = (
               <ItemElement
                 {...motionProps}
                 className={toClassName(
@@ -325,6 +334,18 @@ export const ReorderList = <TItem extends ReorderListItem>({
                   position: index + 1,
                 })}
               </ItemElement>
+            )
+
+            return hasAgentRegistry ? (
+              <AgentRowScope
+                key={key}
+                rowKey={key}
+                rowLabel={item.label}
+              >
+                {row}
+              </AgentRowScope>
+            ) : (
+              row
             )
           },
         )}

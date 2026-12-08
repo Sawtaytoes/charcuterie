@@ -1,3 +1,7 @@
+import {
+  AgentRowScope,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
 import { useListMotion } from "../Motion/useListMotion.ts"
@@ -32,20 +36,38 @@ export const GroupedListRows = ({
     onExitEnd,
   })
 
+  // Inside a provider, each row is an agent row named by its label, so
+  // its actions say which row they are in. Outside one, nothing more.
+  const hasAgentRegistry = useAgentRegistry() !== null
+
   return (
     <ul
       aria-labelledby={headingId}
       className="m-0 flex list-none flex-col divide-y divide-border-subtle overflow-hidden rounded-md border border-border-subtle bg-surface-raised p-0"
     >
-      {entries.map(({ item, key, motionProps }) => (
-        <GroupedListRow
-          isTextTruncated={isTextTruncated}
-          item={item}
-          key={key}
-          motionProps={motionProps}
-          size={size}
-        />
-      ))}
+      {entries.map(({ item, key, motionProps }) => {
+        const row = (
+          <GroupedListRow
+            isTextTruncated={isTextTruncated}
+            item={item}
+            key={key}
+            motionProps={motionProps}
+            size={size}
+          />
+        )
+
+        return hasAgentRegistry ? (
+          <AgentRowScope
+            key={key}
+            rowKey={key}
+            rowLabel={item.label}
+          >
+            {row}
+          </AgentRowScope>
+        ) : (
+          row
+        )
+      })}
     </ul>
   )
 }

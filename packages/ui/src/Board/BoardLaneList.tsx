@@ -1,4 +1,8 @@
 import { useUniqueId } from "@charcuterie/logic"
+import {
+  AgentRowScope,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 
 import { Badge } from "../Badge/Badge.tsx"
@@ -154,6 +158,11 @@ export const BoardLaneList = ({
 }: BoardLaneListProps): ReactNode => {
   const headingId = useUniqueId()
 
+  // Inside a provider, each card is an agent row named by its title,
+  // so its controls say which card they are on. Outside one, nothing
+  // more.
+  const hasAgentRegistry = useAgentRegistry() !== null
+
   const itemCount = lane.itemCount ?? lane.items.length
 
   const hiddenCount = itemCount - lane.items.length
@@ -287,33 +296,50 @@ export const BoardLaneList = ({
                 )}
               </li>
             ) : (
-              lane.items.map((item, index) => (
-                <BoardCard
-                  isInGrid={laneLayout === "rows"}
-                  item={item}
-                  key={item.key}
-                  laneLabel={lane.label}
-                  moveIcon={moveIcon}
-                  moveTargets={moveTargets}
-                  onMoveToLane={
-                    onMoveToLane
-                      ? (toLaneKey) => {
-                          onMoveToLane(item.key, toLaneKey)
-                        }
-                      : undefined
-                  }
-                  onStartDrag={
-                    onStartDrag
-                      ? (pointerEvent) => {
-                          onStartDrag(pointerEvent, {
-                            fromIndex: index,
-                            itemKey: item.key,
-                          })
-                        }
-                      : undefined
-                  }
-                />
-              ))
+              lane.items.map((item, index) => {
+                const card = (
+                  <BoardCard
+                    isInGrid={laneLayout === "rows"}
+                    item={item}
+                    key={item.key}
+                    laneLabel={lane.label}
+                    moveIcon={moveIcon}
+                    moveTargets={moveTargets}
+                    onMoveToLane={
+                      onMoveToLane
+                        ? (toLaneKey) => {
+                            onMoveToLane(
+                              item.key,
+                              toLaneKey,
+                            )
+                          }
+                        : undefined
+                    }
+                    onStartDrag={
+                      onStartDrag
+                        ? (pointerEvent) => {
+                            onStartDrag(pointerEvent, {
+                              fromIndex: index,
+                              itemKey: item.key,
+                            })
+                          }
+                        : undefined
+                    }
+                  />
+                )
+
+                return hasAgentRegistry ? (
+                  <AgentRowScope
+                    key={item.key}
+                    rowKey={item.key}
+                    rowLabel={item.title}
+                  >
+                    {card}
+                  </AgentRowScope>
+                ) : (
+                  card
+                )
+              })
             )}
 
             {dropIndicatorOffset === null ? null : (

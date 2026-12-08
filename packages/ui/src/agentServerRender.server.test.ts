@@ -19,16 +19,20 @@ import { renderToString } from "react-dom/server"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { Board } from "./Board/Board.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
 import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import { DataTable } from "./DataTable/DataTable.tsx"
 import type { FieldProps } from "./Field/Field.tsx"
 import { Field } from "./Field/Field.tsx"
+import { GroupedList } from "./GroupedList/GroupedList.tsx"
 import type { IconButtonProps } from "./IconButton/IconButton.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
 import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
+import { ReorderList } from "./ReorderList/ReorderList.tsx"
 import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
 import { Slider } from "./Slider/Slider.tsx"
@@ -255,6 +259,110 @@ test("inside a provider, the development server renderer renders phase 5c's Pick
   expect(html).toContain("Where it ships")
 
   expect(ref.current).toBeNull()
+
+  expect(createAgentBridge(registry).snapshot()).toEqual([])
+})
+
+test("inside a provider, the development server renderer renders phase 5d's row lists, and no row or entry registers", () => {
+  expect(process.env.NODE_ENV).not.toBe("production")
+
+  const registry = createAgentRegistry()
+
+  // A row registers no entry, so an empty snapshot alone cannot show
+  // that no row registered: every registration notifies.
+  let notifications = 0
+
+  const unsubscribe = registry.subscribe(() => {
+    notifications += 1
+  })
+
+  const html = renderToString(
+    createElement(
+      AgentRegistryProvider,
+      { registry },
+      createElement(
+        DataTable<{ id: string; name: string }>,
+        {
+          columns: [
+            {
+              header: "Name",
+              key: "name",
+              renderCell: (row) => row.name,
+            },
+            {
+              header: "Actions",
+              key: "actions",
+              renderCell: (row) =>
+                createElement(
+                  Button,
+                  { "aria-label": `Remove ${row.name}` },
+                  "Remove",
+                ),
+            },
+          ],
+          getRowKey: (row) => row.id,
+          getRowLabel: (row) => row.name,
+          label: "Members",
+          rows: [{ id: "sam", name: "Sam Rivera" }],
+        },
+      ),
+      createElement(GroupedList, {
+        groups: [
+          {
+            heading: "Screens",
+            items: [
+              {
+                actions: createElement(
+                  Button,
+                  null,
+                  "Open",
+                ),
+                key: "lobby",
+                label: "Lobby",
+              },
+            ],
+            key: "screens",
+          },
+        ],
+      }),
+      createElement(Board, {
+        label: "Work",
+        laneLayout: "rows",
+        lanes: [
+          {
+            items: [{ key: "t1", title: "Fix the login" }],
+            key: "todo",
+            label: "Todo",
+          },
+        ],
+      }),
+      createElement(ReorderList, {
+        items: [{ key: "a", label: "Alpha" }],
+        label: "Queue",
+        onReorder: () => undefined,
+        renderItem: ({ item }) =>
+          createElement(Button, null, `Move ${item.label}`),
+      }),
+    ),
+  )
+
+  expect(notifications).toBe(0)
+
+  // A positive control: a row that does register is counted.
+  registry.registerRow({ rowKey: "probe" }).release()
+
+  expect(notifications).toBeGreaterThan(0)
+
+  unsubscribe()
+
+  for (const text of [
+    "Sam Rivera",
+    "Lobby",
+    "Fix the login",
+    "Move Alpha",
+  ]) {
+    expect(html).toContain(text)
+  }
 
   expect(createAgentBridge(registry).snapshot()).toEqual([])
 })

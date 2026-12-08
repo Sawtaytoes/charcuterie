@@ -6,7 +6,9 @@
  * 5c's `Picker` and `CatalogPicker`, do the work they did before the
  * agent bridge
  * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
- * and two layout effects. No agent work beyond that: no place
+ * and two layout effects. Phase 5d's lists, `DataTable`,
+ * `GroupedList`, `Board`, and `ReorderList`, add one context read,
+ * and render no row scope. No agent work beyond that: no place
  * wrapper, no ref callback, no element map or capture written, and no
  * closure or prop made for each item. No component builds its
  * descriptor either: each passes a function, which only a provider
@@ -42,15 +44,19 @@ import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { Board } from "./Board/Board.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
 import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import { DataTable } from "./DataTable/DataTable.tsx"
 import { Field } from "./Field/Field.tsx"
+import { GroupedList } from "./GroupedList/GroupedList.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
 import { Listbox } from "./Listbox/Listbox.tsx"
 import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
+import { ReorderList } from "./ReorderList/ReorderList.tsx"
 import { RouterLinkProvider } from "./RouterLink/RouterLinkProvider.tsx"
 import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
@@ -76,6 +82,23 @@ const PRE_BRIDGE_BASELINE = {
 
 /** How many times a place wrapper rendered. */
 const places = vi.hoisted(() => ({ renders: 0 }))
+
+/** How many times a row scope rendered. */
+const rows = vi.hoisted(() => ({ renders: 0 }))
+
+/** The real `Component`, with each render counted on `counter`. */
+const countRenders = vi.hoisted(
+  () =>
+    <Props extends object>(
+      Component: (props: Props) => ReactNode,
+      counter: { renders: number },
+    ) =>
+    (props: Props) => {
+      counter.renders += 1
+
+      return createElement(Component, props)
+    },
+)
 
 /** Each `useAgentControl` call: its kind, and whether it returned its own `ref`. */
 const controlCalls = vi.hoisted(() => ({
@@ -462,18 +485,14 @@ vi.mock(
               countBuilds(build),
             ),
         )) as typeof original.useBuiltAgentEntryNodeInComposite,
-      AgentOwnedPlaceScope: (
-        props: ComponentProps<
-          typeof original.AgentOwnedPlaceScope
-        >,
-      ) => {
-        places.renders += 1
-
-        return createElement(
-          original.AgentOwnedPlaceScope,
-          props,
-        )
-      },
+      AgentOwnedPlaceScope: countRenders(
+        original.AgentOwnedPlaceScope,
+        places,
+      ),
+      AgentRowScope: countRenders(
+        original.AgentRowScope,
+        rows,
+      ),
     }
   },
 )
@@ -2030,3 +2049,104 @@ test.each(
     expect(control).toEqual(plain)
   },
 )
+
+/**
+ * The four lists whose rows are agent row scopes (phase 5d), each
+ * with a label getter that counts its calls. `DataTable` takes its
+ * label from `getRowLabel`, which only the agent bridge reads.
+ */
+const renderRowLists = (getRowLabel: () => string) => (
+  <>
+    <DataTable
+      columns={[
+        {
+          header: "Name",
+          key: "name",
+          renderCell: (row: { id: string }) => row.id,
+        },
+      ]}
+      getRowKey={(row) => row.id}
+      getRowLabel={getRowLabel}
+      label="Members"
+      rows={[{ id: "sam" }, { id: "ada" }]}
+    />
+    <GroupedList
+      groups={[
+        {
+          heading: "Screens",
+          items: [{ key: "lobby", label: "Lobby" }],
+          key: "screens",
+        },
+      ]}
+    />
+    <Board
+      label="Work"
+      laneLayout="rows"
+      lanes={[
+        {
+          items: [{ key: "t1", title: "Fix the login" }],
+          key: "todo",
+          label: "Todo",
+        },
+      ]}
+    />
+    <ReorderList
+      items={[{ key: "a", label: "Alpha" }]}
+      label="Queue"
+      onReorder={() => undefined}
+      renderItem={({ item }) => item.label}
+    />
+  </>
+)
+
+/** How many row scopes rendered, and label calls, for one mount. */
+const countRowWork = async (
+  wrap: (child: ReactNode) => ReactNode,
+) => {
+  const container = document.createElement("div")
+
+  document.body.append(container)
+
+  const root = createRoot(container)
+
+  const getRowLabel = vi.fn(() => "Row")
+
+  rows.renders = 0
+
+  await act(async () => {
+    root.render(wrap(renderRowLists(getRowLabel)))
+  })
+
+  const result = {
+    labelCalls: getRowLabel.mock.calls.length,
+    renders: rows.renders,
+  }
+
+  await act(async () => {
+    root.unmount()
+  })
+
+  container.remove()
+
+  return result
+}
+
+test("without a provider, DataTable, GroupedList, Board, and ReorderList render no row scope and never call getRowLabel", async () => {
+  expect(await countRowWork((child) => child)).toEqual({
+    labelCalls: 0,
+    renders: 0,
+  })
+})
+
+// A positive control: inside a provider, the same lists render one
+// row scope for each of their five rows, and the table asks for its
+// two rows' names.
+test("inside a provider, the same lists render a row scope for each row", async () => {
+  const counts = await countRowWork((child) => (
+    <AgentRegistryProvider>{child}</AgentRegistryProvider>
+  ))
+
+  expect(counts.renders).toBeGreaterThanOrEqual(5)
+
+  expect(counts.labelCalls).toBeGreaterThanOrEqual(2)
+})
