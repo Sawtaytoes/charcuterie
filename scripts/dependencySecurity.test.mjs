@@ -165,6 +165,94 @@ for (const [name, require, regSuitRequire] of [
       rmSync(root, { force: true, recursive: true })
     }
   })
+
+  test(`${name}: reg-cli and reg-suit-util run on the patched glob major`, async () => {
+    const coreRequire = createRequire(
+      createRequire(
+        regSuitRequire.resolve("reg-suit/package.json"),
+      ).resolve("reg-suit-core"),
+    )
+    const regCliRequire = createRequire(
+      coreRequire.resolve("reg-cli/package.json"),
+    )
+    const utilRequire = createRequire(
+      coreRequire.resolve("reg-suit-util/package.json"),
+    )
+    for (const parentRequire of [
+      regCliRequire,
+      utilRequire,
+    ]) {
+      const [major, minor, patch] = parentRequire(
+        "glob/package.json",
+      )
+        .version.split(".")
+        .map(Number)
+      assert.ok(
+        major > 14 ||
+          (major === 14 && (minor > 0 || patch >= 6)),
+        "glob must be 14.0.6 or later",
+      )
+    }
+
+    const root = mkdtempSync(
+      join(tmpdir(), "security-regression-"),
+    )
+    try {
+      for (const path of [
+        "expected/b.png",
+        "expected/a/c.png",
+        "expected/gone.png",
+        "actual/b.png",
+        "actual/a/c.png",
+        "actual/new.jpg",
+        "actual/notes.txt",
+      ]) {
+        mkdirSync(join(root, path, ".."), {
+          recursive: true,
+        })
+        writeFileSync(join(root, path), "")
+      }
+      // The pnpm patch moves reg-cli's glob.sync onto glob 14's globSync.
+      const { findImages } = regCliRequire(
+        "./dist/image-finder.js",
+      )
+      assert.deepEqual(
+        findImages(
+          join(root, "expected"),
+          join(root, "actual"),
+        ),
+        {
+          expectedImages: ["a/c.png", "b.png", "gone.png"],
+          actualImages: ["a/c.png", "b.png", "new.jpg"],
+          deletedImages: ["gone.png"],
+          newImages: ["new.jpg"],
+        },
+      )
+      // The pnpm patch moves the publisher's callback glob onto glob 14's promise.
+      const { AbstractPublisher } = utilRequire(
+        "./lib/cloud-storage-util.js",
+      )
+      class FixturePublisher extends AbstractPublisher {
+        getLocalGlobPattern() {
+          return undefined
+        }
+        getWorkingDirs() {
+          return { base: join(root, "actual") }
+        }
+      }
+      const list = await new FixturePublisher().createList()
+      assert.deepEqual(
+        list.map(({ path, mimeType }) => [path, mimeType]),
+        [
+          ["a/c.png", "image/png"],
+          ["b.png", "image/png"],
+          ["new.jpg", "image/jpeg"],
+        ],
+      )
+    } finally {
+      rmSync(root, { force: true, recursive: true })
+    }
+  })
 }
 
 const CachePolicy = rootRequire("http-cache-semantics")

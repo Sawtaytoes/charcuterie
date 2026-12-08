@@ -22,6 +22,13 @@ and runs `pnpm test:security` to check the actual installed code.
   directives. Tests cover cookies, proxy-revalidate, no-cache, ordinary max-stale reuse,
   explicit public cookie caching and private caches. Remove this patch after an official
   release passes these tests.
+- **reg-cli 0.18.16 and reg-suit-util 0.14.3 — GHSA-c6wh-w8c3-cv3g, medium severity.** The
+  glob advisory covers every release up to 14.0.5, and these two still pull glob 7.2.3. The
+  scoped overrides `reg-cli>glob` and `reg-suit-util>glob` move them to glob 14, which has
+  no default export. The pnpm patches move reg-cli's image finder to `globSync` and
+  reg-suit-util's publisher list to the `glob` promise. Both keep glob 7's
+  `localeCompare(…, "en")` sort. Remove the overrides and patches when the reg-suit
+  packages in use declare glob 14.0.6 or later.
 
 In this repository these packages are reached through tooling: micromatch/reg-suit and
 cacheable-request respectively. The advisories describe serious impacts when those APIs
@@ -40,9 +47,11 @@ bounds. The standalone VRT manifest uses equivalent pnpm overrides.
 ## Forced majors for glob and minimatch
 
 GHSA-3g3m-2fjr-6pw4 (glob, AbortSignal bypass) and GHSA-g3hv-75wg-m249 (minimatch,
-globparts amplification) are fixed only in glob 14.0.2 and minimatch 11.0.1; no older line
-received a backport. Both lockfiles therefore override every `glob@>=9.0.0 <14.0.2` to
-`^14.0.4` and every `minimatch@>=7.0.0 <11.0.1` to `^11.0.5`. The parents still declare
+globparts amplification) are fixed only in glob 14.0.2 and minimatch 11.0.1, and GHSA-c6wh-w8c3-cv3g (glob, absolute
+`ignore` bypass) only in glob 14.0.6; no older line received a backport. Both lockfiles
+therefore override every `glob@>=9.0.0 <14.0.6` to `^14.0.6` and every
+`minimatch@>=7.0.0 <11.0.8` to `^11.0.8`. glob 7 callers are covered by the reg-cli and
+reg-suit-util patches above. The parents still declare
 older majors: reg-suit-core's rimraf 5 (glob 10), Storybook's react-docgen plugin (glob 13),
 and ESLint, `@eslint/config-array` and `typescript-eslint` (minimatch 10). Their calls are
 `glob`/`globSync` (rimraf, the docgen plugin), the `minimatch()` function
@@ -51,7 +60,8 @@ and `flipNegate` (ESLint and `@eslint/config-array`). glob 14 and minimatch 11 k
 these. None calls the removed minimatch 11 APIs (`makeRe`, `Minimatch#regexp`, `AST`,
 `matchOne`, `slashSplit`, `debug`). Every ESLint `files` and `ignores` pattern in this repo
 matched every tracked path identically under minimatch 10.2.6 and 11.0.5.
-`pnpm test:security` asserts the patched versions behind reg-suit's rimraf in both installs;
+`pnpm test:security` asserts the patched versions behind reg-suit's rimraf, reg-cli and
+reg-suit-util in both installs, and runs each patched glob caller;
 `pnpm lint:eslint` exercises ESLint's matching. Remove each override when its parents declare
 the patched major.
 
