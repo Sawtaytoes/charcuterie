@@ -713,9 +713,11 @@ export const SelectableRows: Story = {
 export const RowStates: Story = {
   parameters: {
     pseudo: {
-      active: ["#active-row li:first-child > button"],
-      focusVisible: ["#focus-row li:first-child > button"],
-      hover: ["#hover-row li:first-child > button"],
+      active: ["#active-row li:first-child > div > button"],
+      focusVisible: [
+        "#focus-row li:first-child > div > button",
+      ],
+      hover: ["#hover-row li:first-child > div > button"],
     },
   },
   render: () => (

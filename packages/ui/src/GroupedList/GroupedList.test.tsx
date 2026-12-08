@@ -404,6 +404,13 @@ test("a stuck heading's background is the surface its host names, and surface-ba
 const rowOf = (button: HTMLElement) =>
   button.closest("li") as HTMLElement
 
+/**
+ * The surface inside the `<li>` that draws the row and sinks when it
+ * is pressed. The `<li>` itself is `useListMotion`'s.
+ */
+const surfaceOf = (button: HTMLElement) =>
+  button.parentElement as HTMLElement
+
 /** What the pointer would hit at the middle of an element's box. */
 const elementAtCentreOf = (element: HTMLElement) => {
   const box = element.getBoundingClientRect()
@@ -625,17 +632,22 @@ test("hover tints the row and rings its edge; holding the row presses it", async
 
   await browserUserEvent.keyboard("{ >}")
 
-  const row = rowOf(rowButton)
+  const surface = surfaceOf(rowButton)
 
   // Tailwind's `scale-*` writes the individual `scale` property,
   // not `transform`.
   await waitFor(() => {
-    expect(getComputedStyle(row).scale).toBe("0.99")
+    expect(getComputedStyle(surface).scale).toBe("0.99")
   })
+
+  // The surface sinks; the `<li>`, which is the motion's, does not.
+  await expect(
+    getComputedStyle(rowOf(rowButton)).scale,
+  ).toBe("none")
 
   await expect(
     getComputedStyle(
-      rowOf(
+      surfaceOf(
         canvas.getByRole("button", {
           name: "Edit Sort the recycling",
         }),
@@ -654,13 +666,13 @@ test("a muted row is a sunken surface with a quieter label, and still clears axe
   const { canvas, canvasElement } =
     await mountStory(SelectableRows)
 
-  const mutedRow = rowOf(
+  const mutedRow = surfaceOf(
     canvas.getByRole("button", {
       name: "Edit Feed the goldfish",
     }),
   )
 
-  const activeRow = rowOf(
+  const activeRow = surfaceOf(
     canvas.getByRole("button", {
       name: "Edit Water the ferns",
     }),
@@ -1064,6 +1076,117 @@ test("a group below one whose row has finished leaving slides up instead of jump
     // Its gap closed, and the group below is sliding up into it.
     expect(group.style.transition).toContain("translate")
   } finally {
+    unmount()
+  }
+})
+
+const toSelectableGroup = (
+  key: string,
+  rowKeys: string[],
+): GroupedListGroup => ({
+  heading: key,
+  items: rowKeys.map((rowKey) => ({
+    key: rowKey,
+    label: rowKey,
+    onSelect: () => {},
+  })),
+  key,
+})
+
+/** The press's own ease on `element`, while it runs. */
+const pressTransitionOf = (element: HTMLElement) =>
+  element
+    .getAnimations()
+    .find(
+      (animation) =>
+        animation instanceof CSSTransition &&
+        animation.transitionProperty === "scale",
+    )
+
+/**
+ * Hold a row's button down with Space: a focused button stays
+ * `:active` while Space is held, which is a press without a pointer.
+ * Its own ease is held like every motion in `mountUnfrozen`, so it is
+ * found running, then finished.
+ */
+const expectHoldingToSinkTheRow = async (
+  button: HTMLElement,
+) => {
+  const surface = surfaceOf(button)
+
+  button.focus()
+
+  await browserUserEvent.keyboard("{ >}")
+
+  const press = await waitFor(() => {
+    const transition = pressTransitionOf(surface)
+
+    expect(transition).toBeDefined()
+
+    return transition as Animation
+  })
+
+  press.finish()
+
+  await waitFor(() => {
+    expect(getComputedStyle(surface).scale).toBe("0.99")
+  })
+}
+
+test("a row pressed while it is still entering sinks, and its enter runs on", async () => {
+  const { host, render, unmount } = mountUnfrozen()
+
+  try {
+    render([toSelectableGroup("A", ["a1"])])
+
+    render([toSelectableGroup("A", ["a1", "a2"])])
+
+    const row = host.querySelector(
+      '[data-motion-key="a2"]',
+    ) as HTMLElement
+
+    await expect(row).toHaveClass("charcuterie-item-enter")
+
+    await expectHoldingToSinkTheRow(
+      within(row).getByRole("button", { name: "a2" }),
+    )
+
+    // The enter is the `<li>`'s, and the press did not end it.
+    await expect(row).toHaveClass("charcuterie-item-enter")
+  } finally {
+    await browserUserEvent.keyboard("{/ }")
+
+    unmount()
+  }
+})
+
+test("a row pressed while it slides eases into its press, and its slide runs on", async () => {
+  const { host, render, unmount } = mountUnfrozen()
+
+  try {
+    render([toSelectableGroup("A", ["a1", "a2"])])
+
+    render([toSelectableGroup("A", ["a2", "a1"])])
+
+    const row = host.querySelector(
+      '[data-motion-key="a1"]',
+    ) as HTMLElement
+
+    await expect(row.style.transition).toContain(
+      "translate",
+    )
+
+    await expectHoldingToSinkTheRow(
+      within(row).getByRole("button", { name: "a1" }),
+    )
+
+    // The slide is the `<li>`'s, and the press did not end it.
+    await expect(row.style.transition).toContain(
+      "translate",
+    )
+  } finally {
+    await browserUserEvent.keyboard("{/ }")
+
     unmount()
   }
 })
