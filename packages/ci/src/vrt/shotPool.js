@@ -104,8 +104,14 @@ const settleWithin = (promise, timeoutMs) => {
  * @returns {Promise<boolean>} whether the page is known to be closed
  */
 const closeWithin = async (lease, timeoutMs) =>
-  (await settleWithin(lease.close(), timeoutMs)).status ===
-  "fulfilled"
+  (
+    await settleWithin(
+      // Called inside a promise so a close that throws synchronously is a
+      // rejection like any other.
+      Promise.resolve().then(() => lease.close()),
+      timeoutMs,
+    )
+  ).status === "fulfilled"
 
 /**
  * Shoot every shot, `workerCount` at a time, each worker on its own page.
@@ -218,7 +224,10 @@ export const drainShots = async ({
           if (opened.status !== "fulfilled") {
             if (opened.status === "timedOut") {
               pending.then(
-                (late) => late.close().catch(() => {}),
+                (late) =>
+                  Promise.resolve()
+                    .then(() => late.close())
+                    .catch(() => {}),
                 () => {},
               )
             }

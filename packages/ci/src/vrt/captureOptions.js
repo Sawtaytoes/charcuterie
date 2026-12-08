@@ -49,7 +49,8 @@ export const DEFAULT_CONCURRENCY = 4
  * three runs took 569 s, 547 s and 569 s. Every shot already navigates the
  * page to a new URL, so a fresh page costs only a renderer start. On the
  * 8 GiB runner, four pages peaked at 5.21 GiB of cgroup memory without
- * replacement and 3.48 GiB with a fresh page every 50 shots.
+ * replacement, 3.48 GiB with a fresh page every 50 shots, and 2.62 GiB
+ * every 25, each in about 9 minutes.
  */
 export const DEFAULT_SHOTS_PER_PAGE = 25
 

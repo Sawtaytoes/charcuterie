@@ -661,6 +661,34 @@ describe("drainShots", () => {
     expect(closed).toContain("late")
   })
 
+  it("treats a close that throws synchronously like a rejected one", async () => {
+    let opened = 0
+
+    const result = await drainShots({
+      capture: async () => {},
+      openPage: async (workerIndex) => {
+        opened += 1
+
+        return {
+          close: () => {
+            throw new Error("Target crashed")
+          },
+          // Crashed, so a failed close is let go.
+          isUsable: () => false,
+          page: workerIndex,
+        }
+      },
+      shots: makeShots(3),
+      shotsPerPage: 0,
+      workerCount: 2,
+    })
+
+    expect(result.failures).toEqual([])
+    // Both workers may start a replacement while one shot is left; the
+    // one that loses the race closes its page unused.
+    expect(opened).toBeGreaterThanOrEqual(3)
+  })
+
   it("reports the error that stopped the run, not a later one", async () => {
     let opened = 0
 
