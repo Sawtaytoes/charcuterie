@@ -368,6 +368,18 @@ The sibling `.test.tsx` convention below still applies to components that have n
    shows up in a screenshot, which is how it shipped in M3's `LiveStatusIndicator`
    board. `sourceRules.test.ts` now derives the container-declaring components from
    source and fails on this, so the component M4 adds joins the rule automatically.
+8. **If it calls a state-kind hook or renders a control, it registers for the agent
+   bridge, or it is listed with a reason.** `agentSourceRule.test.ts` reads the source and
+   fails on a module that calls `useVisibility`, `useVisibilityGroup`, `useSinglePicker`,
+   `useMultiplePicker`, or `useStatus`, or renders a `<button>`, an `<input>`, a link, or
+   an element with a widget role, unless the module registers through
+   `@charcuterie/logic/agent/react`, hands an element to another component's entry, or
+   only renders other `ui` components. Otherwise, add it to that test's `exemptions`, with a
+   reason the test can check: a `part` of a component that registers, a later `phase`, no
+   entry in the design, or `unscheduled`. A module that renders only other `ui` components
+   goes in `composesOnly`
+   ([design](../../docs/2026-12-03-agent-bridge-design.md), "What changed when phase 5e
+   was built").
 
 **`Chart`** provides responsive bar and line plots, negative values, gaps for missing data, and an optional semantic values table. TanStack provides hover/touch tooltips, keyboard navigation, and transitions with reduced-motion support. Set `renderer="portable"` for the lightweight fallback. The `@charcuterie/logic/charts`, `/charts/preact`, and `/charts/react` subpaths expose static and framework-specific surfaces; `/core` remains dependency-free. Apps supply their own series, labels, and semantic colors.
 
