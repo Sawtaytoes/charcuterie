@@ -1,0 +1,26 @@
+diff --git a/lib/cloud-storage-util.js b/lib/cloud-storage-util.js
+index baddbac051069305b7b715840ae4fd87eeea1031..b28b2b4268098615e805e4a93e39c2432b1098e8 100644
+--- a/lib/cloud-storage-util.js
++++ b/lib/cloud-storage-util.js
+@@ -24,17 +24,10 @@ class AbstractPublisher {
+         this.noEmit = false;
+     }
+     createList() {
+-        return new Promise((resolve, reject) => {
+-            (0, glob_1.default)(this.getLocalGlobPattern() || DEFAULT_PATTERN, {
+-                cwd: this.getWorkingDirs().base,
+-                nodir: true,
+-            }, (err, list) => {
+-                if (err) {
+-                    return reject(err);
+-                }
+-                resolve(list);
+-            });
+-        }).then(files => {
++        return (0, glob_1.glob)(this.getLocalGlobPattern() || DEFAULT_PATTERN, {
++            cwd: this.getWorkingDirs().base,
++            nodir: true,
++        }).then(list => list.sort((a, b) => a.localeCompare(b, "en"))).then(files => {
+             return files
+                 .map(f => {
+                 const mimeType = (0, mime_types_1.lookup)(f) || "unknown";
