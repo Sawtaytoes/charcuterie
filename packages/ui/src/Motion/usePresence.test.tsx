@@ -336,3 +336,75 @@ test("an accordion open that reduced motion cancels part-way drops its open clas
 
   expect(panel).not.toHaveAttribute("hidden")
 })
+
+test("under reduced motion, an accordion section opened again after a collapse drops its open class too", async () => {
+  await emulateReducedMotion(true)
+
+  const { canvas } = await mountStory(AccordionPlayground)
+
+  const [firstHeader] = canvas.getAllByRole("button", {
+    expanded: false,
+  })
+
+  const panel = document.getElementById(
+    firstHeader.getAttribute("aria-controls") ?? "",
+  ) as HTMLElement
+
+  // Open, collapse, and open again: the second open must settle as
+  // the first did.
+  await userEvent.click(firstHeader)
+
+  await userEvent.click(firstHeader)
+
+  await waitFor(() => {
+    expect(panel).toHaveAttribute("hidden")
+  })
+
+  await userEvent.click(firstHeader)
+
+  expect(panel).not.toHaveAttribute("hidden")
+  expect(panel).not.toHaveClass(
+    "charcuterie-disclosure-enter",
+  )
+  expect(
+    globalThis.getComputedStyle(panel).overflow,
+  ).not.toBe("clip")
+})
+
+test("with motion on, an accordion section opened again after a collapse animates its open again", async () => {
+  const { canvas } = await mountStory(AccordionPlayground)
+
+  const [firstHeader] = canvas.getAllByRole("button", {
+    expanded: false,
+  })
+
+  const panel = document.getElementById(
+    firstHeader.getAttribute("aria-controls") ?? "",
+  ) as HTMLElement
+
+  await userEvent.click(firstHeader)
+
+  finishMotion(panel)
+
+  await userEvent.click(firstHeader)
+
+  finishMotion(panel)
+
+  await waitFor(() => {
+    expect(panel).toHaveAttribute("hidden")
+  })
+
+  await userEvent.click(firstHeader)
+
+  await settleFrames()
+
+  expect(panel).toHaveClass("charcuterie-disclosure-enter")
+  expect(
+    panel
+      .getAnimations()
+      .map(
+        (animation) =>
+          (animation as CSSAnimation).animationName,
+      ),
+  ).toEqual(["charcuterie-disclosure-in"])
+})

@@ -322,9 +322,11 @@ export const toFadeMotionClass = (
  * The enter class animates `height` from `0` to `auto`, which needs
  * `interpolate-size`; a browser without it opens and shuts the panel
  * with no animation. Both classes set `overflow: clip` while they are
- * on, so take the enter class off when the open ends (the panel's
- * `charcuterie-disclosure-in` animation), or the open panel keeps
- * clipping its content.
+ * on, so take the enter class off when the open is over, or the open
+ * panel keeps clipping its content: on the panel's `animationend` for
+ * `charcuterie-disclosure-in`, and at once when its computed
+ * `animation-name` does not name that animation (reduced motion, or no
+ * `interpolate-size`), because then no `animationend` comes.
  */
 export const toDisclosureMotionClass = (
   isExiting: boolean,

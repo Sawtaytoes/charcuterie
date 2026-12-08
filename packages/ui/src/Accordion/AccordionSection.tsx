@@ -127,8 +127,11 @@ export const AccordionSection = ({
     setIsOpenSettled(false)
   }
 
+  // `isShown`: a collapsed section has no open class. Without it, the
+  // class would sit on the hidden panel after a collapse, and the effect
+  // below would not run again for the next open.
   const hasOpenClass =
-    hasToggled && !isCollapsing && !isOpenSettled
+    hasToggled && isShown && !isCollapsing && !isOpenSettled
 
   // The open class also comes off when the open does not run or is
   // cancelled, because then no `animationend` comes: under reduced
@@ -137,7 +140,7 @@ export const AccordionSection = ({
   useLayoutEffect(() => {
     const panel = presenceRef.current
 
-    if (!hasOpenClass || panel === null || panel.hidden) {
+    if (!hasOpenClass || panel === null) {
       return
     }
 
