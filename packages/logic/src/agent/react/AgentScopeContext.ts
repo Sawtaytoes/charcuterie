@@ -8,6 +8,7 @@ import type {
   AgentRegistry,
 } from "../types.ts"
 import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
+import type { AgentRowScopeProps } from "./AgentRowScope.ts"
 import type {
   AgentControl,
   AgentControlPart,
@@ -59,11 +60,12 @@ export type AgentEntryRef = {
 }
 
 /**
- * The work the seam does only inside a provider: the place scope, the
- * node bookkeeping, the registration, and the element tracking.
+ * The work the seam does only inside a provider: the place and row
+ * scopes, the node bookkeeping, the registration, and the element
+ * tracking.
  * `AgentRegistryProvider` installs it when it renders, which is before
  * anything below it reads a scope, so `useAgentEntry`,
- * `AgentOwnedPlaceScope`, and `trackAgentElement` reach it only where
+ * `AgentOwnedPlaceScope`, `AgentRowScope`, and `trackAgentElement` reach it only where
  * a scope exists, and a page that renders no provider never loads it,
  * as it never loads the name computation.
  */
@@ -82,6 +84,8 @@ export type AgentProvidedSeam = {
   OwnedPlace: (
     props: AgentOwnedPlaceScopeProps,
   ) => ReactNode
+  /** The row `AgentRowScope` renders inside a provider. */
+  Row: (props: AgentRowScopeProps) => ReactNode
   /**
    * The entry's node in `registry`, made the first time it is asked
    * and never replaced: see `useAgentEntryNode`.

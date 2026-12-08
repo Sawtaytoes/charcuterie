@@ -1,15 +1,15 @@
-import type { ReactNode } from "react"
+import type {
+  FunctionComponentElement,
+  ProviderProps,
+  ReactNode,
+} from "react"
 import { createElement, useContext } from "react"
 
-import { AgentScopeContext } from "./AgentScopeContext.ts"
+import type { AgentScope } from "./AgentScopeContext.ts"
 import {
-  useChildScope,
-  useScopeNode,
-} from "./useScopeNode.ts"
-import {
-  useScopedLatestRef,
-  useSeamLayoutEffect,
-} from "./useSeamEffects.ts"
+  AgentScopeContext,
+  readProvidedSeam,
+} from "./AgentScopeContext.ts"
 
 export type AgentRowScopeProps = {
   children?: ReactNode
@@ -20,43 +20,27 @@ export type AgentRowScopeProps = {
 }
 
 /**
- * A repeated row, made explicit: `DataTable`, `GroupedList`, and
- * `Board` will provide one per row, and an app that renders its own
- * rows wraps each one. Entries inside carry `row` and bind to the
+ * A repeated row, made explicit: `DataTable`, `GroupedList`, `Board`,
+ * and `ReorderList` provide one per row, and an app that renders its
+ * own rows wraps each one. Entries inside carry `row` and bind to the
  * `rowKey`, never to nearby text.
+ *
+ * Outside a provider it registers nothing, as before. Inside one, it
+ * renders the row the provider brought, so a page with no provider
+ * never loads the row's registration code.
  */
 export const AgentRowScope = (
   props: AgentRowScopeProps,
-) => {
+): FunctionComponentElement<
+  ProviderProps<AgentScope | null>
+> => {
   const scope = useContext(AgentScopeContext)
-
-  const latest = useScopedLatestRef(scope, props)
-
-  const node = useScopeNode(scope, props.rowKey)
-
-  const { rowKey } = props
-
-  useSeamLayoutEffect(() => {
-    if (!scope || !node) {
-      return undefined
-    }
-
-    return scope.registry.registerRow(
-      {
-        rowKey,
-        get rowLabel() {
-          return latest.current.rowLabel
-        },
-      },
-      { node, parent: scope.parent },
-    ).release
-  }, [scope, node, latest, rowKey])
-
-  const childScope = useChildScope(scope, node)
 
   return createElement(
     AgentScopeContext.Provider,
-    { value: childScope },
-    props.children,
+    { value: scope },
+    scope
+      ? createElement(readProvidedSeam().Row, props)
+      : props.children,
   )
 }

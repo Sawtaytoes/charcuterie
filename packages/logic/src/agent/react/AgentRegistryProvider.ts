@@ -132,7 +132,3 @@ export const AgentRegistryProvider = ({
     children,
   )
 }
-
-/** The registry the nearest provider holds, or `null` outside one. */
-export const useAgentRegistry = (): AgentRegistry | null =>
-  useContext(AgentScopeContext)?.registry ?? null

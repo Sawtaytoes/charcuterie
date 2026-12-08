@@ -21,9 +21,11 @@ import type { AgentRegistry } from "../types.ts"
 import {
   AgentCompositeScope,
   AgentRegistryProvider,
+  AgentRowScope,
   useAgentControl,
   useAgentEntry,
   useAgentEntryNode,
+  useAgentRegistry,
   useBuiltAgentControl,
   useNativeAgentControl,
 } from "./index.ts"
@@ -277,6 +279,19 @@ const CompositeProbe = ({ label }: { label: string }) =>
     },
   })
 
+const RowProbe = ({ label }: { label: string }) =>
+  createElement(AgentRowScope, {
+    rowKey: "sam",
+    rowLabel: label,
+  })
+
+const RegistryProbe = ({ label }: { label: string }) =>
+  createElement(
+    "p",
+    null,
+    useAgentRegistry() === null ? label : "",
+  )
+
 /** The effect runs and hook calls of a re-render that changes only the label. */
 const recordRerender = async (
   wrap: (child: ReactNode) => ReactNode,
@@ -417,6 +432,27 @@ test("without a provider, a composite calls only the hooks it needs, and runs no
     "useMemo",
   ])
 })
+
+// The row's node, its latest label, and its registration come with the
+// provider, so a row scope with no provider reads one context, as
+// `AgentOwnedPlaceScope` does, and a list asks `useAgentRegistry`
+// alone before it renders one for each row.
+test.each([
+  { name: "AgentRowScope", Subject: RowProbe },
+  { name: "useAgentRegistry", Subject: RegistryProbe },
+])(
+  "without a provider, $name reads one context and runs no effect",
+  async ({ Subject }) => {
+    const recordedRow = await recordRerender(
+      (child) => child,
+      Subject,
+    )
+
+    expect(recordedRow.runs).toBe(0)
+
+    expect(recordedRow.hooks).toEqual(["useContext"])
+  },
+)
 
 test.each([
   { name: "useAgentControl", Subject: ControlProbe },
