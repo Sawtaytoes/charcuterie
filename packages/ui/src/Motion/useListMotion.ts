@@ -10,6 +10,7 @@ import {
 import {
   getAnimationLengthMs,
   getTransitionLengthMs,
+  watchAnimationSettled,
 } from "./usePresence.ts"
 
 /**
@@ -77,6 +78,14 @@ import {
  * its CSS animation. So the enter class comes off when its animation
  * ends, or switching back to a hidden tab would replay "added" on an
  * item no action added.
+ *
+ * It also comes off when the entrance does not run or is cancelled,
+ * because then no `animationend` comes: under reduced motion, for an
+ * item added inside a hidden parent, and when reduced motion is turned
+ * on part-way. Left on, the class would play the entrance when reduced
+ * motion is turned off or the parent is shown, for an item added long
+ * before. A `0ms` entrance, on ePaper or in the frozen suites, is
+ * settled at once too.
  */
 export type ListMotionProps = Pick<
   HTMLAttributes<HTMLElement>,
@@ -341,6 +350,92 @@ export const useListMotion = <Item>({
 
     return callback
   }, [])
+
+  // The entrance each entering element is watched for, so a class
+  // left on by an entrance that never ends comes off. After every
+  // commit, not only when the keys change, so an element that mounts
+  // or is replaced later is watched too.
+  const enterWatchersRef = useRef(
+    new Map<
+      string,
+      { element: HTMLElement; stop: () => void }
+    >(),
+  )
+
+  useLayoutEffect(() => {
+    const watchers = enterWatchersRef.current
+
+    // A leaving item's entrance is over: its class is the exit class.
+    // Its watcher stops here, so that an item removed and added back
+    // before the cancelled entrance's promise settles gets a new
+    // watcher for its new entrance, and the old one cannot end it.
+    const leavingKeys = new Set(
+      exiting.map((one) => one.key),
+    )
+
+    for (const [key, watcher] of watchers) {
+      if (
+        !enteredKeys.has(key) ||
+        leavingKeys.has(key) ||
+        elementsRef.current.get(key) !== watcher.element
+      ) {
+        watcher.stop()
+
+        watchers.delete(key)
+      }
+    }
+
+    for (const key of enteredKeys) {
+      const element = elementsRef.current.get(key)
+
+      if (
+        watchers.has(key) ||
+        leavingKeys.has(key) ||
+        element === undefined
+      ) {
+        continue
+      }
+
+      const stop = watchAnimationSettled(
+        element,
+        ENTER_ANIMATION,
+        () => {
+          // An element React has since replaced or removed settles
+          // nothing; its key may be entering on a new element.
+          if (elementsRef.current.get(key) !== element) {
+            return
+          }
+
+          setEnteredKeys((previous) => {
+            if (!previous.has(key)) {
+              return previous
+            }
+
+            const next = new Set(previous)
+
+            next.delete(key)
+
+            return next
+          })
+        },
+      )
+
+      watchers.set(key, { element, stop })
+    }
+  })
+
+  useLayoutEffect(
+    () => () => {
+      for (const {
+        stop,
+      } of enterWatchersRef.current.values()) {
+        stop()
+      }
+
+      enterWatchersRef.current.clear()
+    },
+    [],
+  )
 
   const exitingKeys = new Set(exiting.map((one) => one.key))
 
