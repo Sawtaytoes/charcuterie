@@ -23,6 +23,10 @@ on:
 env:
   TURBO_TELEMETRY_DISABLED: "1"
   DO_NOT_TRACK: "1"
+  # The packages this workflow publishes, in publish order (see the publish
+  # step). The guard reads the same list, so a version set only in a package
+  # published elsewhere (`ci`, `email-viewer`, `model-viewer`) is not a release.
+  PUBLISHED_PACKAGES: tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server
 
 jobs:
   publish:
@@ -93,8 +97,10 @@ jobs:
           # stands out.
           git fetch --quiet --depth=2 origin "$TESTED_SHA"
           set_versions=""
-          for dir in packages/*/; do
-            file="${dir}package.json"
+          # Paths are read from the tested commit, so a package removed later
+          # on master is still checked.
+          for pkg in $PUBLISHED_PACKAGES; do
+            file="packages/${pkg}/package.json"
             git cat-file -e "${TESTED_SHA}:${file}" 2>/dev/null || continue
             version="$(git show "${TESTED_SHA}:${file}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
             if git cat-file -e "${TESTED_SHA}^1:${file}" 2>/dev/null; then
@@ -102,12 +108,14 @@ jobs:
             else
               parent=""
             fi
-            if [ -n "$version" ] && [ "$version" != "$parent" ]; then
-              set_versions="${set_versions} ${file}@${version}"
+            # A version already tagged was published, so it is not pending.
+            if [ -n "$version" ] && [ "$version" != "$parent" ] &&
+              ! git ls-remote --exit-code --tags origin "refs/tags/${pkg}-v${version}" >/dev/null 2>&1; then
+              set_versions="${set_versions} ${pkg}@${version}"
             fi
           done
           if [ -z "$set_versions" ]; then
-            echo "::notice::CI tested ${TESTED_SHA}, which sets no package version, and master has moved on to ${GITHUB_SHA}. Nothing to publish."
+            echo "::notice::CI tested ${TESTED_SHA}, which sets no unpublished version of a package this workflow publishes, and master has moved on to ${GITHUB_SHA}. Nothing to publish."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -213,7 +221,7 @@ jobs:
             fi
           }
 
-          for pkg in tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server; do
+          for pkg in $PUBLISHED_PACKAGES; do
             dir="packages/$pkg"
             name="$(node -p "require('./$dir/package.json').name")"
             version="$(node -p "require('./$dir/package.json').version")"

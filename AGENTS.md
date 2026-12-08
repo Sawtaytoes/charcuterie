@@ -163,8 +163,11 @@ The run checks that `sha` is its own commit and is on `master`, so a run started
 `master` after it moved refuses. It runs the copy of `npm-package-deploy.yml` at the release
 merge, so a later fix to the workflow does not apply, and a release merge from before the
 `sha` input existed cannot be published this way. Re-running all jobs of the release
-merge's CI also works, but only while `master` is still at the release merge. Only a green **push** to
-this repository's `master` deploys automatically; a fork's pull request never does.
+merge's CI also works, but only while `master` is still at the release merge. Squash-merge (or
+merge-commit) the Version Packages PR: a version publishes only from the commit that set
+it, so a rebase merge that leaves the bump in an earlier commit is never published. Only a
+green **push** to this repository's `master` deploys automatically; a fork's pull request
+never does.
 
 ## House rules that bite
 
