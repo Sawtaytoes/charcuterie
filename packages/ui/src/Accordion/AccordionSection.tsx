@@ -4,11 +4,15 @@ import {
   readAgentName,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 
 import { requireAgentPart } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
-import { usePresence } from "../Motion/usePresence.ts"
+import {
+  toDisclosureMotionClass,
+  usePresence,
+  watchAnimationSettled,
+} from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
 import type {
   AccordionHeadingLevel,
@@ -123,6 +127,32 @@ export const AccordionSection = ({
     setIsOpenSettled(false)
   }
 
+  // `isShown`: a collapsed section has no open class. Without it, the
+  // class would sit on the hidden panel after a collapse, and the effect
+  // below would not run again for the next open.
+  const hasOpenClass =
+    hasToggled && isShown && !isCollapsing && !isOpenSettled
+
+  // The open class also comes off when the open does not run or is
+  // cancelled, because then no `animationend` comes: under reduced
+  // motion, in a browser without `interpolate-size`, and when reduced
+  // motion is turned on part-way.
+  useLayoutEffect(() => {
+    const panel = presenceRef.current
+
+    if (!hasOpenClass || panel === null) {
+      return
+    }
+
+    return watchAnimationSettled(
+      panel,
+      "charcuterie-disclosure-in",
+      () => {
+        setIsOpenSettled(true)
+      },
+    )
+  }, [hasOpenClass, presenceRef])
+
   useEffect(() => {
     if (isDisabled) {
       return
@@ -209,11 +239,8 @@ export const AccordionSection = ({
         // that starts open does not animate open on page load.
         className={toClassName(
           "text-content-secondary text-sm",
-          hasToggled &&
-            (isCollapsing
-              ? "charcuterie-disclosure-exit"
-              : !isOpenSettled &&
-                "charcuterie-disclosure-enter"),
+          (hasOpenClass || (hasToggled && isCollapsing)) &&
+            toDisclosureMotionClass(isCollapsing),
         )}
         // `hidden` rather than unmounting, matching `Tabs`. A panel
         // that unmounts loses a scroll position, a partially typed

@@ -316,6 +316,26 @@ export const toFadeMotionClass = (
     : "charcuterie-fade-enter"
 
 /**
+ * The same, for a disclosure whose height opens and shuts: an
+ * `Accordion` section, or an app's own panel that shows more of a row.
+ *
+ * The enter class animates `height` from `0` to `auto`, which needs
+ * `interpolate-size`; a browser without it opens and shuts the panel
+ * with no animation. Both classes set `overflow: clip` while they are
+ * on, so take the enter class off when the open is over, or the open
+ * panel keeps clipping its content: on the panel's `animationend` for
+ * `charcuterie-disclosure-in`, and at once when its computed
+ * `animation-name` does not name that animation (reduced motion, or no
+ * `interpolate-size`), because then no `animationend` comes.
+ */
+export const toDisclosureMotionClass = (
+  isExiting: boolean,
+): string =>
+  isExiting
+    ? "charcuterie-disclosure-exit"
+    : "charcuterie-disclosure-enter"
+
+/**
  * Where an anchored panel grows from: the edge that faces its
  * trigger. A menu below its button scales down out of the button, and
  * one flipped above it scales up out of it.
