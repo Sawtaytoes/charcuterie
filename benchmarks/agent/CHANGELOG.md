@@ -1,5 +1,14 @@
 # @charcuterie/agent-benchmark
 
+## 0.0.10
+
+### Patch Changes
+
+- c6fd0e7: The settings screen's members table passes `getRowLabel`, so each member's controls carry
+  the member's name as their row.
+- Updated dependencies [c6fd0e7]
+  - @charcuterie/ui@5.2.0
+
 ## 0.0.9
 
 ### Patch Changes
