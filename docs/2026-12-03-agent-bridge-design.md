@@ -2178,7 +2178,9 @@ registers nothing.
      text whose parent may hold a closed root no region names, a custom element, or an
      element with a child named for a slot or one with no computed style. A built-in
      element with such a root, holding text alone, cannot be told apart from one with no
-     root, so there its text shows. In every case, laid out or not, text, a
+     root, so there its text shows: under a closed panel, a `div` whose closed root has no
+     slot gives its light-DOM text, which Chromium does not render. Script cannot find a
+     closed root on a built-in element without changing the page. In every case, laid out or not, text, a
      `display: contents` element, and a `<title>` or `<desc>` are drawn only where the element
      above them draws them: a closed `<details>` draws only its summary, an offscreen
      `content-visibility: auto` element nothing, and a `<title>` or `<desc>` only its own
@@ -2474,7 +2476,12 @@ registers nothing.
      `auto` again; moved far below while a page listener stops the event; and in a panel
      closed with `display: none`, where a closed panel keeps the wrapped label, as it keeps
      every name. The moves, the `hidden` toggle, the stopped event, and the closed panel
-     each fail against `d7d8af9`. The test of a window with no layout fails against `ab71d62`; the test of a
+     each fail against `d7d8af9`. A frame element a region skips hides everything in its
+     frame, through the same `checkVisibility` pair: a frame drawn in a region and then
+     pushed far below keeps its last layout, so Chromium still names an option in it, and
+     the engine hides that option on purpose. That test fails against `2b8f1ed`. The slot
+     test also has a region that slots its text alone: Chromium names it onscreen, and the
+     engine hides it, as it hides any region's label alone. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

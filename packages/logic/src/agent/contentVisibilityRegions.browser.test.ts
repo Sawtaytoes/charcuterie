@@ -376,6 +376,71 @@ const mountMoves = () => {
   }
 }
 
+test("a frame drawn in a region, then pushed far below, is skipped with it: an option in the frame, its label wrapped, is hidden, where Chromium still names it from the frame's last layout; in a region onscreen it is named, as in Chromium", async () => {
+  const container = mount(`
+    <div style="content-visibility: auto"><iframe class="onscreen"></iframe></div>
+    <div class="spacer"></div>
+    <div style="content-visibility: auto"><iframe class="far"></iframe></div>
+  `)
+
+  const frameDocuments = [".onscreen", ".far"].map(
+    (selector) => {
+      const frameDocument = (
+        find(container, selector) as HTMLIFrameElement
+      ).contentDocument
+
+      if (!frameDocument) {
+        throw new Error("The frame has no document")
+      }
+
+      frameDocument.body.innerHTML = `<div role="listbox"><div role="option"><span>Frame text</span></div></div>`
+
+      return frameDocument
+    },
+  )
+
+  // Drawn first, then pushed far below: Chromium no longer draws the
+  // frame, but the frame's document keeps its last layout, which a
+  // frame never drawn does not have.
+  await waitForFrames(3)
+
+  ;(
+    find(container, ".spacer") as HTMLElement
+  ).style.height = `${innerHeight * 6}px`
+
+  await waitForFrames(3)
+
+  const options = frameDocuments.map((frameDocument) =>
+    find(frameDocument, "[role=option]"),
+  )
+
+  const chromium = await readChromiumTexts(options)
+
+  expect(
+    options.map((option, index) => [
+      chromium[index]?.name,
+      readNameFromDom(option),
+    ]),
+  ).toEqual([
+    [
+      "Frame text",
+      { hasHiddenText: false, text: "Frame text" },
+    ],
+    // Intended: the frame element is skipped, so nothing in the frame
+    // is drawn, whatever Chromium's tree reads from the frame.
+    ["Frame text", { hasHiddenText: true, text: "" }],
+  ])
+
+  const farFrame = find(container, ".far")
+
+  expect([
+    farFrame.checkVisibility(),
+    farFrame.checkVisibility({
+      contentVisibilityAuto: true,
+    }),
+  ]).toEqual([true, false])
+})
+
 test("a region moved into an open root, a closed root, or a frame far below is skipped there: its wrapped label is hidden, as in Chromium, and its label alone too", async () => {
   const { closed, frameDocument, moveIn, open } =
     mountMoves()
@@ -501,7 +566,7 @@ test("a region skipped with no event Chromium's page can hear: made hidden, move
 
 test("a region asks the elements a slot in it renders, as in Chromium", async () => {
   const container = mount(`
-    <div role="listbox"><div id="slot-onscreen" role="option">Owned <b>Bold</b></div></div>
+    <div role="listbox"><div id="slot-onscreen" role="option">Owned <b>Bold</b></div><div id="slot-text" role="option">Owned</div></div>
     <div style="height: ${innerHeight * 3}px"></div>
     <div role="listbox"><div id="slot-far" role="option">Owned <b>Bold</b></div></div>
   `)
@@ -511,7 +576,10 @@ test("a region asks the elements a slot in it renders, as in Chromium", async ()
   ]
 
   // Light-DOM text renders through the slot, whose parent is the
-  // region: only the slotted `<b>` has a box to ask.
+  // region: only the slotted `<b>` has a box to ask. A region that
+  // slots its text alone has nothing to ask, so its text is hidden
+  // where Chromium draws and names it: intended, as for a region that
+  // holds its label alone.
   for (const option of options) {
     option.attachShadow({
       mode: "open",
@@ -526,10 +594,19 @@ test("a region asks the elements a slot in it renders, as in Chromium", async ()
     options.map((option, index) => [
       option.id,
       chromium[index]?.name,
-      readNameFromDom(option).text,
+      readNameFromDom(option),
     ]),
   ).toEqual([
-    ["slot-onscreen", "Owned Bold", "Owned Bold"],
-    ["slot-far", "", ""],
+    [
+      "slot-onscreen",
+      "Owned Bold",
+      { hasHiddenText: false, text: "Owned Bold" },
+    ],
+    [
+      "slot-text",
+      "Owned",
+      { hasHiddenText: true, text: "" },
+    ],
+    ["slot-far", "", { hasHiddenText: true, text: "" }],
   ])
 })

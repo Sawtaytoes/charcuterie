@@ -450,9 +450,7 @@ const getIsSkipping = (region: Element) => {
     }
 
     if (element.checkVisibility()) {
-      return !element.checkVisibility({
-        contentVisibilityAuto: true,
-      })
+      return getIsSkipped(element)
     }
 
     // Only a `display: contents` element, which has no box,
@@ -466,6 +464,17 @@ const getIsSkipping = (region: Element) => {
 
   return true
 }
+
+/**
+ * Whether a `content-visibility: auto` region above `element`, which
+ * has a box, skips it now: the same pair `getIsSkipping` asks. A
+ * frame's document is laid out on its own, so only its frame element
+ * says whether a region in the page above skips all of it.
+ */
+const getIsSkipped = (element: Element) =>
+  typeof element.checkVisibility === "function" &&
+  element.checkVisibility() &&
+  !element.checkVisibility({ contentVisibilityAuto: true })
 
 /**
  * The elements `element` renders, as far as can be seen: an open
@@ -923,10 +932,13 @@ export const getIsSourceExposed = (
       start !== undefined &&
       readStyle(start).visibility === "visible" &&
       // A frame element is no panel: whatever hides it hides the
-      // frame's names.
+      // frame's names, a region that skips it included.
       frames.every(
         (frame) =>
           !getIsClosed(frame) &&
+          !readOncePerRead(frame, "frameSkipped", () =>
+            getIsSkipped(frame),
+          ) &&
           readStyle(frame).visibility === "visible",
       )
     )

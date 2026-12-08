@@ -76,7 +76,7 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   Chromium shows it. **In a `content-visibility: auto` region, put the label inside an
   element, for example `<li style="content-visibility:auto"><span>Label</span></li>`. A
   region that holds only text has no element the bridge can ask, so its text is hidden.**
-  The content walk keeps its own stack,
+  A frame in a region that skips it hides everything in the frame. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
