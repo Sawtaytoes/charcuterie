@@ -258,21 +258,6 @@ jobs:
       VRT_S3_REGION: ${{ secrets.VRT_S3_REGION }}
 
     steps:
-      # Mask the report host itself, not only the secrets that hold it.
-      # GitHub masks a secret's exact value, so a host written with another
-      # scheme, or with none, in reg-suit's output would otherwise print in
-      # a public log. The `::add-mask::` lines are not shown in the log.
-      - name: Mask the report host
-        run: |
-          set -euo pipefail
-          for value in "${VRT_REPORT_BASE_URL:-}" "${VRT_S3_PUBLIC_URL:-}"; do
-            host="${value#*://}"
-            host="${host%%/*}"
-            if [ -n "$host" ]; then
-              echo "::add-mask::${host}"
-            fi
-          done
-
       # fetch-depth 0: reg-keygen-git-hash-plugin walks history to find the
       # commit whose snapshot is the baseline. A shallow clone starves it.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -310,6 +295,10 @@ jobs:
           rm -rf "$RUNNER_TEMP/charcuterie-vrt"
           mv .charcuterie-vrt "$RUNNER_TEMP/charcuterie-vrt"
           echo "VRT_TOOLS=$RUNNER_TEMP/charcuterie-vrt/packages/ci/src/vrt" >> "$GITHUB_ENV"
+          # Mask each private host's bare name before any step can print
+          # it. GitHub masks only a secret's exact value, and reg-suit, the
+          # S3 client, and a DNS error print the host in other forms.
+          node "$RUNNER_TEMP/charcuterie-vrt/packages/ci/src/vrt/maskReportHost.js"
           # Absolute, so a capture command that runs in a subdirectory still
           # writes to the right place. reg-suit accepts an absolute path too.
           echo "VRT_ACTUAL_DIR=$GITHUB_WORKSPACE/$VRT_ACTUAL_DIR_RELATIVE" >> "$GITHUB_ENV"

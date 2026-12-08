@@ -356,21 +356,6 @@ jobs:
       VRT_S3_ENDPOINT: ${{ secrets.VRT_S3_ENDPOINT }}
       VRT_S3_REGION: ${{ secrets.VRT_S3_REGION }}
     steps:
-      # Mask the report host itself, not only the secrets that hold it.
-      # GitHub masks a secret's exact value, so a host written with another
-      # scheme, or with none, in reg-suit's output would otherwise print in
-      # a public log. The `::add-mask::` lines are not shown in the log.
-      - name: Mask the report host
-        run: |
-          set -euo pipefail
-          for value in "${VRT_REPORT_BASE_URL:-}" "${VRT_S3_PUBLIC_URL:-}"; do
-            host="${value#*://}"
-            host="${host%%/*}"
-            if [ -n "$host" ]; then
-              echo "::add-mask::${host}"
-            fi
-          done
-
       # fetch-depth 0: reg-keygen-git-hash-plugin walks history to find the
       # commit whose snapshot is the baseline — a shallow clone starves it.
       - uses: actions/checkout@v6
@@ -380,6 +365,11 @@ jobs:
       # re-attach to the source branch (PR) or the pushed branch (master).
       - name: Attach HEAD to its branch
         run: git checkout -B "${{ github.head_ref || github.ref_name }}"
+      # Mask each private host's bare name before any step can print it.
+      # GitHub masks only a secret's exact value, and reg-suit, the S3
+      # client, and a DNS error print the host in other forms.
+      - name: Mask the private hosts
+        run: node packages/ci/src/vrt/maskReportHost.js
       # The runner image pins Node/fonts for deterministic screenshots.
       # Install pnpm's native CLI into a writable prefix; older Corepack
       # releases cannot launch pnpm 12. Keep browsers in the runner-home cache.
