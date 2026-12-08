@@ -463,7 +463,7 @@ describe("drainShots", () => {
         shotsPerPage: 1,
         workerCount: 1,
       }),
-    ).rejects.toThrow(/did not close within 20 ms/)
+    ).rejects.toThrow(/not confirmed closed within 20 ms/)
     expect(pages).toHaveLength(1)
     expect(pages[0].shots).toEqual(["story-00.png"])
   })
@@ -519,6 +519,146 @@ describe("drainShots", () => {
       makeShots(3).map(({ fileName }) => fileName),
     )
     expect(openedBy).toEqual([0, 1, 1])
+  })
+
+  it("stops the run when a live page's close is rejected, opening no replacement", async () => {
+    let opened = 0
+
+    await expect(
+      drainShots({
+        capture: async () => {},
+        openPage: async (workerIndex) => {
+          opened += 1
+
+          return {
+            close: async () => {
+              throw new Error("Protocol error")
+            },
+            isUsable: () => true,
+            page: workerIndex,
+          }
+        },
+        shots: makeShots(4),
+        shotsPerPage: 1,
+        workerCount: 1,
+      }),
+    ).rejects.toThrow(/not confirmed closed/)
+    expect(opened).toBe(1)
+  })
+
+  it("finishes normally when a stalled close outlasts the last shot", async () => {
+    // Worker 0's live page never closes; worker 1 shoots the rest well
+    // inside the close deadline.
+    /** @type {string[]} */
+    const shot = []
+
+    const result = await drainShots({
+      capture: async (_page, { fileName }) => {
+        shot.push(fileName)
+        await wait(2)
+      },
+      closeTimeoutMs: 60,
+      openPage: async (workerIndex) => ({
+        close: () =>
+          workerIndex === 0
+            ? new Promise(() => {})
+            : Promise.resolve(),
+        isUsable: () => true,
+        page: workerIndex,
+      }),
+      shots: makeShots(3),
+      shotsPerPage: 1,
+      workerCount: 2,
+    })
+
+    expect(result.failures).toEqual([])
+    expect(shot).toEqual(
+      makeShots(3).map(({ fileName }) => fileName),
+    )
+  })
+
+  it("stops the run when a page never opens while shots are waiting", async () => {
+    let opened = 0
+
+    const startedAt = Date.now()
+
+    await expect(
+      drainShots({
+        capture: () => wait(2),
+        openPage: async (workerIndex) => {
+          opened += 1
+
+          if (opened > 1) {
+            return new Promise(() => {})
+          }
+
+          return {
+            close: async () => {},
+            isUsable: () => true,
+            page: workerIndex,
+          }
+        },
+        openTimeoutMs: 30,
+        shots: makeShots(4),
+        shotsPerPage: 1,
+        workerCount: 1,
+      }),
+    ).rejects.toThrow(/did not open within 30 ms/)
+    expect(Date.now() - startedAt).toBeLessThan(1_000)
+  })
+
+  it("finishes normally, and closes the late page, when a replacement opens after the queue is empty", async () => {
+    /** @type {() => void} */
+    let releaseOpen = () => {}
+    const heldOpen = new Promise((onRelease) => {
+      releaseOpen = () => onRelease(undefined)
+    })
+    /** @type {number[]} */
+    const openedBy = []
+    /** @type {string[]} */
+    const closed = []
+
+    /**
+     * @param {string} name
+     */
+    const makeLease = (name) => ({
+      close: async () => {
+        closed.push(name)
+      },
+      isUsable: () => true,
+      page: name,
+    })
+
+    const result = await drainShots({
+      capture: () => wait(2),
+      openPage: async (workerIndex) => {
+        openedBy.push(workerIndex)
+
+        // Worker 0's replacement is slow; it arrives after the run.
+        if (
+          workerIndex === 0 &&
+          openedBy.filter((index) => index === 0).length > 1
+        ) {
+          await heldOpen
+
+          return makeLease("late")
+        }
+
+        return makeLease(`page ${openedBy.length}`)
+      },
+      openTimeoutMs: 40,
+      shots: makeShots(4),
+      shotsPerPage: 1,
+      workerCount: 2,
+    })
+
+    expect(result.failures).toEqual([])
+    expect(closed).not.toContain("late")
+
+    releaseOpen()
+    await wait(5)
+
+    expect(closed).toContain("late")
   })
 
   it("reports the error that stopped the run, not a later one", async () => {

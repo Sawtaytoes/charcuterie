@@ -47,40 +47,65 @@ export const isFreshPageDue = ({
   (shotsPerPage > 0 && shotsOnPage >= shotsPerPage)
 
 /**
- * How long a page may take to close before the worker stops waiting for
- * it. Playwright's `page.close()` has no timeout of its own and waits for
- * the target to report that it closed. A renderer the kernel killed
- * normally reports at once, but a worker that waited forever would hold
- * up the whole run.
+ * How long a page may take to close, or to open, before the worker stops
+ * waiting for it. Playwright's `page.close()` and `context.newPage()`
+ * have no timeout of their own. A renderer the kernel killed normally
+ * reports at once, but a worker that waited forever would hold the whole
+ * run until the job's own timeout, with every shot already written.
  */
 export const PAGE_CLOSE_TIMEOUT_MS = 10_000
+export const PAGE_OPEN_TIMEOUT_MS = 30_000
 
 /**
- * Close a page, giving up after `timeoutMs`. Never rejects: a crashed
- * page can refuse to close cleanly, and its renderer is already gone.
- *
- * @param {{ close: () => Promise<void> }} lease
+ * @template Value
+ * @param {Promise<Value>} promise
  * @param {number} timeoutMs
- * @returns {Promise<boolean>} whether the close settled in time
+ * @returns {Promise<
+ *   | { status: "fulfilled", value: Value }
+ *   | { status: "rejected", reason: unknown }
+ *   | { status: "timedOut" }
+ * >}
  */
-const closeWithin = (lease, timeoutMs) => {
+const settleWithin = (promise, timeoutMs) => {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer
 
   return Promise.race([
-    lease
-      .close()
-      .catch(() => {})
-      .then(() => true),
+    promise.then(
+      (value) =>
+        /** @type {const} */ ({
+          status: "fulfilled",
+          value,
+        }),
+      (reason) =>
+        /** @type {const} */ ({
+          status: "rejected",
+          reason,
+        }),
+    ),
     new Promise((onTimeout) => {
-      timer = setTimeout(() => onTimeout(false), timeoutMs)
+      timer = setTimeout(
+        () => onTimeout({ status: "timedOut" }),
+        timeoutMs,
+      )
     }),
-  ]).then((isClosed) => {
+  ]).then((outcome) => {
     clearTimeout(timer)
 
-    return /** @type {boolean} */ (isClosed)
+    return outcome
   })
 }
+
+/**
+ * Close a page, giving up after `timeoutMs`. Never rejects.
+ *
+ * @param {{ close: () => Promise<void> }} lease
+ * @param {number} timeoutMs
+ * @returns {Promise<boolean>} whether the page is known to be closed
+ */
+const closeWithin = async (lease, timeoutMs) =>
+  (await settleWithin(lease.close(), timeoutMs)).status ===
+  "fulfilled"
 
 /**
  * Shoot every shot, `workerCount` at a time, each worker on its own page.
@@ -95,11 +120,14 @@ const closeWithin = (lease, timeoutMs) => {
  * A failed shot is recorded and the run goes on. Two things stop the run
  * instead, because they mean the browser is gone or wedged:
  *
- * - a page that cannot be OPENED while shots are still waiting for it;
- * - a page that is still alive and does not close within
- *   `closeTimeoutMs`. Opening the next page anyway would let live pages
- *   pile up, which is the memory growth this pool exists to prevent. A
- *   CRASHED page that will not close is let go: its renderer is gone.
+ * - a page that cannot be OPENED, or does not open within
+ *   `openTimeoutMs`, while shots are still waiting for it (a page that
+ *   opens after that is closed when it arrives);
+ * - a page that is still alive and is not confirmed closed within
+ *   `closeTimeoutMs`, while shots are still waiting. Opening the next
+ *   page anyway would let live pages pile up, which is the memory growth
+ *   this pool exists to prevent. A CRASHED page that will not close is
+ *   let go: its renderer is gone.
  *
  * Then the other workers finish the shot they are on and claim no more,
  * every page is closed, and the run rejects with the error that stopped
@@ -116,6 +144,7 @@ const closeWithin = (lease, timeoutMs) => {
  *   capture: (page: Page, shot: Shot) => Promise<void>,
  *   onFailure?: (failure: ShotFailure) => void,
  *   closeTimeoutMs?: number,
+ *   openTimeoutMs?: number,
  * }} options
  * @returns {Promise<{ failures: ShotFailure[], pagesOpened: number }>}
  */
@@ -127,6 +156,7 @@ export const drainShots = async ({
   capture,
   onFailure = () => {},
   closeTimeoutMs = PAGE_CLOSE_TIMEOUT_MS,
+  openTimeoutMs = PAGE_OPEN_TIMEOUT_MS,
 }) => {
   /** @type {ShotFailure[]} */
   const failures = []
@@ -166,29 +196,46 @@ export const drainShots = async ({
               closeTimeoutMs,
             )
 
-            if (!isClosed && stale.isUsable()) {
-              throw new Error(
-                `A capture page did not close within ${closeTimeoutMs} ms. Stopping, so live pages cannot pile up.`,
-              )
-            }
-
             // Another worker may have taken the last shot, or stopped the
             // run, while this one was closing its page.
             if (!hasShotsLeft()) {
               break
             }
+
+            if (!isClosed && stale.isUsable()) {
+              throw new Error(
+                `A capture page was not confirmed closed within ${closeTimeoutMs} ms. Stopping, so live pages cannot pile up.`,
+              )
+            }
           }
 
-          try {
-            lease = await openPage(workerIndex)
-          } catch (error) {
+          const pending = openPage(workerIndex)
+          const opened = await settleWithin(
+            pending,
+            openTimeoutMs,
+          )
+
+          if (opened.status !== "fulfilled") {
+            if (opened.status === "timedOut") {
+              pending.then(
+                (late) => late.close().catch(() => {}),
+                () => {},
+              )
+            }
+
             // No shot was waiting for this page after all.
             if (!hasShotsLeft()) {
               break
             }
 
-            throw error
+            throw opened.status === "rejected"
+              ? opened.reason
+              : new Error(
+                  `A capture page did not open within ${openTimeoutMs} ms.`,
+                )
           }
+
+          lease = opened.value
 
           pagesOpened += 1
           shotsOnPage = 0
