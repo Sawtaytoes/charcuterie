@@ -345,7 +345,9 @@ let stoppedWith
 // close the browser, which ends the shots still in flight. A shot on
 // another page can wait on `document.fonts.ready` with no timeout, so
 // without the close the run would never settle. And if the close itself
-// fails or hangs, the deadline still ends the process with code 1.
+// fails or hangs, the deadline still ends the process with code 1. That
+// guarantee assumes stderr is a pipe or a file, as in CI: a write to a
+// paused terminal blocks the whole process, and no timer can run.
 const stopRun = (error) => {
   stoppedWith = error
   console.error(
@@ -360,7 +362,7 @@ const stopRun = (error) => {
 
     setTimeout(exit, EXIT_FLUSH_MS)
     process.stderr.write(
-      `[vrt] the run did not settle within ${STOP_DEADLINE_MS / 1000} s of stopping; exiting.\n`,
+      `[vrt] the process is still running ${STOP_DEADLINE_MS / 1000} s after the run stopped; exiting.\n`,
       exit,
     )
   }, STOP_DEADLINE_MS).unref()
