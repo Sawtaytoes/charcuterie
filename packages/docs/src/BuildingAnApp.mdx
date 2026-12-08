@@ -362,10 +362,11 @@ out empty.
 `usePresence` keeps one element that appears and disappears (a banner, an inline panel) in the
 page until its exit ends; pair it with `toFadeMotionClass` or `toOverlayMotionClass`. A panel
 that opens and shuts its height (a row that shows more) pairs it with `toDisclosureMotionClass`,
-as `Accordion` does. Its classes clip the panel's overflow while they are on, so take the enter
-class off when the open is over: on `animationend`, and at once when the panel's computed
-`animation-name` does not name `charcuterie-disclosure-in`, because under reduced motion no
-`animationend` comes. Nothing on the first render animates. Reduced motion and suites that freeze motion remove all of it,
+as `Accordion` does. The disclosure classes clip the panel's overflow while they are on, so take
+the enter class off when the open is over: on `animationend`, and at once when the panel's
+computed `animation-name` does not name `charcuterie-disclosure-in`, because under reduced
+motion, or in a browser without `interpolate-size`, no `animationend` comes. Nothing on the
+first render animates. Reduced motion and suites that freeze motion remove all of it,
 and those tests need no waits for it. A browser test that runs with motion on (vitest browser
 mode, or an end-to-end suite that freezes motion only for its screenshots) sees a closed
 overlay or a removed item for the length of its exit. Role queries skip it, because it is
