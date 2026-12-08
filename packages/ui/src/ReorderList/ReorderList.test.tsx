@@ -1,4 +1,5 @@
 import { composeStories } from "@storybook/react"
+import { useState } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 import {
@@ -6,7 +7,7 @@ import {
   userEvent,
   type within,
 } from "storybook/test"
-import { test } from "vitest"
+import { test, vi } from "vitest"
 
 import { expectNoAxeViolations } from "../expectNoAxeViolations.testHelpers.ts"
 import { mountStory } from "../mountStory.testHelpers.ts"
@@ -262,5 +263,337 @@ test("a leaving row keeps its position and reports both ends, so its move button
     if (frozenStyle !== null) {
       document.head.append(frozenStyle)
     }
+  }
+})
+
+/**
+ * A list whose rows can be removed from outside it while a drag is
+ * live, as a host's live data does. Motion is on, with the lengths
+ * each test asks for, because what is under test is what the list
+ * does while a removed row leaves and its gap closes.
+ */
+const mountLiveList = ({
+  exitMs,
+  heights = {},
+  slideMs,
+}: {
+  exitMs: number
+  heights?: Record<string, number>
+  slideMs: number
+}) => {
+  const frozenStyle = document.getElementById(
+    "charcuterie-freeze-motion",
+  )
+
+  frozenStyle?.remove()
+
+  const host = document.createElement("div")
+
+  host.style.setProperty(
+    "--duration-fast",
+    `${String(exitMs)}ms`,
+  )
+  host.style.setProperty(
+    "--duration-normal",
+    `${String(slideMs)}ms`,
+  )
+
+  document.body.prepend(host)
+
+  const root = createRoot(host)
+
+  let removeRow: (key: string) => void = () => {}
+
+  const LiveList = () => {
+    const [items, setItems] = useState<ReorderListItem[]>([
+      { key: "a", label: "A" },
+      { key: "b", label: "B" },
+      { key: "c", label: "C" },
+      { key: "d", label: "D" },
+      { key: "e", label: "E" },
+    ])
+
+    removeRow = (key) => {
+      setItems((current) =>
+        current.filter((one) => one.key !== key),
+      )
+    }
+
+    return (
+      <ReorderList
+        elementType="ul"
+        items={items}
+        label="Rows"
+        onReorder={(fromIndex, toIndex) => {
+          setItems((current) => {
+            const next = [...current]
+
+            const [moved] = next.splice(fromIndex, 1)
+
+            if (moved) {
+              next.splice(toIndex, 0, moved)
+            }
+
+            return next
+          })
+        }}
+        renderItem={({ gripProps, item }) => (
+          <div
+            style={{
+              blockSize: `${String(heights[item.key] ?? 40)}px`,
+            }}
+          >
+            <span {...gripProps}>{item.label}</span>
+          </div>
+        )}
+      />
+    )
+  }
+
+  flushSync(() => {
+    root.render(<LiveList />)
+  })
+
+  const getRow = (key: string) => {
+    const row = host.querySelector(
+      `[data-motion-key="${key}"]`,
+    )
+
+    if (!(row instanceof HTMLElement)) {
+      throw new Error(`The list drew no row ${key}.`)
+    }
+
+    return row
+  }
+
+  return {
+    cleanup: () => {
+      root.unmount()
+
+      host.remove()
+
+      if (frozenStyle !== null) {
+        document.head.append(frozenStyle)
+      }
+    },
+    getGrip: (key: string) => {
+      const grip = getRow(key).querySelector("[title]")
+
+      if (!(grip instanceof HTMLElement)) {
+        throw new Error(`Row ${key} has no grip.`)
+      }
+
+      return grip
+    },
+    getOrder: () =>
+      Array.from(
+        host.querySelectorAll("[data-reorder-item]"),
+        (row) => row.getAttribute("data-reorder-item"),
+      ),
+    getRow,
+    host,
+    removeRow: (key: string) => {
+      flushSync(() => {
+        removeRow(key)
+      })
+    },
+  }
+}
+
+const waitForStillness = async (host: HTMLElement) => {
+  await vi.waitFor(() => {
+    expect(
+      host.querySelector(".charcuterie-item-exit"),
+    ).toBeNull()
+
+    expect(
+      host.getAnimations({ subtree: true }),
+    ).toHaveLength(0)
+  })
+}
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      resolve()
+    })
+  })
+
+/**
+ * A removed row stays in place while it fades, but it is no longer an
+ * item. A drop measured against the rows as they were at grab counts
+ * it as a slot, and lands one row too low.
+ */
+test("a row that is still leaving is not counted as a drop slot", async () => {
+  const list = mountLiveList({ exitMs: 5000, slideMs: 50 })
+
+  try {
+    const user = userEvent.setup()
+
+    const grip = list.getGrip("a")
+
+    const start = grip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      { coords: { x: start.x + 2, y: start.y + 10 } },
+    ])
+
+    list.removeRow("c")
+
+    await nextFrame()
+
+    expect(
+      list
+        .getRow("c")
+        .classList.contains("charcuterie-item-exit"),
+    ).toBe(true)
+
+    const to = list.getRow("d").getBoundingClientRect()
+
+    await user.pointer([
+      { coords: { x: to.x + 2, y: to.bottom - 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual(["b", "d", "a", "e"])
+  } finally {
+    list.cleanup()
+  }
+})
+
+/**
+ * When the leaving row is gone, the rows below it slide up into its
+ * gap. The drop slots have to move with them: the pointer over the
+ * bottom of D means "after D" wherever D now is.
+ */
+test("the drop slots follow the rows when a removed row's gap closes mid-drag", async () => {
+  const list = mountLiveList({
+    exitMs: 50,
+    heights: { c: 120 },
+    slideMs: 50,
+  })
+
+  try {
+    const user = userEvent.setup()
+
+    const grip = list.getGrip("a")
+
+    const start = grip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      { coords: { x: start.x + 2, y: start.y + 10 } },
+    ])
+
+    list.removeRow("c")
+
+    await waitForStillness(list.host)
+
+    const to = list.getRow("d").getBoundingClientRect()
+
+    await user.pointer([
+      { coords: { x: to.x + 2, y: to.bottom - 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual(["b", "d", "a", "e"])
+  } finally {
+    list.cleanup()
+  }
+})
+
+/**
+ * The dragged row's index changes when a row above it leaves. A drop
+ * that still used the index from grab would move the row that took
+ * its place.
+ */
+test("the dragged row is the one that moves when a row above it leaves", async () => {
+  const list = mountLiveList({ exitMs: 50, slideMs: 50 })
+
+  try {
+    const user = userEvent.setup()
+
+    const grip = list.getGrip("d")
+
+    const start = grip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      { coords: { x: start.x + 2, y: start.y - 10 } },
+    ])
+
+    list.removeRow("b")
+
+    await waitForStillness(list.host)
+
+    const to = list.getRow("a").getBoundingClientRect()
+
+    await user.pointer([
+      { coords: { x: to.x + 2, y: to.top + 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual(["d", "a", "c", "e"])
+  } finally {
+    list.cleanup()
+  }
+})
+
+/**
+ * A row removed while it is being dragged takes its drag with it.
+ * Its drop would otherwise move whichever row now holds its index.
+ */
+test("removing the dragged row ends its drag and moves nothing", async () => {
+  const list = mountLiveList({ exitMs: 50, slideMs: 50 })
+
+  try {
+    const user = userEvent.setup()
+
+    const grip = list.getGrip("b")
+
+    const start = grip.getBoundingClientRect()
+
+    let pointerId = 0
+
+    grip.addEventListener("pointerdown", (event) => {
+      pointerId = event.pointerId
+    })
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      { coords: { x: start.x + 2, y: start.y + 10 } },
+    ])
+
+    list.removeRow("b")
+
+    await waitForStillness(list.host)
+
+    const to = list.getRow("e").getBoundingClientRect()
+
+    // Dispatched by hand: user-event cannot move a press whose
+    // target has left the document. The hook listens on the window
+    // for the pointer that pressed the grip.
+    for (const type of ["pointermove", "pointerup"]) {
+      globalThis.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: to.x + 2,
+          clientY: to.bottom - 2,
+          pointerId,
+        }),
+      )
+    }
+
+    await nextFrame()
+
+    expect(list.getOrder()).toEqual(["a", "c", "d", "e"])
+
+    expect(
+      list.host.querySelector('[role="status"]'),
+    ).toHaveTextContent("")
+  } finally {
+    list.cleanup()
   }
 })

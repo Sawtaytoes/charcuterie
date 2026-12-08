@@ -331,7 +331,8 @@ export const ReorderList = <TItem extends ReorderListItem>({
 
         {/*
          * A real element rather than a border on a row, and
-         * absolutely positioned against a snapshot taken at grab.
+         * absolutely positioned against a snapshot of the rows,
+         * taken at grab and again when the rows change.
          * Inserting it must not move the rows below it: that
          * feedback loop is what makes an indicator jump, and the
          * reasoning is written out in `useBoardDrag.ts`.
