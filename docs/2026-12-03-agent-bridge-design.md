@@ -2607,6 +2607,112 @@ registers nothing.
      not to resolve. The three earlier fixtures
      compile against this head, and against the published 2.17.0 and 4.33.0.
 
+## What changed when phase 5d was built
+
+Phase 5d registers row scopes. It reads and registers only: no verb acts until phase 7. The
+source-rule acceptance check and the consumer measurement are phase 5e. None of it changes a
+decision.
+
+1. **Four lists make each row an `AgentRowScope`, inside a provider only.**
+
+   | Component | Row key | Row name |
+   | --- | --- | --- |
+   | `DataTable` | `getRowKey(row)` | the new optional `getRowLabel(row)`, or else `selection.getRowLabel(row)`, or no name |
+   | `GroupedList` | the item's `key` | the item's `label` |
+   | `Board` | the card's `key` | the card's `title` |
+   | `ReorderList` | the item's `key` | the item's `label` |
+
+   - Each list asks `useAgentRegistry` once a render. Outside a provider, it renders exactly
+     the rows it rendered before, with no row scope, and `DataTable` never calls
+     `getRowLabel`. Inside one, each row's element sits in an `AgentRowScope` with the row's
+     key as its React key, so a row whose key changes remounts, and its entries get new
+     refs, as the design says. A row whose name changes on the same key keeps its refs.
+   - A `GroupedList` or `ReorderList` row that is leaving with motion keeps its scope until
+     it is gone, so its entries keep their row while they are inert.
+   - A `Board` card that moves to another lane unmounts in one lane and mounts in the
+     other, so it is a new row with new refs. A card's portaled `Menu` sits in its row
+     through the React tree, as any portal keeps its logical parent.
+   - **`ReorderList` is included** because it has the same shape as the three the design
+     names: a required key, a required plain-text `label` that already names its row's
+     controls, and controls the app draws in each row through `renderItem`. A row keeps
+     its scope and its refs when it moves.
+   - **Not included, and why.**
+     - `VirtualizedGrid` falls back to the index as a key, and a key that follows a
+       position binds entries to a slot, not to a row. Scrolling a virtualizer is also
+       outside this design.
+     - `ActionTiles`, `PortraitTiles`, `Stepper`, and `Breadcrumbs` take a `ReactNode`
+       label, so they have no plain-text name to give a row, and a row with a key and no
+       name adds little to what a ref gives.
+     - `MediaTile` is one tile, which the app lays out in its own grid, so the app wraps it.
+     - `Toolbar`, `DropRail`, `TableColumns`, and `ScheduleBoard` draw each item as one
+       control of their own, named after the item, and `LaneTimeline`, `ComparisonChart`,
+       and `ValuePairs` draw no control in an item.
+
+     An app that renders its own rows wraps each one in `AgentRowScope`. A later phase can
+     add any of these when an app needs it.
+2. **A row's name is author text, as a `label` prop is.** Every name source above is a
+   string the app passes in, not text read from the DOM. `GroupedList`'s `label`,
+   `Board`'s `title`, and `ReorderList`'s `label` are the row's own visible name, which
+   the row's controls already repeat in their accessible names. `DataTable`'s
+   `getRowLabel` is new author text, so its doc says to return text the row already shows,
+   never a secret or text the page hides from agents. The engine keeps the rules it has
+   had for rows since phase 2:
+   - An entry under `data-agent-hidden`, a hidden `AgentRegion`, or `canRead`'s refusal is
+     left out, so its row's name reaches no output through it. A row registers no entry,
+     so a row with no readable entry shows nothing.
+   - `canRead` sees `row` and `rowKey`, so an app can refuse a row by its name or key.
+   - A row's name is scrubbed for every secret value of 4 or more characters the page's
+     secret fields hold or held, as a place's label is.
+   - A row name that cannot be read drops the entry, failing closed.
+   - A secret entry keeps its row's name, as it keeps its place: the secret mark covers
+     the value and the free text, not the author's names.
+   - **A known gap, left on purpose.** A place's label is also withheld when it spells
+     private text the same read kept (the echo check of phase 5b); a row's name is not.
+     Adding that check would make the bridge hide row names it shows in 3.0.0, and the
+     5c audit counted hiding more text as a breaking change. The echo check is a
+     backstop, and it would rarely fire for a list: it catches only private text that a
+     name or a part read kept, and a hidden table cell is read by neither. It is left for
+     the next `logic` major or phase 6.
+3. **The row scope's work moved behind the provider.** `AgentRowScope` imported
+   `useScopeNode` and the latest-ref, so a stock list importing it would have brought the
+   node bookkeeping into every page that renders one, against phase 5a's rule that the
+   provider brings its own work. It now works as `AgentOwnedPlaceScope` does: outside a
+   provider it reads one context and renders its children, and inside one it renders the
+   row the provider installed, `Row` on `AgentProvidedSeam`. Its props, its return type,
+   and what it registers are unchanged, so this is a `logic` patch. `useAgentRegistry`
+   moved to its own module, so a list can ask whether a provider is there without the
+   provider's code; its type is unchanged. `providerOnlyCode.test.ts` adds both to what a
+   component reaches, and `optOutEffects.browser.test.ts` checks that each reads one
+   context and runs no effect outside a provider.
+4. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`.
+   The benchmark's members table now passes `getRowLabel`.
+
+   | Screen | Phase 5c (`0f1ca01`) | Phase 5d | Over phase 5c |
+   | --- | --- | --- | --- |
+   | Settings (a `DataTable`) | 322,354 bytes, 101,706 gzip | 322,674 bytes, 101,760 gzip | +54 gzip |
+   | Controls | 248,074 bytes, 77,385 gzip | 248,074 bytes, 77,385 gzip | 0 |
+   | Pickers | 312,112 bytes, 99,578 gzip | 312,112 bytes, 99,578 gzip | 0 |
+
+   The first draft imported the phase 3 `AgentRowScope` as it was, and the settings
+   screen measured 101,919 gzip, +213. Item 3 is the difference.
+5. **Tests.** Each list has a `*.agent.test.tsx` that runs in all four windows: rows named
+   by the list's source, with `expectAgentNamesUnique` passing for two same-named controls
+   in two rows; two rows with one name, which keep their own refs and fail
+   `expectAgentNamesUnique`; a key change, which gives new refs, and a name change on the
+   same key, which keeps them. `DataTable.agent.test.tsx` also covers the fallback to
+   `selection.getRowLabel`, a top-level `getRowLabel` that wins over it, no label source
+   (a `rowKey` for `canRead` and no `row`), a blank name, a `canRead` that refuses a row, a
+   hidden table, a row name that spells a secret field's value, and a table inside a
+   `GroupedList` row, whose controls carry the nearer row. `GroupedList.agent.test.tsx`
+   checks a hidden list beside a visible control. `agentOptOut.test.tsx` checks that,
+   outside a provider, the four lists render no row scope and never call `getRowLabel`,
+   with a provider run as its positive control, and `agentServerRender.server.test.ts`
+   checks that a server render inside a provider registers no row and no entry, with a
+   direct registration as its positive control. `phase5dConsumer.tsx` pins `getRowLabel`'s
+   type at the root and the source path, and the unchanged types of `AgentRowScopeProps`
+   and `useAgentRegistry`. Every new test of a list fails against `0f1ca01` except the
+   hidden-list check and the opt-out check, which guard behavior master already had.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and
