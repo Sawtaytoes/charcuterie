@@ -8,6 +8,8 @@
 
 import type { AgentReadContext } from "@charcuterie/logic/agent"
 import { AgentRegion } from "@charcuterie/logic/agent/react"
+import { act } from "react"
+import { userEvent, within } from "storybook/test"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
@@ -19,10 +21,12 @@ import {
 } from "./agentBridge.testHelpers.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
+import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import { readChromiumText } from "./chromiumName.testHelpers.ts"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
+import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
 import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
@@ -123,6 +127,29 @@ test("every stock component names itself, its choices, and its places from its o
       <TextLink href="/settings">Settings page</TextLink>
       <ButtonLink href="/start">Start</ButtonLink>
       <UnstyledLink href="/home">Home</UnstyledLink>
+      <Picker
+        label="Region"
+        onChange={() => undefined}
+        options={[
+          { label: "North", value: "north" },
+          { label: "South", value: "south" },
+        ]}
+        value="south"
+      />
+      <CatalogPicker
+        groups={[{ id: "one", label: "Provider One" }]}
+        items={[
+          {
+            description: "Fast",
+            groupId: "one",
+            label: "Swift",
+            value: "swift",
+          },
+        ]}
+        label="Model"
+        onChange={() => undefined}
+        value="swift"
+      />
     </>,
   )
 
@@ -161,6 +188,8 @@ test("every stock component names itself, its choices, and its places from its o
     ["TextLink", "Settings page"],
     ["ButtonLink", "Start"],
     ["UnstyledLink", "Home"],
+    ["Picker", "Region"],
+    ["CatalogPicker", "Model"],
   ])
 
   const choicesOf = (label: string) =>
@@ -182,6 +211,12 @@ test("every stock component names itself, its choices, and its places from its o
   ])
 
   expect(choicesOf("View")).toEqual(["List", "Board"])
+
+  // A closed picker's one choice is the chosen one, named by its own
+  // trigger's text; the trigger's own name says it, so never names it.
+  expect(choicesOf("Region")).toEqual(["South"])
+
+  expect(choicesOf("Model")).toEqual(["Swift"])
 
   expect(
     entries.find((entry) => entry.label === "Project name"),
@@ -356,6 +391,66 @@ test("a stock choice label that spells a secret field's error is withheld", asyn
   expect(
     await readEveryOutput(bridge, ["View", "Echo"]),
   ).not.toMatch(/5150/)
+
+  await page.unmount()
+})
+
+test("a picker choice that spells a secret field's error is withheld, open or closed, and the value it names is withheld with it", async () => {
+  const page = await renderForAgent(
+    <>
+      <Field error="Code 5150 expired" label="Access code">
+        <input defaultValue="" type="password" />
+      </Field>
+      <Picker
+        label="Region"
+        onChange={() => undefined}
+        options={[
+          { label: "List", value: "list" },
+          { label: "Code 5150 expired", value: "echo" },
+        ]}
+        value="list"
+      />
+      <Picker
+        label="Echoed"
+        onChange={() => undefined}
+        options={[
+          { label: "List", value: "list" },
+          { label: "Code 5150 expired", value: "echo" },
+        ]}
+        value="echo"
+      />
+    </>,
+  )
+
+  const bridge = page.bridge()
+
+  const expectWithheld = async () => {
+    expect(findEntry(bridge, "Region").choices).toEqual([
+      { label: "List", value: "list" },
+    ])
+
+    expect(findEntry(bridge, "Region").value).toBe("list")
+
+    expect(findEntry(bridge, "Echoed")).not.toHaveProperty(
+      "value",
+    )
+
+    expect(
+      await readEveryOutput(bridge, ["Region", "Echoed"]),
+    ).not.toMatch(/5150/)
+  }
+
+  await expectWithheld()
+
+  await act(async () => {
+    await userEvent.click(
+      page.canvas.getByRole("button", { name: /^Region:/ }),
+    )
+  })
+
+  await within(document.body).findByRole("listbox")
+
+  await expectWithheld()
 
   await page.unmount()
 })

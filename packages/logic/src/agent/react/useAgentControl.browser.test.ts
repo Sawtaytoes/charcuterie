@@ -10,6 +10,7 @@ import {
   act,
   cloneElement,
   createElement,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react"
@@ -26,16 +27,19 @@ import type {
 import type {
   AgentControl,
   AgentControlKind,
+  AgentControlParts,
 } from "./index.ts"
 import {
   AgentOwnedPlaceScope,
   AgentRegion,
   AgentRegistryProvider,
+  readAgentControlParts,
   readAgentName,
   trackAgentControlPart,
   useAgentControl,
   useAgentEntryNode,
   useBuiltAgentControl,
+  useBuiltAgentEntry,
   useNativeAgentControl,
 } from "./index.ts"
 
@@ -2015,3 +2019,470 @@ test("an owner whose name points outside it is withheld whole, so a private sour
 
   vault.remove()
 })
+
+/**
+ * A component that registers its own entry for its element, as a
+ * `Picker` does for its trigger, and reads the parts a field around it
+ * tracks for that element.
+ */
+const PartOwner = ({
+  ref,
+}: {
+  ref?: Ref<HTMLButtonElement>
+}) => {
+  const own = useRef<HTMLButtonElement | null>(null)
+
+  let parts: AgentControlParts | undefined
+
+  useBuiltAgentEntry(() => ({
+    component: "Owner",
+    getDescription: () => parts?.getDescription(),
+    getElement: () => {
+      const element = own.current
+
+      if (element) {
+        parts = readAgentControlParts(element)
+      }
+
+      return element
+    },
+    getError: () => parts?.getError(),
+    getHasError: () => parts?.getHasError() ?? false,
+    kind: "button",
+    label: "Owner",
+    ownership: "dom",
+  }))
+
+  return createElement(
+    "button",
+    {
+      ref: (element: HTMLButtonElement | null) => {
+        own.current = element
+
+        if (typeof ref === "function") {
+          ref(element)
+        } else if (ref) {
+          ref.current = element
+        }
+      },
+      type: "button",
+    },
+    "Owner",
+  )
+}
+
+/**
+ * A field around a child that is not a native control, as `Field` is,
+ * with a description and an error, or, without `hasParts`, neither.
+ */
+const PartHost = ({
+  callerRef,
+  hasParts = true,
+}: {
+  callerRef?: Ref<HTMLButtonElement>
+  hasParts?: boolean
+}) => {
+  const child = createElement(PartOwner)
+
+  const ref = useNativeAgentControl(
+    callerRef,
+    "Field",
+    child,
+    {},
+    hasParts,
+  )
+
+  hostRefs.push(ref)
+
+  if (!hasParts) {
+    return createElement(
+      "div",
+      null,
+      cloneElement(child, { ref }),
+    )
+  }
+
+  return createElement(
+    "div",
+    null,
+    cloneElement(child, { ref }),
+    createElement(
+      "p",
+      {
+        ref:
+          ref && trackAgentControlPart(ref, "description"),
+      },
+      "Shown on invoices",
+    ),
+    createElement(
+      "p",
+      { ref: ref && trackAgentControlPart(ref, "error") },
+      "Required",
+    ),
+  )
+}
+
+const hostRefs: unknown[] = []
+
+test("around a child that is not a native control, the hook registers nothing, and inside a provider the child's own entry reads the parts tracked for its element", async () => {
+  const caller = {
+    current: null as HTMLButtonElement | null,
+  }
+
+  // Without a provider: the caller's own ref, and nothing to read.
+  hostRefs.length = 0
+
+  const plain = await mount(
+    createElement(PartHost, { callerRef: caller }),
+  )
+
+  expect(hostRefs.every((ref) => ref === caller)).toBe(true)
+
+  await plain.unmount()
+
+  for (const isSecret of [false, true]) {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    hostRefs.length = 0
+
+    const page = await mount(
+      createElement(
+        AgentRegion,
+        { isSecret },
+        createElement(PartHost, { callerRef: caller }),
+      ),
+      registry,
+    )
+
+    // One entry, the child's own: the field registers nothing.
+    expect(
+      readEntries(registry).map(({ label }) => label),
+    ).toEqual(["Owner"])
+
+    expect(findEntry(registry, "Owner")).toMatchObject(
+      isSecret
+        ? { hasError: true, isSecret: true }
+        : {
+            description: "Shown on invoices",
+            error: "Required",
+          },
+    )
+
+    if (isSecret) {
+      expect(
+        JSON.stringify(
+          createAgentBridge(registry).snapshot(),
+        ),
+      ).not.toMatch(/invoices|Required/)
+    }
+
+    // The caller's ref still gets the element.
+    expect(caller.current?.textContent).toBe("Owner")
+
+    await page.unmount()
+
+    expect(caller.current).toBeNull()
+  }
+})
+
+test("around a child that is not a native control, with no parts to track, the hook returns the caller's ref itself inside a provider too, as in 2.17.0", async () => {
+  const object = {
+    current: null as HTMLButtonElement | null,
+  }
+
+  const callback = (_element: HTMLButtonElement | null) =>
+    undefined
+
+  for (const callerRef of [object, callback, undefined]) {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    hostRefs.length = 0
+
+    const page = await mount(
+      createElement(PartHost, {
+        callerRef,
+        hasParts: false,
+      }),
+      registry,
+    )
+
+    expect(hostRefs.length).toBeGreaterThan(0)
+
+    expect(hostRefs.every((ref) => ref === callerRef)).toBe(
+      true,
+    )
+
+    // The child's own entry is there, with no parts.
+    expect(findEntry(registry, "Owner")).not.toHaveProperty(
+      "description",
+    )
+
+    await page.unmount()
+  }
+})
+
+test("readAgentControlParts reads only inside an agent read: after a provider has rendered, a call outside one throws", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const page = await mount(
+    createElement(PartHost),
+    registry,
+  )
+
+  // Inside a read, the parts are the field's.
+  expect(findEntry(registry, "Owner")).toMatchObject({
+    description: "Shown on invoices",
+    error: "Required",
+  })
+
+  const owner = [
+    ...page.container.querySelectorAll("button"),
+  ].find((button) => button.textContent === "Owner")
+
+  if (!owner) {
+    throw new Error("The owner rendered no button.")
+  }
+
+  // The provider has installed the seam, but no read is running.
+  expect(() => readAgentControlParts(owner)).toThrow(
+    /inside an agent read/,
+  )
+
+  await page.unmount()
+})
+
+/**
+ * A custom child whose ref gets `handle`: an imperative handle, or, for
+ * `OWN_ELEMENT`, its own input.
+ */
+const HandleChild = ({
+  handle,
+  ref,
+}: {
+  handle: unknown
+  ref?: Ref<unknown>
+}) => {
+  const input = useRef<HTMLInputElement | null>(null)
+
+  useImperativeHandle(
+    ref,
+    () => (handle === OWN_ELEMENT ? input.current : handle),
+    [handle],
+  )
+
+  return createElement("input", {
+    "aria-label": "Code",
+    ref: input,
+  })
+}
+
+/** A field around a custom child, with the caller's own ref, as `Field` is. */
+const HandleHost = ({
+  callerRef,
+  handle,
+}: {
+  callerRef: Ref<unknown>
+  handle: unknown
+}) => {
+  const child = createElement(HandleChild, { handle })
+
+  const ref = useNativeAgentControl(
+    callerRef as Ref<Element>,
+    "Field",
+    child,
+    {},
+  )
+
+  return cloneElement(child, { ref })
+}
+
+const HANDLE_FUNCTION = () => "handle"
+
+test("around a custom child whose imperative handle is zero, a number, an object, or a function, the hook holds no element and forwards the handle, and any cleanup, unchanged, with a provider or without", async () => {
+  for (const handle of [
+    0,
+    7,
+    { focus: () => undefined },
+    HANDLE_FUNCTION,
+  ]) {
+    for (const registry of [
+      undefined,
+      createAgentRegistry({ generation: "test" }),
+    ]) {
+      // An object ref gets the handle, then `null`.
+      const objectRef = { current: null as unknown }
+
+      const objectPage = await mount(
+        createElement(HandleHost, {
+          callerRef: objectRef,
+          handle,
+        }),
+        registry,
+      )
+
+      expect(objectRef.current).toBe(handle)
+
+      if (registry) {
+        // No element, no entry: a read finds nothing and fails nothing.
+        expect(readEntries(registry)).toEqual([])
+      }
+
+      await objectPage.unmount()
+
+      expect(objectRef.current).toBeNull()
+
+      // A callback ref that returns a cleanup gets the handle, then
+      // its cleanup, never `null`, as React 19 calls it.
+      const calls: unknown[][] = []
+
+      const callbackPage = await mount(
+        createElement(HandleHost, {
+          callerRef: (value: unknown) => {
+            calls.push(["set", value])
+
+            return () => {
+              calls.push(["cleanup", value])
+            }
+          },
+          handle,
+        }),
+        registry,
+      )
+
+      expect(calls).toEqual([["set", handle]])
+
+      await callbackPage.unmount()
+
+      expect(calls).toEqual([
+        ["set", handle],
+        ["cleanup", handle],
+      ])
+    }
+  }
+})
+
+/** Stands for the child's own input, as its handle. */
+const OWN_ELEMENT = Symbol("own element")
+
+/** A handle whose own `nodeType` throws when anything reads it. */
+const THROWING_NODE_TYPE = {
+  get nodeType(): number {
+    throw new Error("A handle's own nodeType was read.")
+  },
+}
+
+/** The handles a child gives in turn, one render each. */
+const HANDLE_SCENARIOS = [
+  { handles: [null], name: "a null handle" },
+  {
+    handles: [THROWING_NODE_TYPE],
+    name: "a handle whose own nodeType throws",
+  },
+  {
+    handles: [null, OWN_ELEMENT, null],
+    name: "a handle that turns from null to the element and back",
+  },
+]
+
+/** A value as the log names it, never read through its own properties. */
+const nameValue = (value: unknown) =>
+  value === null
+    ? "null"
+    : value instanceof HTMLInputElement
+      ? "element"
+      : value === THROWING_NODE_TYPE
+        ? "throwing"
+        : "other"
+
+/** What React itself does with a ref, with no hook between. */
+const expectLog = (
+  kind: "callback" | "object",
+  handles: readonly unknown[],
+) => {
+  const names = handles.map((handle) =>
+    handle === OWN_ELEMENT ? "element" : nameValue(handle),
+  )
+
+  return kind === "callback"
+    ? names.flatMap((name) => [
+        ["set", name],
+        ["cleanup", name],
+      ])
+    : names.flatMap((name) => [
+        ["current", name],
+        ["current", "null"],
+      ])
+}
+
+/** A ref of `kind` that logs every value it gets, and every cleanup run. */
+const createLoggingRef = (
+  kind: "callback" | "object",
+  log: string[][],
+): Ref<unknown> =>
+  kind === "callback"
+    ? (value: unknown) => {
+        log.push(["set", nameValue(value)])
+
+        return () => {
+          log.push(["cleanup", nameValue(value)])
+        }
+      }
+    : ({
+        get current() {
+          return null
+        },
+        set current(value: unknown) {
+          log.push(["current", nameValue(value)])
+        },
+      } as Ref<unknown>)
+
+test.each(HANDLE_SCENARIOS)(
+  "through the public hook, $name reaches the caller's ref, an object or a callback, exactly as React gives it, with each cleanup, with a provider and without",
+  async ({ handles }) => {
+    for (const kind of ["callback", "object"] as const) {
+      for (const registry of [
+        undefined,
+        createAgentRegistry({ generation: "test" }),
+      ]) {
+        const log: string[][] = []
+
+        // Kept for the page's life, so React attaches it once a handle.
+        const callerRef = createLoggingRef(kind, log)
+
+        const [first, ...rest] = handles
+
+        const page = await mount(
+          createElement(HandleHost, {
+            callerRef,
+            handle: first,
+          }),
+          registry,
+        )
+
+        for (const handle of rest) {
+          await page.render(
+            createElement(HandleHost, {
+              callerRef,
+              handle,
+            }),
+          )
+        }
+
+        if (registry) {
+          // A custom child is no entry: the read fails nothing.
+          expect(readEntries(registry)).toEqual([])
+        }
+
+        await page.unmount()
+
+        expect(log).toEqual(expectLog(kind, handles))
+      }
+    }
+  },
+)

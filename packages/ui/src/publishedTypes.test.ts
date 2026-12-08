@@ -76,3 +76,16 @@ test("a strict consumer of the control hooks phase 5b adds compiles against this
     ),
   ).toEqual([])
 }, 60_000)
+
+test("a strict consumer of what phase 5c adds compiles against this head", () => {
+  expect(
+    compileStrict(
+      join(
+        import.meta.dirname,
+        "..",
+        "fixtures",
+        "phase5cConsumer.tsx",
+      ),
+    ),
+  ).toEqual([])
+}, 60_000)

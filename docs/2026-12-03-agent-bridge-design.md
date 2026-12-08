@@ -1601,8 +1601,11 @@ Building the component-owned kinds changed these details. None changes a decisio
     renders is hidden. A component with a closed shadow root names it through
     `AgentRegion`'s `getShadowRoots`, so its slots can be found. The walk ships with the
     engine and is installed by `createAgentBridge`, as the name computation is.
-    - **The `getShadowRoots` contract.** Each read calls it once, before any other callback.
-      It must return the roots as they are when it is called, and throw when it cannot tell.
+    - **The `getShadowRoots` contract.** Each read calls it once, before any other
+      callback, and every mark, part mark, and name in that read uses what it returns. It
+      must return the roots as they are when it is called, and throw when it cannot tell.
+      A read cannot see a closed root that one of its own callbacks attaches; callbacks
+      must not attach shadow roots.
       A throw, or a list that holds anything but a shadow root, withholds every entry under
       the region. A stale list is the one failure the engine cannot see: a root it leaves out
       reads as if it were not there, so what its slots hide reads as shown.
@@ -2038,6 +2041,571 @@ parts of phase 5. None of it changes a decision.
    - `expectAgentNamesUnique`'s test of a name past the snapshot's limit caps a three-entry
      snapshot over real queries. It catches the same ambiguity in a few milliseconds, where
      a page of 102 entries took up to 6 s on CI; the test beside it still reads a real cap.
+
+## What changed when phase 5c was built
+
+Phase 5c registers `Picker` and `CatalogPicker` as composites. It reads and registers only:
+no verb acts until phase 7. Row scopes and `DataTable`'s `getRowLabel` (5d), and the
+source-rule acceptance check and the consumer measurement (5e), are later parts of phase 5.
+None of it changes a decision. It replaces phase 5b's interim rule that a picker's trigger
+registers nothing.
+
+1. **Each picker is one `singlePicker` entry, owned by its caller.**
+
+   | Field | `Picker` | `CatalogPicker` |
+   | --- | --- | --- |
+   | Component | `Picker` | `CatalogPicker` |
+   | Anchor | the trigger | the trigger |
+   | Name | its `label` prop | its `label` prop |
+   | Value | its `value` prop, or `null` when no option matches it | its `value` prop, or `null` when no item matches it |
+   | Choices while open | each option the list renders, in its order, named by the option's own element | each row the panel renders, in its order, named by the row's own element: its label, its description, and its group |
+   | Choices while closed | the chosen option, named by the text the trigger shows | the chosen item, named by the text the trigger shows: its label |
+   | Description and error | the `Field`'s around it | the `Field`'s around it |
+   | Actions | `setValue` | `setValue` |
+
+   - **The trigger is the anchor.** It stays mounted while the panel opens and closes. The
+     entry takes its marks and its disabled state from it: `disabled`, `aria-disabled`, or
+     `inert` above it.
+   - **The trigger's name never names the entry.** It is `"<label>: <chosen>"`, so it says
+     the chosen value. The entry is named by the author's `label`, and the chosen value
+     reaches the output only as the value and a choice, under choice policy and the output
+     projection. The trigger's text is read as a choice, from the trigger's own content, and
+     never as free text: a chosen member whose text is all hidden is a hidden choice, and the
+     value is withheld.
+   - **A chosen member the panel does not render is still a choice.** A closed panel renders
+     no members, and an open `CatalogPicker` renders only the rows of the tab it shows. In
+     both cases the chosen choice is named by the text the trigger shows, after the members
+     the panel renders, which come in the order the page renders them. So a closed `CatalogPicker`'s one choice is its label alone, while the
+     same item's row is named by its label, its description, and its group.
+   - **A `Picker` option whose label shows no text is a choice named with no text.** Such
+     a label is legal: an empty string, an empty fragment, whitespace, or a decorative icon,
+     with `textValue` naming the trigger, as `"<label>: <textValue>"`. Chromium names the
+     option with no text. Every rendered option is read from its own element, with its marks
+     and the read's recheck, as any other option is: one whose content gives no text is a
+     choice named `""`, not a read failure, and one marked hidden, by its text or as a whole,
+     is left out. The selected option's check mark is master's `aria-hidden` text node,
+     unchanged. The list tracks it in the link, and the read names each option through
+     the new `readAgentNameExcluding(element, excluding)`, as Chromium leaves it out of the
+     option's name. It was an `excluding` option of `readAgentName` until the final SemVer
+     audit. The name never reads the excluded element, or anything under it, by any route:
+     the option's content, an `aria-labelledby` target, or a `<label>`. So none of its text
+     is shown, counts as hidden, withholds a value, or is checked again. The fifth review
+     found that a target in it was still read, since only the content walk skipped it; now
+     the targets and labels in it are dropped before anything reads them, and an
+     `excluding` that is not strictly inside the element, including the element itself,
+     excludes nothing. The sixth review found one more route: a slot's flattened assigned
+     nodes skip every slot forwarded into it, so an excluded slot forwarded through a
+     nested shadow root was still read. The seventh review found that checking each
+     flattened node's composed chain backward missed a slot in a closed root no region
+     names, and stopped at the depth limit. So a slot's content is now found forward, as the
+     DOM's "find flattened slottables" does: its assigned nodes, or else its fallback, with
+     each slot among them entered in turn, and an excluded node skipped before it is
+     entered. A slot whose assigned nodes are all excluded gives nothing, since its fallback
+     does not render. Slots nested deeper than the limit give no text, and make only that
+     name hidden; none of their text is kept, so nothing else is withheld for it. The
+     eighth review found four more gaps in that walk, and one in the check that an excluded
+     element is inside the named one. So each slot is now read as an element, one level at a
+     time: its assigned nodes, or else its fallback. An excluded slot is skipped before
+     anything it forwards is read, and a slot's display sets words apart, as a block
+     element's does and as Chromium's name does, for a `display: contents` slot too. Each
+     name read also knows every shadow root above the element, closed ones included, since
+     code that holds an element can reach them; a slot that forwards into the element's
+     tree is in one of those or in a tree below the element. So a forwarded node's chain
+     passes through each slot, and a slot's `aria-hidden`, `data-agent-hidden`, or
+     `data-agent-secret` covers what it forwards, and an element assigned through a closed
+     root above counts as inside. Only an HTML `<slot>`, in any realm, forwards; an SVG
+     element named `slot` is an ordinary element, and an SVG element outside any `<svg>`
+     renders nothing. The ninth review found five more gaps. The roots a read adds are now
+     logged for each element it names, and the end of the read checks them again from the
+     DOM, so an element moved into another closed root during the read is read again in
+     that root, never judged by the roots it left. Under SVG, text renders only below the
+     elements whose children SVG draws, `svg`, `g`, `a`, `switch`, `text`, `tspan`,
+     `textPath`, and `foreignObject`, and below an `<svg>`'s own `<title>`, which names it
+     in Chromium too; a source under any other SVG element, such as an unknown `slot`, is
+     hidden. Chromium's name leaves out most SVG content, `<text>` included, so the engine
+     keeps reading what SVG draws there and differs from Chromium on purpose. A slot's own
+     `aria-label` does not stand for what it renders, since a slot has no role. The content
+     walk keeps its own stack, in the order a recursive walk reads and logs each node, so
+     no depth exhausts the call stack; it reads 4,096 levels, as the chain walks do, below
+     which a branch gives nothing and the name counts as hidden, while its siblings keep
+     their text. An excluded element is skipped before the depth is checked. The tenth
+     review found six more gaps. The end of a read now also asks each region for its shadow
+     roots again, and each element whose own root the read entered for that root again, so
+     a closed root attached during the read, which its region then names, makes the bridge
+     read again with that root. Whether SVG draws an element is checked before any name
+     source, so an SVG `slot`, `use`, `symbol`, `defs`, `mask`, `clipPath`, or `pattern`
+     gives nothing, its own `aria-label` included. SVG draws the children of `svg`, `g`,
+     `a`, `text`, `tspan`, `textPath`, and `foreignObject`, and of a `<switch>` only its
+     first container or graphic child whose `requiredExtensions` and `systemLanguage`
+     hold, as Chromium lays it out. A `<title>` or `<desc>` of any drawn SVG element is
+     read: a title gives its text as its parent's content, as Chromium's name of an SVG
+     `<a>` does, and a desc gives text only where a name points at it. A slot's own
+     `aria-label` or `title` is skipped on every path, an `aria-labelledby` target
+     included. The test helper that reads Chromium's name no longer marks the element with
+     an attribute, which page code can copy and text can spell: it resolves the element
+     itself through a temporary global, and reads one element at a time. The eleventh
+     review found more cases where the engine's copy of SVG's drawing rules disagreed with
+     Chromium, such as its `systemLanguage` matching. So the engine no longer copies what
+     decides whether something renders: it asks the browser. A source is shown only when
+     the browser laid it out: an element needs a client rect, of any size, and
+     `checkVisibility`, with offscreen `content-visibility: auto` content skipped, must
+     pass; the stricter of the two decides. A `<title>`, a `<desc>`, and a
+     `display: contents` element, a slot by default, have no box, so each is judged by the
+     element it renders under. Text that holds more than white space needs a client rect of
+     its own too, unless it is a title's or desc's, so light-DOM text that a closed root no
+     region names renders in no slot gives nothing. Three cases layout does not answer are
+     judged so as to show less: text directly in a closed `<details>`, text directly in a
+     `content-visibility: auto` element outside the viewport, and a `<use>` with an empty
+     box, which draws nothing. What is under a `<select>` or a `<textarea>` is judged by the
+     control's box, since the control draws it. Under a closed panel the control shares,
+     nothing is laid out, so layout is not asked there, and a source under an SVG element
+     is hidden. The `<switch>`, `systemLanguage`, and `requiredExtensions` code is gone. In
+     a DOM with no layout, such as jsdom, every source is hidden. A region's
+     `getShadowRoots` now runs a second time at the end of each read, while the document's
+     observer still watches, so a document change it makes then makes the read run again;
+     the callback must have no side effects. The test helper that reads Chromium's name now
+     throws when the element leaves the document during its read. Each protocol round
+     trip is slow on a busy CI runner, so the helper now reads a batch of elements in two
+     round trips each, the accessibility node and then the node it describes, plus one or
+     two for the batch, where it took seven for each element; the largest Chromium
+     comparisons read one batch, and the layout comparison is three tests. The twelfth
+     review found that the no-layout fallback applied where layout could answer, such as
+     under an onscreen `content-visibility: auto` element, and let through what layout
+     would have hidden. Now the fallback applies only under a closed panel the control
+     shares, `hidden`, `display: none`, or `content-visibility: hidden`, and only after
+     layout has failed; there it fails closed on what layout would have caught: anything
+     under SVG, HTML in a `foreignObject` included; anything in a closed `<details>` but its
+     summary; an element no slot renders, which the browser gives no computed style; and
+     text whose parent may hold a closed root no region names, a custom element, or an
+     element with a child named for a slot or one with no computed style. A built-in
+     element with such a root, holding text alone, cannot be told apart from one with no
+     root, so there its text shows: under a closed panel, a `div` whose closed root has no
+     slot gives its light-DOM text, which Chromium does not render. Script cannot find a
+     closed root on a built-in element without changing the page. In every case, laid out or not, text, a
+     `display: contents` element, and a `<title>` or `<desc>` are drawn only where the element
+     above them draws them: a closed `<details>` draws only its summary, an offscreen
+     `content-visibility: auto` element nothing, and a `<title>` or `<desc>` only its own
+     text, never an element inside it, where Chromium also reads that element's text. With no
+     layout engine at all, such as in jsdom, every source is hidden. Each read now asks the
+     browser about each element once, and keeps each element's live computed style, and a
+     text node's rect is measured once for each parent, since a parent renders all its text
+     or none, and not at all in a parent that cannot hold a shadow root. Reading 500 options
+     through a bridge, with its end-of-read check, took about 92 to 108 ms at `50903c4`, 155
+     to 176 ms at `ab71d62`, and 129 to 145 ms now; with an SVG title in each option, about
+     152 to 209, 220 to 244, and 201 to 232 ms. The rest is one text rect for each parent,
+     which finds light-DOM text no slot renders. The Chromium helper now checks that every
+     element is still in the document after its last round trip. A document with no
+     browsing context, made by `document.implementation.createHTMLDocument`, has no window,
+     so every source is hidden as not rendered; a window whose document element has no
+     client rect, as jsdom's, has no layout engine, and every source is hidden there too.
+     The tests for both now run in Chromium, and `jsdom` is no longer a dependency. A
+     `content-visibility: auto` region that skips its content hides every source in it, as
+     Chromium's accessibility tree does. Text, or a `display: contents` element, directly in
+     such a region has no box to ask, so the first element with a box that the region
+     renders, through `display: contents` elements, filled slots, and open roots, answers
+     for it: the region skips when that element passes `checkVisibility()` and fails
+     `checkVisibility({ contentVisibilityAuto: true })`. Before, only a region in the
+     viewport drew such text, so text in a `display: contents` element just below the fold
+     was hidden where Chromium showed it. The fourteenth review found that a guess from the
+     viewport for a region that renders no such element, within one viewport's width and
+     height of it, as Chromium lays regions out, showed text that a clipping element above
+     the region, an `overflow: clip` or `overflow: auto` element or another region, kept
+     Chromium from laying out. Counting every such region as skipping hid the label of an
+     onscreen `<li style="content-visibility: auto">Label</li>`, a common long list, and a
+     check that the region was strictly onscreen after every clip above it missed cases the
+     fifteenth review found: a scroll during a read, which layout sees at once and Chromium
+     draws frames later; a mirrored frame; and `::details-content` as the clip. Chromium's
+     `contentvisibilityautostatechange` came next: a region with no element to ask followed
+     the state Chromium last reported. It fires after a rendering update, when a region
+     starts or stops skipping and once for its first state, and it is not composed. The
+     sixteenth review found that a kept state goes stale: a region moved into a shadow root
+     or a frame that was not yet listened to, a region made `hidden`, moved, and made
+     `auto` again, for which Chromium sends nothing, a page listener that stops the event,
+     and a panel closed with `display: none`. So no state is kept. A region that renders no
+     element with a box counts as skipping, always, and its text is hidden, even where
+     Chromium shows it. **In a `content-visibility: auto` region, put the label inside an
+     element, for example `<li style="content-visibility:auto"><span>Label</span></li>`. A
+     region that holds only text has no element the bridge can ask, so its text is hidden.**
+     A region with such an element follows `checkVisibility`, which Chromium answers as it
+     lays the region out at the moment of the call. Chromium's accessibility tree keeps the
+     name it read while a region drew after the region starts skipping, until its content
+     changes, so a region drawn and then skipped can be named there and hidden here.
+     Each protocol round trip took about 0.6 to 1 s on CI, so the Chromium helper now sends
+     every element's round trips in a batch at once, and the slowest parity tests, the
+     words-apart one and the display-values one, which took up to 22 and 19.6 s there, are
+     each split in two or four. The Chromium helper's deep-page tests built 4,200 nested
+     slots and took up to 19.5 s on CI; `DOM.getDocument` already fails past about 135
+     levels, so they build 300, and each checks that `DOM.getDocument` fails for its page.
+     The deep-content name test is split in three. Before, the read took the check mark's `✓` for hidden text,
+     so opening the picker turned the accepted choice into a hidden one and withheld the
+     value. The third review drew the mark as CSS generated content instead, but a
+     consumer's Tailwind, built from the packed `dist`, does not generate that rule, since
+     the build emits the glyph as `\u2713`; there the mark measured 0 x 0. So the option's
+     DOM, its `textContent`, and its look are master's again, for every `Listbox`. The trigger renders no
+     value text for an empty string, on purpose, so while no rendered option names the
+     chosen one, its choice is named with no text; text missing for any other reason still
+     fails closed. One limit is the engine's, and fails closed: a visible choice that repeats
+     a hidden choice's label is hidden too (`splitChoices`), and a hidden choice's label is
+     `""`, so while the list shows a hidden option, an option with no text is withheld with
+     it.
+   - **The portaled panel anchors its own part.** It does not render under the trigger, so
+     the trigger's marks are not its marks. A panel under `data-agent-hidden` gives no
+     members, and the chosen choice comes from the trigger. A shown panel under
+     `data-agent-secret` makes the whole entry secret, as a composite's part does. The engine
+     keeps a secret's text for the entry after the mark is gone, as it does for any secret.
+     As in a composite, a hidden panel is ignored before its secret mark is read: a panel
+     under both marks gives nothing, never makes the visible trigger's entry secret, and
+     leaves no secret history for it.
+     `readAgentMark`, now exported from `@charcuterie/logic/agent/react`, reads the panel's
+     marks in the composed tree, as the engine's own checks do.
+   - **A `Field` around it lends its description and error.** A `Field` tracks its
+     description and error for the element its ref reaches, here the trigger. Inside a
+     provider, `useNativeAgentControl` around a child that registers its own entry now
+     tracks that element as a part host, with no entry of its own, when its new optional
+     `hasParts` argument is `true`; `Field` passes it when it has a description or an error.
+     Without it, the hook returns the caller's ref, as in 2.17.0. The picker reads the
+     parts with `readAgentControlParts(trigger)`, new in `@charcuterie/logic/agent/react`,
+     from its `getElement`, and reports them as a `Field`'s own text control does: a secret
+     entry reports only `hasError`. Before, the picker's entry had no description and no
+     error. `readAgentControlParts` runs only inside an agent read, as a descriptor callback
+     does, and throws anywhere else, after a provider has rendered too. The host holds only a
+     DOM element, from any realm, told by the platform's own `nodeType` getter, whose brand
+     check throws for anything that is not a node, so a handle's own `nodeType`, even one
+     that throws, is never read. A custom child whose ref gets an imperative handle, such as
+     `null`, a number, an object, or a function, mounts as it did before: the handle is held
+     as nothing and reaches the caller's ref unchanged, once, with its cleanup. React
+     attaches and detaches a ref callback in turn, so a `null` while it is attached is the
+     detach, and a `null` handle attaches. Before the second review, a number handle crashed
+     the page inside a provider; before the third, so did a throwing `nodeType`, and a `null`
+     handle reached a callback ref twice and lost its cleanup.
+   - **`CatalogPicker`'s clear button belongs to the picker's entry.** (Superseded in the
+     final SemVer audit: the button registers again, as in 4.33.0, inside an owned place
+     with no name whose owner is the picker's entry, so a hidden or read-denied picker takes
+     it along. What follows is the first design.) While the panel searches, its
+     "Clear search" button used to register as a `button` entry of its own, even when
+     `canRead` denied the picker or the trigger was under `data-agent-hidden`. The panel now
+     draws the same button with `renderButtonElement`, which registers nothing, in place of
+     `SearchInput`'s own. A person sees, hears, and uses the same button. It was not wrapped
+     in `AgentRegion isHidden`, because a hidden entry's name joins the hidden phrases, so
+     every other "Clear search" button on the page would lose its name. The panel's search
+     field and tab rail already registered nothing.
+   - **Phase 5b's rules hold.** Every name and choice comes from the picker's own elements,
+     held by ref: the trigger, the text on it that shows the chosen value, the panel, and each
+     rendered member. A choice that spells a secret field's error is withheld, and so is the
+     value it names.
+2. **Not `AgentCompositeScope`.** A picker builds its one entry with
+   `useBuiltAgentEntryInComposite` (`CatalogPicker`: `useBuiltAgentEntryNodeInComposite`)
+   and holds its elements in a small link of its own, `pickerAgent.ts`, which is internal.
+   `@charcuterie/ui`'s `exports` refuses `./src/pickerAgent.ts`, with a `null` target
+   carved out of `./src/*`, which the docs check and the source rules already read as an
+   internal path; the module's doc says so too. The link is kept in a `WeakMap` keyed by
+   the picker's visibility core's `getState`, which the core makes once for its life, so a
+   picker needs no new hook, and two pickers in one composite never share a link. The
+   `WeakMap` itself is made by the first link a provider reads, so importing a picker makes
+   none. `AgentCompositeScope` was not used for three reasons:
+   - it imports the live descriptor, which would add size to a page with no provider;
+   - it would collect `CatalogPicker`'s own search field and rail as parts;
+   - a standalone `Listbox` would need a hook to register its panel.
+
+   The link holds each rendered member's element only while it is mounted. `Picker` uses
+   the list's own map of its options, which the list keeps to move focus; each
+   `CatalogPicker` row gets a new ref callback each render, as each option does. So a member
+   that leaves the panel leaves nothing behind, element or callback.
+3. **The list shows the accepted value.** `Listbox.tsx`'s list is one function,
+   `PickerListbox`, which `Picker` renders with two internal props: `acceptedValue`, the
+   picker's `value` prop, for the selected option and for the option it opens on, and
+   `agentLink`, the picker's link, only inside a provider. `acceptedValue` is the value
+   of the option that matches `value`, or `null` when none does, so a `value` that matches
+   no option selects none, and the list opens on its first option, as on master. `Listbox` is the same function,
+   typed with its public props alone, so its generated docs and its type are unchanged. No
+   context carries either prop. Before, the list kept its own selection after a click. So when a parent
+   ignored a choice, the trigger showed the old value, while the reopened list showed the
+   ignored one as selected and focused it. Now the trigger, the selected option, and the
+   focused option all show the value the parent accepted. A standalone `Listbox` keeps its
+   behavior: its `selectedValue` seeds the selection. `CatalogPicker`
+   already rendered from `value`; its accept and ignore tests pass on master too, and guard
+   that behavior.
+4. **No provider, no new work.** Outside a provider, each picker calls one builder hook
+   once a render, with a builder the seam never calls. It calls no control hook for its
+   trigger, makes no link, and sets no ref callback of its own. The trigger keeps the
+   overlay's ref and passes the caller's `ref` through, the value text has no ref, and no
+   element is written into a map. A standalone `Listbox` calls the same hooks as before the
+   bridge, reads no context more, and calls no seam hook. The
+   trigger renders through `renderButtonElement`, a new internal export of `Button.tsx`: the same
+   `<button>` as `useButtonElement` with no hook, so the trigger no longer calls
+   `useAgentControl`. The exact type of `useButtonElement` is unchanged. A server render
+   inside a provider registers nothing and sets no ref.
+5. **Measured cost.** `benchmarks/agent/size/pickers.html` is a new screen with a `Picker`
+   and a `CatalogPicker`, with no provider. The figures are from
+   `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`. The phase 5b figures
+   for the new screen come from the same build with phase 5b's six `ui` files restored, which
+   also reproduces phase 5b's settings and controls figures exactly.
+
+   | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
+   | --- | --- | --- | --- |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,575 bytes, 100,874 gzip | +934 gzip |
+   | Controls | 247,923 bytes, 77,324 gzip | 248,074 bytes, 77,385 gzip | +61 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 312,064 bytes, 99,565 gzip | +1,336 gzip |
+
+   The cost is the pickers' builder and link, which ship with the component, and the name
+   helpers they import. The first review's fixes added 116 gzip to settings, 18 to
+   controls, and 178 to pickers. Of that, the `Field` parts are about 58 on settings and
+   118 on pickers, and the catalog's own clear button about 74 on pickers; the rendered
+   order and the other fixes are the rest. The second review's fixes added 71 gzip to
+   settings and 94 to pickers, and none to controls; the third review's took 4 from settings
+   and 23 from pickers. The fourth review's, the engine's `excluding` option and the
+   tracked check mark, added 6 to settings, 11 to controls, and 35 to pickers. The phase 5c
+   column was measured again at the twenty-fourth review; the reviews after the fourth,
+   the composite rule, the clear button's place, and the builder hooks among them, added
+   173 gzip to settings, 24 to controls, and 208 to pickers. A one-off read of 500 closed pickers inside a provider took a median
+   of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
+   on the same run, in Chromium at the wide viewport.
+6. **Tests.**
+   - `Picker.agent.test.tsx` and `CatalogPicker.agent.test.tsx` cover the entry, closed and
+     open; each open choice's label against Chromium's own name for its element, and the
+     trigger's Chromium name, in all four viewports; a secret region; a hidden region; the
+     panel's own hidden and secret marks, and both at once; the rendered order; a member
+     that leaves the panel; a picker inside a plain and a secret `Field`; a hidden chosen
+     choice; a disabled picker; three
+     reads of a static page, one pass each; and the value an accepting and an ignoring
+     parent leave.
+   - `CatalogPicker.agent.test.tsx` checks the clear button while a visible, a read-denied,
+     and a hidden picker searches, against a "Clear search" `IconButton` outside it, which
+     keeps its own name. The hidden-catalog test has a visible catalog beside it as a
+     positive control, and searches the hidden one. Every test added in the first review
+     fails against `879f8be`.
+   - `useAgentControl.browser.test.ts` checks that the native-control hook around a child
+     with its own entry registers nothing, and that the child's entry reads the parts
+     tracked for its element, in a plain and a secret region; that `readAgentControlParts`
+     throws outside a read after a provider has rendered; and that a custom child whose
+     handle is `0`, a number, an object, or a function forwards it, and its cleanup,
+     unchanged, with a provider and without. For a `null` handle, a handle whose own
+     `nodeType` throws, and a handle that turns from `null` to the child's element and back,
+     it counts every call an object ref and a callback ref get, and every cleanup, against
+     what React gives with no hook between. `Field.handle.agent.test.tsx` checks the same in
+     a stock `Field`, across a re-render that changes each handle.
+   - `pickerAgentImport.test.ts` imports `pickerAgent.ts` fresh, with its imports stubbed,
+     and finds no `WeakMap` constructed in it; reading two links then makes one. Importing
+     it is all a picker does with it outside a provider, since the seam never calls the
+     builder, which `agentOptOut.test.tsx` checks by render.
+   - `Picker.agent.test.tsx` checks a chosen option whose label is empty, open and closed,
+     against Chromium's names, and that a chosen member with text whose element is missing
+     still fails closed. Every test added in the second review fails against `fc2c272`. It
+     checks an accepted option whose label is an empty fragment, whitespace, or an icon,
+     closed and then open, in a plain and a private picker, and an open option marked
+     hidden, by its text or as a whole. Every test added in the third review fails against
+     `e99c2d7`.
+   - `ListboxOption.consumer.test.tsx` renders a selected option from the packed `dist`, in
+     a frame whose only CSS is what a consumer's Tailwind builds from `dist`, as
+     "Building an app" documents, through `fixtures/consumerStyles.css`. It checks that the
+     option's own layout applies, as a positive control, and that the check mark has a
+     nonzero size and the text `✓`. `names.browser.test.ts` checks `readAgentName`'s
+     `excluding`: an excluded element's hidden text does not count as hidden, its shown text
+     is left out, and inside a read the name without it is kept apart from the element's
+     own, in both orders. It also checks an excluding element that is the named one, or
+     outside it, which excludes nothing; and, for an `aria-labelledby` target that is the
+     excluded element, one inside it, an `aria-hidden` one inside it, and a `<label>` with
+     hidden text inside it, the returned name, that it has no hidden text, and that an
+     unrelated choice and value with the same text stay shown in a snapshot. Every test the
+     fifth review added fails against `495345b`. It checks the same three things for an
+     excluded slot, visible and `aria-hidden`, forwarded through a nested open shadow root;
+     both cases fail against `fd8b46b`. It checks the same for an excluded slot, visible
+     and `aria-hidden`, in a closed root no region names, forwarded through the option's
+     own open root, and for an excluded slot with 4,096 nested fallback slots; and that
+     slots nested past the limit, with nothing excluded, make only that name hidden and
+     withhold no unrelated choice or value. All four fail against `e44d063`. It checks a
+     forwarding slot under each of the three marks, in a closed root no region names; an
+     excluded element that closed root assigns into the option; a fallback branch nested
+     4,200 deep beside a visible sibling; a `display: block` and a `display: contents`
+     fallback slot, with an inline one beside them; and an SVG element named `slot`. Each is
+     compared with Chromium's own name, through the DevTools protocol, where Chromium gives
+     one; the protocol's helper now searches for an element when the document is too deep
+     to send whole. All eight fail against `f1e4271`. It checks an option moved into
+     another closed root during a read; an SVG `slot` inside an `<svg>`, beside text,
+     `foreignObject` content, and an `<svg>`'s title that still read; a slot's own
+     `aria-label`; and 512 and 4,000 nested spans, with an excluded innermost span past
+     the old limit. `chromiumTextHelper.browser.test.ts` checks that the protocol helper
+     throws, never names another element, when no element carries its probe exactly,
+     though another attribute spells it; each probe is now a random UUID, and each search
+     hit's attributes are checked. All five fail against `4607ad4`. `names.browser.test.ts`
+     checks a closed root attached during a read, which its region then names; seven SVG
+     elements SVG does not draw, each with its own `aria-label`; a `g role=img` named by
+     its title through `aria-labelledby`, an SVG `<a>` named by its title, and a `desc`
+     that gives text only where a name points at it; an HTML slot named through
+     `aria-labelledby`, with its own `aria-label`; and an SVG `<switch>`, whose drawn
+     branch Chromium's layout confirms. Each is compared with Chromium's own name where
+     Chromium gives one. `chromiumTextHelper.browser.test.ts` checks that the helper reads
+     the element itself when page code copies its attributes to an earlier element, and
+     when a text node spells its probe in a page too deep to send. `marksComposed.browser.test.ts`
+     now expects a region's roots to be read again at the end of a read. All 14 fail
+     against `6dbccaa`. `names.browser.test.ts` checks a document change that a region's
+     second `getShadowRoots` call makes; a `<switch>` branch with
+     `systemLanguage="zz,en-US"`, flat and nested, which Chromium does not draw; a
+     conditional `<g>` whose title an option's `aria-labelledby` names; a drawn `<use>`
+     with its own `aria-label`, alone and as a `<switch>`'s first branch; light-DOM text a
+     closed root no region names renders in no slot; and every `display` value, a closed
+     and an open `<details>`, `content-visibility`, `hidden="until-found"`, and nested open
+     roots, each compared with Chromium's own name and, for SVG, with its layout.
+     `chromiumTextHelper.browser.test.ts` checks that the helper throws when the element
+     leaves the document during its read. All seven fail against `50903c4`. The test of a
+     closed root no region names now expects its unslotted light-DOM text to be hidden,
+     where it read as shown. `names.browser.test.ts` checks a closed `<details>` under an
+     onscreen `content-visibility: auto` ancestor; SVG under a closed panel, with an option
+     in a drawn and an undrawn `foreignObject`; an element inside a `<title>`; and a
+     `display: contents` element's `aria-label` in a closed `<details>`, open and under a
+     closed panel, each compared with Chromium where it gives a name.
+     `names.browser.test.ts` checks that every source is hidden in a document with no
+     browsing context, and in a window whose layout gives no box, as jsdom's, in a closed
+     panel and an open one. `Picker.agent.test.tsx` checks a closed
+     picker, in a visible and a hidden panel, whose chosen label has text no slot renders.
+     `chromiumTextHelper.browser.test.ts` checks an element taken out of the document during
+     the helper's last round trip. All seven fail against `ab71d62`; the picker in a visible
+     panel passes there too. `Picker.agent.test.tsx` checks a picker and buttons below the
+     fold, in an offscreen `content-visibility: auto` section, which give nothing there, as
+     in Chromium: the picker withholds its value, each button's name is empty with hidden
+     text, and an SVG title and a closed `<details>` there give nothing; it fails against
+     `c47da6c`. `names.browser.test.ts` checks text in a `display: contents` wrapper, a
+     nested one, and a plain one, and bare text, in a `content-visibility: auto` region
+     onscreen, just below the fold, and far below it, against Chromium; it fails against
+     `c47da6c`. It now expects text in a region with no element with a box, bare or in
+     `display: contents` wrappers, to be hidden, where Chromium shows it. Another test
+     checks text alone in a region an `overflow: clip` element, an `overflow: auto` element,
+     or another region clips out, against Chromium; it fails against `19e8258`. Another
+     checks a region in a shadow root that renders an element through its slot, onscreen
+     and far below, against Chromium; it passes at `19e8258`, which guessed from the
+     viewport, and fails when the search does not follow the slot. The region
+     tests are in `contentVisibilityRegions.browser.test.ts`. Each case has two options:
+     one whose region holds its label alone, which is always hidden, and one whose label is
+     in a `<span>`, named as Chromium names it: onscreen, just below the fold, and far
+     below; a list item that is a region; regions under an `overflow: clip` element, with
+     `overflow-clip-margin`, under `overflow-x: clip`, a `display: contents` element with
+     `overflow: hidden`, a fixed element, another region, and scrollers; in a top-layer
+     popover; clipped far away by `::details-content`; in a frame mirrored upside down; a
+     scroll during a read, named once Chromium draws the region; moved into an open root, a
+     closed root, or a frame far below, and back; made `hidden`, moved far below, and made
+     `auto` again; moved far below while a page listener stops the event; and in a panel
+     closed with `display: none`, where a closed panel keeps the wrapped label, as it keeps
+     every name. The moves, the `hidden` toggle, the stopped event, and the closed panel
+     each fail against `d7d8af9`. A frame element a region skips hides everything in its
+     frame, through the same `checkVisibility` pair: a frame drawn in a region and then
+     pushed far below keeps its last layout, so Chromium still names an option in it, and
+     the engine hides that option on purpose. That test fails against `2b8f1ed`. The slot
+     test also has a region that slots its text alone: Chromium names it onscreen, and the
+     engine hides it, as it hides any region's label alone. The final review found that
+     the second `getShadowRoots` call, added in the tenth review, broke the contract that
+     2.17.0 published, "Each read calls it once, before any other callback," and a broken
+     contract takes a major version. A read runs synchronously, so a closed root appears
+     during it only when one of its own callbacks attaches one, which a callback must not
+     do. The end-of-read call and its retry are gone, and the 2.17.0 wording is back, with
+     that rule added. The end-of-read checks that call no callback stay: each named
+     element's ancestor roots, and the document's observer. The order test expects the
+     released order again. The test of a closed root that `getChoices` attaches now
+     checks the documented limit: the read that attaches it names the option without it,
+     and the next read uses it. The test of a document change that the second call made
+     is gone. No other test depended on the second call. A SemVer audit against
+     `logic-v2.17.0` and `ui-v4.33.0` then found five breaking changes. Two stay, so both
+     packages take a major: text alone in a `content-visibility: auto` region is hidden
+     onscreen too, and under a closed panel the DOM fallback hides SVG text and text in a
+     custom element that may render in no slot. The changeset lists them, and the empty
+     names in a DOM with no layout, under **Breaking changes**, with how to migrate. Three
+     are undone. `readAgentName` and `readElementName` take one argument again, as
+     `elements.map(readAgentName)` needs, and the excluding read is the new
+     `readAgentNameExcluding(element, excluding)`; `phase4Consumer.tsx` maps
+     `readAgentName` over elements, and `phase5cConsumer.tsx` pins both signatures.
+     `useNativeAgentControl` returns the caller's ref around a child it does not register,
+     as in 2.17.0, unless its new optional `hasParts` is `true`; `Field` passes it when it
+     has a description or an error, the only parts `readAgentControlParts` reads.
+     `phase5bConsumer.tsx` pins the widened signature. `CatalogPicker`'s "Clear search"
+     button registers again, as in 4.33.0. It sits in an `AgentOwnedPlaceScope` with no
+     name, owned by the picker's entry, so the entry has no place, and a hidden or
+     read-denied picker takes it along. While a hidden picker searches, its hidden button's
+     name joins the hidden phrases, so a visible "Clear search" elsewhere is named with no
+     text. `useAgentControl.browser.test.ts` checks that the hook returns the caller's
+     object ref, callback ref, or `undefined` around a child with no parts, inside a
+     provider; `CatalogPicker.agent.test.tsx` checks the button's entry while the picker
+     searches. Both fail against `f5b6c7b`. The next review found that inside an
+     `AgentCompositeScope`, the owned place followed the composite's entry and missed a
+     `data-agent-hidden` on the picker's trigger, so a hidden picker's "Clear search" was
+     published. The place's element is now the picker's trigger, so the place takes the
+     trigger's DOM marks, an `AgentRegion`'s attributes included, as well as its owner's,
+     and a trigger that cannot be found throws and withholds the button.
+     `CatalogPicker.agent.test.tsx` checks a hidden and a private trigger in a visible
+     composite: the hidden one leaves only the composite, and the private one makes the
+     button's entry secret. Both fail against `7e2d9c7`. The changeset's breaking changes
+     now also list `useNativeAgentControl`'s fifth parameter, the callback ref a `Field`
+     with parts gives a custom child, the clear entry's `isSecret` and `isPlaceWithheld`,
+     the hidden phrase "Clear search", a wrapped label in a skipped region, and a slot's
+     own `aria-label`. The next review found that a `button` composite holding a picker
+     published `hasReadFailure`: a composite fills each field it leaves out from its first
+     shown part, so it took the picker's `read`, which the button's wire shape rejects. A
+     first fix limited the merge in `liveDescriptor.ts` by the composite's kind, and the
+     review after it found that this changed composites 2.17.0 published correctly: a
+     `text` composite lost a `RadioGroup`'s choices, so a hidden choice's key showed as its
+     value, and lost a `Slider`'s range, and a `link` composite took a picker's value in
+     place of its `TextLink`'s destination. Before 5c, a picker registered nothing, so it
+     gave a composite nothing. So `mergeCaptures` is back to 2.17.0, and the limit is the
+     picker's, in one place, `toPickerPart` in `pickerAgent.ts`: a picker gives its fields
+     only to a composite whose own kind is `singlePicker`, the one kind its value fits, and
+     gives any other composite only its marks, through its trigger and `isSecret`. To know
+     the kind, the builder is given the composite it is inside, or `null`, with `getKind`,
+     read when the engine reads. Inside a
+     composite, `CatalogPicker`'s "Clear search" button is one more of the composite's
+     parts, as in 4.33.0; on its own, the picker's node owns it, under the trigger's marks.
+     `agentCompositeKinds.test.tsx` checks the three 2.17.0 composites, and
+     `CatalogPicker.agent.test.tsx` checks that a picker searching inside a `button`
+     composite publishes only the composite; each fails against `6ed38b6`. The changeset
+     names what still names a control under a closed `<details>` or in a skipped region:
+     a `<label for>` the browser draws, outside it, or in the summary, while a wrapping
+     `<label>`, a `<label for>` inside, and an `aria-labelledby` target in the summary give
+     `""`. It also says when `isPlaceWithheld` and `isShown: false` appear in a snapshot,
+     and narrows the TypeScript note. The review after that found that a picker inside a
+     `singlePicker` composite, inside a `link` composite, gave its value to the outer link:
+     only the outermost composite registers an entry, and a nested one hands up its merged
+     fields. `AgentComposite` now has `outer`, and `getIsPickerComposite` in
+     `pickerAgent.ts` asks every level, so a picker gives its fields only when every
+     composite up to the entry is a `singlePicker`. This is what dropping the picker's
+     fields at each level would give, except that it keeps 2.17.0's merge exactly: a nested
+     composite fills those fields from its other parts, as when a picker registered
+     nothing. The review also found the builder argument changed code that still compiles,
+     through `arguments.length` and defaulted parameters, so `useBuiltAgentEntry` and
+     `useBuiltAgentEntryNode` call their builder with no argument again, and the pickers
+     use new `useBuiltAgentEntryInComposite` and `useBuiltAgentEntryNodeInComposite`. A
+     composite's own `kind` is read through `createPassRead`, once a read, for the merge and
+     for every part that asks: a `get kind()` on a composite with one `Picker` ran 11 times
+     in one snapshot, and runs once now. `agentCompositeKinds.test.tsx` checks the nested
+     `link` case and the `kind` count, and `providerOnlyPaths.browser.test.ts` checks that a
+     `function` builder sees no argument; each fails against `8187d18`. A nested
+     `singlePicker` still passes the value through. The changeset says a `canRead` policy
+     inside a composite is asked about the composite, limits the `<label for>` migration to
+     labelable elements, adds a slot's own `title`, restates the TypeScript rule, and keeps
+     only what is new about "Clear search" under **Breaking changes**. The test of a window with no layout fails against `ab71d62`; the test of a
+     document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
+     opens the list on its first option, and that Arrow Down moves on. Every test added in
+     the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
+     the search box focused, with its first row active and none selected, on master as on
+     this head, so it needed no change.
+   - `Picker.test.tsx` and `CatalogPicker.test.tsx` check, as a person sees it, with no
+     bridge, that an ignoring parent leaves the old value on the trigger and as the reopened
+     list's selected and focused option, and an accepting parent the new one. The selected
+     option's text ends in `✓`, as on master. `CatalogPicker.agent.test.tsx`'s test of a
+     member that leaves the panel now expects the link's tracked check mark among its fixed
+     parts.
+   - Three `Field.agent.test.tsx` tests, which name a field by a picker's trigger, now also
+     expect the picker's own entry, named by its own label. The fields' names are still
+     withheld whole. In the one with a plain `Size` picker, that picker's own choice is no
+     longer expected to be missing from every output, only from the fields' entries, since it
+     is now the picker's own choice to show.
+   - `agentOptOut.test.tsx`'s picker test now expects exactly one builder hook call
+     for each render it counts, and no `useAgentControl` call. A new test opens a standalone
+     `Listbox` with no provider and expects master's own hooks: no seam hook, no context
+     more, and writes only into the list's own map of its options. `agentOwnSources.test.tsx` and the server render test
+     cover both pickers.
+   - `phase5cConsumer.tsx` pins `readAgentMark`, `readAgentControlParts`, `readAgentName`
+     with its `excluding` option,
+     `renderButtonElement`, `PickerListbox`, the new optional props, and `Listbox`'s
+     unchanged type against this head alone, and expects `@charcuterie/ui/src/pickerAgent.ts`
+     not to resolve. The three earlier fixtures
+     compile against this head, and against the published 2.17.0 and 4.33.0.
 
 ## Sources
 

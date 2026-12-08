@@ -15,6 +15,8 @@ import { useEffect, useRef } from "react"
 import { PANEL_SURFACE_CLASS } from "../Overlay/overlayPanelClass.ts"
 import { useAnchoredOverlay } from "../Overlay/useAnchoredOverlay.ts"
 import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
+import type { PickerAgentLink } from "../pickerAgent.ts"
+import { withAgentRef } from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
 import { ListboxOption } from "./ListboxOption.tsx"
 
@@ -62,34 +64,27 @@ const getOptionText = (item: ListboxItem) =>
   ).toLowerCase()
 
 /**
- * The single-select fancy dropdown — the rich-option sibling of the
- * native `Select`. `Select` keeps type-ahead, the mobile wheel, form
- * submission and autofill; `Listbox` is for the cases `<option>`
- * cannot render: an icon, two lines, a trailing badge.
+ * **Internal** to `Picker`: not part of the public API, though the
+ * package ships every source file. It is `Listbox` itself, the same
+ * function, with two props the assembled `Picker` passes:
  *
- * A listbox is **not** a menu, and that distinction is the whole
- * reason it is a separate component from `Menu`. An `option` *is*
- * something you are choosing — so it carries `aria-selected`, it
- * type-aheads (which the APG requires of a listbox and `Menu`
- * deliberately omits), and a screen reader announces "listbox,
- * selected, 2 of 4". A `menuitem` only ever *does* something.
+ * - `acceptedValue`, the value the picker's caller accepted, or `null`
+ *   for none. The list shows it as the selected option and opens on it,
+ *   so a choice the caller ignores is never shown as chosen, not on the
+ *   trigger and not in the reopened list. Without it, as in a
+ *   standalone `Listbox`, `selectedValue` is a seed and the live
+ *   selection is the list's own.
+ * - `agentLink`, inside an agent provider only: the list keeps its
+ *   options' elements, which it already holds to move focus, in the
+ *   link's map, and holds its panel there too, for the picker's one
+ *   agent entry.
  *
- * ### Two kinds of state, composed
- *
- * `useRovingFocus` owns which option is tabbable (exactly one, so Tab
- * enters and leaves the group once and the arrow keys move within it),
- * and `useSinglePicker` owns which option is chosen. They are the same
- * two kinds `Tabs` composes, and they never disturb each other:
- * arrowing moves focus without selecting, Enter selects the focused
- * option.
- *
- * ### Portalled, and named by its trigger
- *
- * Like `Menu`, the panel portals to `document.body` and `useRole` names
- * it by pointing `aria-labelledby` at the trigger — so there is no
- * `heading` prop; the button that opens it is its label.
+ * A standalone `Listbox` passes neither, and does exactly the work it
+ * did before: no context, no hook, and no ref of the bridge.
  */
-export const Listbox = ({
+export const PickerListbox = ({
+  acceptedValue,
+  agentLink,
   className,
   isVisible,
   itemSize: requestedItemSize = "md",
@@ -99,18 +94,31 @@ export const Listbox = ({
   placement = "bottom-start",
   selectedValue,
   trigger,
-}: ListboxProps): ReactNode => {
+}: ListboxProps & {
+  acceptedValue?: string | null
+  agentLink?: PickerAgentLink | null
+}): ReactNode => {
   const itemSize = usePanelItemSize(requestedItemSize)
 
-  const optionElements = useRef(
-    new Map<string, HTMLButtonElement>(),
+  const ownOptionElements = useRef(
+    new Map<string, HTMLElement>(),
   )
+
+  const optionElements =
+    agentLink?.choices ?? ownOptionElements.current
 
   const typeahead = useRef({ buffer: "", stampMs: 0 })
 
   const focus = useRovingFocus<string>()
 
   const picker = useSinglePicker<string>({ selectedValue })
+
+  // Inside `Picker`, the caller's accepted value; standalone, the
+  // seed's live selection.
+  const shownValue =
+    acceptedValue === undefined
+      ? picker.selectedValue
+      : acceptedValue
 
   const { activeValue, registeredValues, setActiveValue } =
     focus
@@ -158,25 +166,20 @@ export const Listbox = ({
       return
     }
 
-    const seed = picker.selectedValue ?? firstValue
+    const seed = shownValue ?? firstValue
 
     if (seed !== undefined && seed !== null) {
       setActiveValue(seed)
     }
-  }, [
-    firstValue,
-    isVisible,
-    picker.selectedValue,
-    setActiveValue,
-  ])
+  }, [firstValue, isVisible, shownValue, setActiveValue])
 
   useEffect(() => {
     if (!isVisible || activeValue === null) {
       return
     }
 
-    optionElements.current.get(activeValue)?.focus()
-  }, [activeValue, isVisible])
+    optionElements.get(activeValue)?.focus()
+  }, [activeValue, isVisible, optionElements.get])
 
   const runTypeahead = (character: string) => {
     // Reset the buffer once the typing pauses, so "sk" then a beat
@@ -275,7 +278,16 @@ export const Listbox = ({
               }}
               aria-hidden={isExiting ? true : undefined}
               inert={isExiting ? true : undefined}
-              ref={setFloating}
+              // Inside an agent provider, the picker's entry holds the
+              // panel too: its marks are not the trigger's.
+              ref={
+                agentLink
+                  ? withAgentRef(
+                      setFloating,
+                      agentLink.track.panel,
+                    )
+                  : setFloating
+              }
               // Duplicated from `getFloatingProps()` on purpose, and
               // the two cannot differ — `useRole(context, { role:
               // "listbox" })` in the hook is where it comes from.
@@ -286,9 +298,8 @@ export const Listbox = ({
             >
               {options.map((option) => (
                 <ListboxOption
-                  isSelected={
-                    picker.selectedValue === option.value
-                  }
+                  checkRef={agentLink?.track.check}
+                  isSelected={shownValue === option.value}
                   item={option}
                   itemSize={itemSize}
                   key={option.value}
@@ -301,12 +312,9 @@ export const Listbox = ({
                   )}
                   trackElement={(value, element) => {
                     if (element) {
-                      optionElements.current.set(
-                        value,
-                        element,
-                      )
+                      optionElements.set(value, element)
                     } else {
-                      optionElements.current.delete(value)
+                      optionElements.delete(value)
                     }
                   }}
                 />
@@ -318,3 +326,34 @@ export const Listbox = ({
     </>
   )
 }
+
+/**
+ * The single-select fancy dropdown — the rich-option sibling of the
+ * native `Select`. `Select` keeps type-ahead, the mobile wheel, form
+ * submission and autofill; `Listbox` is for the cases `<option>`
+ * cannot render: an icon, two lines, a trailing badge.
+ *
+ * A listbox is **not** a menu, and that distinction is the whole
+ * reason it is a separate component from `Menu`. An `option` *is*
+ * something you are choosing — so it carries `aria-selected`, it
+ * type-aheads (which the APG requires of a listbox and `Menu`
+ * deliberately omits), and a screen reader announces "listbox,
+ * selected, 2 of 4". A `menuitem` only ever *does* something.
+ *
+ * ### Two kinds of state, composed
+ *
+ * `useRovingFocus` owns which option is tabbable (exactly one, so Tab
+ * enters and leaves the group once and the arrow keys move within it),
+ * and `useSinglePicker` owns which option is chosen. They are the same
+ * two kinds `Tabs` composes, and they never disturb each other:
+ * arrowing moves focus without selecting, Enter selects the focused
+ * option.
+ *
+ * ### Portalled, and named by its trigger
+ *
+ * Like `Menu`, the panel portals to `document.body` and `useRole` names
+ * it by pointing `aria-labelledby` at the trigger — so there is no
+ * `heading` prop; the button that opens it is its label.
+ */
+export const Listbox: (props: ListboxProps) => ReactNode =
+  PickerListbox

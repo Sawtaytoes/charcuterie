@@ -46,6 +46,7 @@
       "default": "./dist/tokens.js"
     },
     "./src/*": "./src/*",
+    "./src/pickerAgent.ts": null,
     "./html-editor": {
       "source": "./src/htmlEditor/index.ts",
       "types": "./dist/htmlEditor/index.d.ts",

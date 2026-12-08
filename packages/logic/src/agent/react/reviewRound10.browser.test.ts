@@ -11,7 +11,10 @@
 import type { ReactNode } from "react"
 import { createElement, useRef } from "react"
 import { expect, test } from "vitest"
-import { readChromiumText } from "../../../testHelpers/chromiumText.ts"
+import {
+  readChromiumText,
+  readChromiumTexts,
+} from "../../../testHelpers/chromiumText.ts"
 import { createAgentBridge } from "../createAgentBridge.ts"
 import type { AgentReadContext } from "../types.ts"
 import {
@@ -175,56 +178,29 @@ const BUTTONS: readonly {
  * words apart where the break is exposed to it, and the output never
  * does, since the break is hidden or private there.
  */
-const expectDescriptionsAsChromium = async () => {
-  for (const { description, mark } of [
-    {
-      description: "OneTwo",
-      mark: { "aria-hidden": "true" },
-    },
-    {
-      description: "One Two",
-      mark: { "data-agent-hidden": "" },
-    },
-    {
-      description: "One Two",
-      mark: { "data-agent-secret": "" },
-    },
-  ]) {
-    const page = await mount(
-      createElement(Field, {
-        description: toBrokenText("One", mark, "Two"),
-        id: "broken",
-        label: "Broken help",
-      }),
-    )
+const DESCRIPTION_MARKS: readonly {
+  description: string
+  mark: Record<string, string>
+  name: string
+}[] = [
+  {
+    description: "OneTwo",
+    mark: { "aria-hidden": "true" },
+    name: "aria-hidden",
+  },
+  {
+    description: "One Two",
+    mark: { "data-agent-hidden": "" },
+    name: "data-agent-hidden",
+  },
+  {
+    description: "One Two",
+    mark: { "data-agent-secret": "" },
+    name: "data-agent-secret",
+  },
+]
 
-    const input = document.getElementById("broken")
-
-    if (!input) {
-      throw new Error("the field did not render")
-    }
-
-    // Only for Chromium: the engine reads the tracked part itself.
-    input.setAttribute(
-      "aria-describedby",
-      "broken-description",
-    )
-
-    expect([
-      mark,
-      (await readChromiumText(input)).description,
-    ]).toEqual([mark, description])
-
-    expect([
-      mark,
-      findEntry(page.registry, "Broken help"),
-    ]).toMatchObject([mark, { description: "OneTwo" }])
-
-    await page.unmount()
-  }
-}
-
-test("names and descriptions set words apart as Chromium's own does: by each element's computed display, and by a break only where it is exposed", async () => {
+test("names set words apart as Chromium's own does: by each element's computed display, and by a break only where it is exposed", async () => {
   const page = await mount(
     createElement(
       "div",
@@ -258,16 +234,14 @@ test("names and descriptions set words apart as Chromium's own does: by each ele
         : [],
     )
 
-  const chromium = await Promise.all(
-    [
+  // One batch: each protocol round trip is slow on a busy runner.
+  const chromium = (
+    await readChromiumTexts([
       ...document.querySelectorAll<HTMLButtonElement>(
         "button",
       ),
-    ].map(
-      async (button) =>
-        (await readChromiumText(button)).name,
-    ),
-  )
+    ])
+  ).map(({ name }) => name)
 
   expect(chromium).toEqual(BUTTONS.map(({ name }) => name))
 
@@ -281,9 +255,42 @@ test("names and descriptions set words apart as Chromium's own does: by each ele
   expect(seen).toEqual(chromium)
 
   await page.unmount()
-
-  await expectDescriptionsAsChromium()
 })
+
+test.each(DESCRIPTION_MARKS)(
+  "a description sets words apart as Chromium's own does, by a break only where it is exposed: under $name",
+  async ({ description, mark }) => {
+    const page = await mount(
+      createElement(Field, {
+        description: toBrokenText("One", mark, "Two"),
+        id: "broken",
+        label: "Broken help",
+      }),
+    )
+
+    const input = document.getElementById("broken")
+
+    if (!input) {
+      throw new Error("the field did not render")
+    }
+
+    // Only for Chromium: the engine reads the tracked part itself.
+    input.setAttribute(
+      "aria-describedby",
+      "broken-description",
+    )
+
+    expect(
+      (await readChromiumText(input)).description,
+    ).toBe(description)
+
+    expect(
+      findEntry(page.registry, "Broken help"),
+    ).toMatchObject({ description: "OneTwo" })
+
+    await page.unmount()
+  },
+)
 
 /** A secret picker whose choices are named by its own tab elements. */
 const SecretTabs = ({

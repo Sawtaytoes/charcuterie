@@ -501,17 +501,38 @@ test("a name that points at a picker's trigger is withheld whole: a field labell
 
   const entries = readEntries(bridge)
 
-  const labels = entries.map(({ label }) => label)
+  // Since phase 5c, each picker is an entry of its own, named by its
+  // own label; its chosen value is its value, not part of a name.
+  expect(
+    entries.map(({ component, isSecret, label }) => [
+      component,
+      label,
+      isSecret === true,
+    ]),
+  ).toEqual([
+    ["Picker", "Region", true],
+    ["CatalogPicker", "Model", true],
+    ["Field", "", false],
+    ["Picker", "Size", false],
+    ["Field", "", false],
+  ])
+
+  const fields = entries.filter(
+    ({ component }) => component === "Field",
+  )
 
   // Withheld whole: never the field's own label in its place.
-  expect(labels[0]).toBe("")
+  expect(fields[0]?.label).toBe("")
 
-  expect(entries[0]?.isNameWithheld).toBe(true)
+  expect(fields[0]?.isNameWithheld).toBe(true)
 
   // A trigger in plain sight is not the field's own either.
-  expect(labels[1]).toBe("")
+  expect(fields[1]?.label).toBe("")
 
-  expect(entries[1]?.isNameWithheld).toBe(true)
+  expect(fields[1]?.isNameWithheld).toBe(true)
+
+  // The plain picker's own choice is its own to show; no field says it.
+  expect(JSON.stringify(fields)).not.toMatch(/Large 0042/)
 
   const outputs = await readEveryOutput(bridge, [
     "Details",
@@ -520,9 +541,7 @@ test("a name that points at a picker's trigger is withheld whole: a field labell
     "Size",
   ])
 
-  expect(outputs).not.toMatch(
-    /7731|4410|Harbor|Quartz|Large 0042/,
-  )
+  expect(outputs).not.toMatch(/7731|4410|Harbor|Quartz/)
 
   await page.unmount()
 })
@@ -673,12 +692,16 @@ test("inside a secret region, a field labelled by a picker trigger beside it is 
 
   const bridge = page.bridge()
 
+  // The picker is an entry of its own, named by its own label.
   expect(
     readEntries(bridge).map(({ isSecret, label }) => [
       label,
       isSecret === true,
     ]),
-  ).toEqual([["", true]])
+  ).toEqual([
+    ["Region", true],
+    ["", true],
+  ])
 
   expect(
     await readEveryOutput(bridge, [
@@ -749,7 +772,9 @@ test("a field labelled by a stock card around a picker in a secret region is wit
 
   // A page that does not change reads whole every time.
   for (let index = 0; index < 3; index += 1) {
+    // The picker is an entry of its own, named by its own label.
     expect(readNames()).toEqual([
+      ["Region", true, false],
       ["", true, true],
       ["", true, true],
     ])

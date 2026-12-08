@@ -138,15 +138,21 @@ import {
   getComposedChain,
   getIsControlNameable,
   getIsElement,
+  getIsHtmlSlot,
   getIsNode,
+  getIsShadowSlot,
   getIsSourceExposed,
+  getIsSvgDescription,
   getOwnRoot,
+  listAncestorRoots,
+  withAncestorRoots,
 } from "./composedTree.ts"
 import {
   getReadRoots,
   noteHiddenText,
   noteName,
   samplePage,
+  toRootsKey,
 } from "./marks.ts"
 import type { AgentName } from "./nameReader.ts"
 import {
@@ -156,7 +162,12 @@ import {
 
 const TEXT_NODE = 3
 
-/** Far deeper than any page; a guard against a loop. */
+/**
+ * How many levels the content walk reads below where it starts, as
+ * deep as the composed-chain walks go: far deeper than any page. Past
+ * it, as through thousands of nested slots, a branch gives nothing and
+ * the name counts as hidden.
+ */
 const DEPTH_LIMIT = 4096
 
 /** Elements whose text is never shown as text. */
@@ -485,8 +496,12 @@ const readDisplay = (element: Element) => {
 }
 
 type Walk = {
-  /** Skipped: the named control, inside one of its own labels. */
-  excluded: Element | null
+  /**
+   * Skipped, by identity, with all that renders under them: the named
+   * control, inside one of its own labels, and the element a caller
+   * excludes from a name.
+   */
+  excluded: readonly Element[]
   /**
    * Set when an attribute gave shown text, such as a descendant's
    * `aria-label` or an `<img>`'s `alt`: text that is not the label's
@@ -529,18 +544,89 @@ type Walk = {
   sources: Sources
 }
 
+/** An element whose content the walk reads, child by child. */
+type ContentFrame = {
+  /** How each child is walked. */
+  childWalk: Walk
+  /** What renders under the element, in order. */
+  children: readonly Node[]
+  depth: number
+  display: string | undefined
+  /** The next child to read. */
+  index: number
+  isUndisplayed: boolean
+  /** The element's own label, which stands for its content. */
+  labelled: Piece[]
+  /** Each child's piece, as it is read. */
+  pieces: Piece[]
+  walk: Walk
+}
+
 /**
- * The shown text of a node's rendered content. Pieces join as they
- * render: an element that is not inline is set apart by spaces, as a
- * browser's name computation does.
+ * The key an element's own shadow root is logged under, one for each
+ * set of roots a walk knows, since two walks that know different
+ * closed roots can each answer truly.
  */
-const readContent = (
+const ownRootKeys = new WeakMap<object, object>()
+
+const NO_ROOTS = {}
+
+const toOwnRootKey = (roots: ShadowRoots) => {
+  const known = ownRootKeys.get(roots ?? NO_ROOTS)
+
+  if (known) {
+    return known
+  }
+
+  const key = {}
+
+  ownRootKeys.set(roots ?? NO_ROOTS, key)
+
+  return key
+}
+
+/**
+ * An element's own `aria-label` or `title`, logged as a source, or
+ * `""` for an HTML slot: a slot has no role, so no name of its own, on
+ * any path that names it; what it renders is its text.
+ */
+const readOwnAttribute = (
+  sources: Sources,
+  element: Element,
+  name: "aria-label" | "title",
+) => {
+  if (getIsHtmlSlot(element)) {
+    return ""
+  }
+
+  addAttribute(sources, element, name)
+
+  return element.getAttribute(name) ?? ""
+}
+
+/**
+ * The first half of reading a node: a text node, an element whose
+ * content gives nothing, or a line break is a piece now; any other
+ * element is a frame whose children are read next.
+ */
+const enterContent = (
   node: Node,
   walk: Walk,
   isRoot: boolean,
   depth: number,
-): Piece => {
+): ContentFrame | Piece => {
+  // An excluded element gives nothing, before anything else is
+  // decided, so a limit below it never makes the name hidden.
+  if (getIsElement(node) && walk.excluded.includes(node)) {
+    return { hidden: "", shown: "" }
+  }
+
+  // Deeper than the limit: this branch alone gives nothing, and the
+  // name counts as hidden. Its siblings are still read, and no text of
+  // it is kept, so nothing else is withheld for it.
   if (depth > DEPTH_LIMIT) {
+    walk.sources.hasHiddenText = true
+
     return { hidden: "", shown: "" }
   }
 
@@ -552,8 +638,10 @@ const readContent = (
 
   if (
     !getIsElement(node) ||
-    node === walk.excluded ||
-    SKIPPED_ELEMENTS.has(node.localName)
+    SKIPPED_ELEMENTS.has(node.localName) ||
+    // An SVG `<desc>` describes its element, and names nothing, unless
+    // a name points at it.
+    (!isRoot && getIsSvgDescription(node))
   ) {
     return { hidden: "", shown: "" }
   }
@@ -565,9 +653,10 @@ const readContent = (
     return giveIfShown(node, " ", walk)
   }
 
-  // A descendant's own label stands for its content.
+  // A descendant's own label stands for its content. A slot has no
+  // role, so it has no label of its own: what it renders is its text.
   const ownLabel =
-    isRoot || walk.isTextOnly
+    isRoot || walk.isTextOnly || getIsHtmlSlot(node)
       ? null
       : getHasText(node.getAttribute("aria-label"))
         ? "aria-label"
@@ -615,26 +704,52 @@ const readContent = (
 
   const root = getOwnRoot(node, walk.exposure.roots)
 
-  const assigned =
-    node.localName === "slot"
-      ? (node as HTMLSlotElement).assignedNodes({
-          flatten: true,
-        })
-      : []
-
-  // What renders: a shadow root's tree, a slot's assigned nodes or
-  // its fallback, or the children.
-  const children =
-    assigned.length > 0
-      ? assigned
-      : Array.from((root ?? node).childNodes)
-
-  const content = joinPieces(
-    children.map((child) =>
-      readContent(child, childWalk, false, depth + 1),
-    ),
-    "",
+  // Which tree the element renders is checked again at the end of the
+  // read: a shadow root attached to it during the read renders other
+  // content, so the read runs again.
+  samplePage(
+    node,
+    toOwnRootKey(walk.exposure.roots),
+    root,
+    () => getOwnRoot(node, walk.exposure.roots) !== root,
   )
+
+  // A slot in a shadow tree renders its assigned nodes, one level, or
+  // its fallback when none is assigned. A slot among them is read in
+  // turn, as an element: it is skipped when excluded, before anything
+  // it forwards is read; its display sets words apart; and its marks
+  // are in the chain of each node it forwards (see `withAncestorRoots`).
+  const assigned = getIsShadowSlot(node)
+    ? node.assignedNodes()
+    : []
+
+  return {
+    childWalk,
+    // What renders: a shadow root's tree, a slot's assigned nodes or
+    // its fallback, or the children.
+    children:
+      assigned.length > 0
+        ? assigned
+        : Array.from((root ?? node).childNodes),
+    depth,
+    display,
+    index: 0,
+    isUndisplayed,
+    labelled,
+    pieces: [],
+    walk,
+  }
+}
+
+/** The second half of reading an element, once each child is read. */
+const leaveContent = ({
+  display,
+  isUndisplayed,
+  labelled,
+  pieces,
+  walk,
+}: ContentFrame): Piece => {
+  const content = joinPieces(pieces, "")
 
   // A labelled element's attribute and its rendered text are two
   // phrases, and the page can repeat either: each is kept on its own,
@@ -681,6 +796,69 @@ const readContent = (
   }
 }
 
+/**
+ * The shown text of a node's rendered content. Pieces join as they
+ * render: an element that is not inline is set apart by spaces, as a
+ * browser's name computation does. The walk keeps its own stack, in
+ * the order a recursive walk would read and log each node, so no
+ * depth of content exhausts the call stack; `DEPTH_LIMIT` bounds it.
+ */
+const readContent = (
+  node: Node,
+  walk: Walk,
+  isRoot: boolean,
+  depth: number,
+): Piece => {
+  const first = enterContent(node, walk, isRoot, depth)
+
+  if (!("children" in first)) {
+    return first
+  }
+
+  const stack: ContentFrame[] = [first]
+
+  for (;;) {
+    const frame = stack.at(-1)
+
+    if (!frame) {
+      throw new Error("The content walk lost its frame.")
+    }
+
+    const child = frame.children[frame.index]
+
+    if (child !== undefined) {
+      frame.index += 1
+
+      const entered = enterContent(
+        child,
+        frame.childWalk,
+        false,
+        frame.depth + 1,
+      )
+
+      if ("children" in entered) {
+        stack.push(entered)
+      } else {
+        frame.pieces.push(entered)
+      }
+
+      continue
+    }
+
+    stack.pop()
+
+    const piece = leaveContent(frame)
+
+    const parent = stack.at(-1)
+
+    if (!parent) {
+      return piece
+    }
+
+    parent.pieces.push(piece)
+  }
+}
+
 const normalize = (text: string) =>
   text.replace(/\s+/g, " ").trim()
 
@@ -702,6 +880,13 @@ type Naming = {
    */
   control?: Element
   element: Element
+  /**
+   * An element inside `element` that the name leaves out whole, by
+   * identity: no source in it or under it is read, so none of its text
+   * is shown, counts as hidden, or is checked again at the end of the
+   * read.
+   */
+  excluded?: Element
   /** The label elements the element's own component tracks for it. */
   labelParts: readonly Element[]
   roots: ShadowRoots
@@ -775,25 +960,47 @@ const getIsOwnTarget = (
   listLabels(element).includes(target) ||
   getIsInside(target, element, roots)
 
-/** The elements the element's `aria-labelledby` names, in order. */
-const listTargets = (element: Element) =>
-  (element.getAttribute("aria-labelledby") ?? "")
+/**
+ * Whether `source` is the excluded element or under it, in the composed
+ * tree: a source the name never reads.
+ */
+const getIsExcluded = (
+  source: Element,
+  { excluded, roots }: Naming,
+) =>
+  excluded !== undefined &&
+  getIsInside(source, excluded, roots)
+
+/**
+ * The elements the element's `aria-labelledby` names, in order, but
+ * none in the excluded element, which are never read.
+ */
+const listTargets = (naming: Naming) =>
+  (naming.element.getAttribute("aria-labelledby") ?? "")
     .split(/\s+/)
     .filter((id) => id !== "")
     .flatMap((id) => {
-      const target = findById(element, id)
+      const target = findById(naming.element, id)
 
-      return target ? [target] : []
+      return target && !getIsExcluded(target, naming)
+        ? [target]
+        : []
     })
+
+/** The element's `<label>` elements, but none in the excluded element. */
+const listOwnLabels = (naming: Naming) =>
+  listLabels(naming.element).filter(
+    (label) => !getIsExcluded(label, naming),
+  )
 
 /** A target's text: its `aria-label`, or else its content. */
 const readTarget = (target: Element, walk: Walk): Piece => {
   walk.sources.elements.add(target)
 
-  addAttribute(walk.sources, target, "aria-label")
-
-  const ownLabel = (
-    target.getAttribute("aria-label") ?? ""
+  const ownLabel = readOwnAttribute(
+    walk.sources,
+    target,
+    "aria-label",
   ).trim()
 
   return ownLabel
@@ -812,11 +1019,13 @@ const readTarget = (target: Element, walk: Walk): Piece => {
  * no source's privacy is decided.
  */
 const noteEachSource = (
-  { control, element, roots }: Naming,
+  naming: Naming,
   sources: Sources,
 ) => {
+  const { control, element, excluded, roots } = naming
+
   const walk: Walk = {
-    excluded: null,
+    excluded: excluded ? [excluded] : [],
     exposure: createExposure(control ?? element, roots),
     privacy: "none",
     sources,
@@ -828,27 +1037,25 @@ const noteEachSource = (
     takeShown(piece, sources)
   }
 
-  for (const target of listTargets(element)) {
+  for (const target of listTargets(naming)) {
     note(readTarget(target, walk))
   }
-
-  addAttribute(sources, element, "aria-label")
 
   note(
     giveIfShown(
       element,
-      element.getAttribute("aria-label") ?? "",
+      readOwnAttribute(sources, element, "aria-label"),
       walk,
     ),
   )
 
-  for (const label of listLabels(element)) {
+  for (const label of listOwnLabels(naming)) {
     sources.elements.add(label)
 
     note(
       readContent(
         label,
-        { ...walk, excluded: element },
+        { ...walk, excluded: [...walk.excluded, element] },
         true,
         0,
       ),
@@ -857,12 +1064,10 @@ const noteEachSource = (
 
   note(readContent(element, walk, true, 0))
 
-  addAttribute(sources, element, "title")
-
   note(
     giveIfShown(
       element,
-      element.getAttribute("title") ?? "",
+      readOwnAttribute(sources, element, "title"),
       walk,
     ),
   )
@@ -925,7 +1130,7 @@ const walkName = (
   const exposure = createExposure(control ?? element, roots)
 
   const walk: Walk = {
-    excluded: null,
+    excluded: naming.excluded ? [naming.excluded] : [],
     exposure,
     privacy: sources.isQuiet ? "none" : "own",
     sources,
@@ -982,7 +1187,7 @@ const walkName = (
 
   addAttribute(sources, element, "aria-labelledby")
 
-  const targets = listTargets(element)
+  const targets = listTargets(naming)
 
   if (targets.length > 0) {
     if (
@@ -1027,15 +1232,13 @@ const walkName = (
     }
   }
 
-  addAttribute(sources, element, "aria-label")
-
   // The control's own label is a source like any other: a control in
   // a hidden region, or one no slot renders, gives no name.
   const ariaLabel = normalize(
     takeShown(
       giveIfShown(
         element,
-        element.getAttribute("aria-label") ?? "",
+        readOwnAttribute(sources, element, "aria-label"),
         walk,
       ),
       sources,
@@ -1053,7 +1256,7 @@ const walkName = (
     }
   }
 
-  const labels = listLabels(element)
+  const labels = listOwnLabels(naming)
 
   if (labels.length > 0) {
     const provenance = { hasAttributeText: false }
@@ -1064,7 +1267,11 @@ const walkName = (
 
         return readContent(
           label,
-          { ...labelWalk, excluded: element, provenance },
+          {
+            ...labelWalk,
+            excluded: [...labelWalk.excluded, element],
+            provenance,
+          },
           true,
           0,
         )
@@ -1112,9 +1319,11 @@ const walkName = (
 
 /** An element's own `title`, when it is shown, logged as a source. */
 const readTitle = (element: Element, walk: Walk) => {
-  addAttribute(walk.sources, element, "title")
-
-  const title = element.getAttribute("title") ?? ""
+  const title = readOwnAttribute(
+    walk.sources,
+    element,
+    "title",
+  )
 
   return getHasText(title)
     ? normalize(
@@ -1145,15 +1354,29 @@ const toPartKey = createKeys()
 
 const toPartPageKey = createKeys()
 
-const toVariants = ({ control, labelParts }: Naming) =>
+/** A name read without one element, kept apart from the element's own. */
+const toExcludedKey = createKeys()
+
+const toExcludedPageKey = createKeys()
+
+const toVariants = ({
+  control,
+  excluded,
+  labelParts,
+}: Naming) =>
   control
     ? {
         name: toPartKey(control),
         page: toPartPageKey(control),
       }
-    : labelParts.length > 0
-      ? { name: "controlName", page: "controlPageName" }
-      : { name: "name", page: "pageName" }
+    : excluded
+      ? {
+          name: toExcludedKey(excluded),
+          page: toExcludedPageKey(excluded),
+        }
+      : labelParts.length > 0
+        ? { name: "controlName", page: "controlPageName" }
+        : { name: "name", page: "pageName" }
 
 /**
  * Logs a name and every source it was built from, so the end of the
@@ -1303,6 +1526,32 @@ const readName = (naming: Naming): AgentName => {
   return name
 }
 
+/** The key `readRootsFor` logs each element's roots under. */
+const ANCESTOR_ROOTS = {}
+
+/**
+ * The roots a read of `elements` uses: the read's own, and each shadow
+ * root above every element, closed ones included. Each element's roots
+ * are logged, so the end of the read checks that it sits in the same
+ * ones: an element moved into another closed root during the read is
+ * read again, with that root's slots and marks, and never judged by
+ * the roots it left.
+ */
+const readRootsFor = (...elements: readonly Element[]) => {
+  for (const element of elements) {
+    const key = toRootsKey(listAncestorRoots(element))
+
+    samplePage(
+      element,
+      ANCESTOR_ROOTS,
+      key,
+      () => toRootsKey(listAncestorRoots(element)) !== key,
+    )
+  }
+
+  return withAncestorRoots(getReadRoots(), ...elements)
+}
+
 const getIsDomElement = (
   value: unknown,
 ): value is Element =>
@@ -1314,17 +1563,35 @@ const getIsDomElement = (
  * text was left out. Anything that is not a DOM element has no name,
  * and counts as hidden. Inside a read, it uses the read's closed roots,
  * logs every source, and the read checks each one again at its end.
+ * `excluding`, a DOM element strictly inside `element` in the composed
+ * tree, is left out of it whole: no source that is it or under it is
+ * read, whether the name reaches it through `element`'s content, an
+ * `aria-labelledby` target, or a `<label>`. Anything else excludes
+ * nothing, so the name is read as without it.
  */
 export const readNameFromDom = (
   element: Element,
-): AgentName =>
-  getIsDomElement(element)
-    ? readName({
-        element,
-        labelParts: [],
-        roots: getReadRoots(),
-      })
-    : UNKNOWN_NAME
+  excluding?: Element,
+): AgentName => {
+  if (!getIsDomElement(element)) {
+    return UNKNOWN_NAME
+  }
+
+  const roots = readRootsFor(element)
+
+  const isExcluding =
+    excluding !== undefined &&
+    getIsDomElement(excluding) &&
+    excluding !== element &&
+    getIsInside(excluding, element, roots)
+
+  return readName({
+    element,
+    ...(isExcluding ? { excluded: excluding } : {}),
+    labelParts: [],
+    roots,
+  })
+}
 
 /**
  * A control's own text, for a control the seam tracks: its name, read
@@ -1346,7 +1613,7 @@ export const readControlText = (
     return UNKNOWN_NAME
   }
 
-  const roots = getReadRoots()
+  const roots = readRootsFor(control, source)
 
   if (source === control) {
     return readName({
@@ -1400,7 +1667,7 @@ const readPart = (
     const piece = readContent(
       part,
       {
-        excluded: null,
+        excluded: [],
         exposure,
         isTextOnly: true,
         privacy: "own",
@@ -1471,7 +1738,7 @@ const collectFragments = (
   const piece = readContent(
     element,
     {
-      excluded: null,
+      excluded: [],
       exposure: createExposure(element, roots),
       isAllPrivate: isAll,
       isEveryFragment: true,
@@ -1515,7 +1782,7 @@ const keepFragments = (
     return
   }
 
-  const roots = getReadRoots()
+  const roots = readRootsFor(element)
 
   const sources = createSources()
 

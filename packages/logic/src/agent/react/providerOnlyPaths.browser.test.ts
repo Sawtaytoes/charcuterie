@@ -31,13 +31,16 @@ import type {
   AgentSnapshotEntry,
 } from "../types.ts"
 import {
+  AgentCompositeScope,
   AgentOwnedPlaceScope,
   AgentRegistryProvider,
   requireAgentElement,
   trackAgentElement,
   useAgentEntry,
   useBuiltAgentEntry,
+  useBuiltAgentEntryInComposite,
   useBuiltAgentEntryNode,
+  useBuiltAgentEntryNodeInComposite,
 } from "./index.ts"
 
 ;(
@@ -155,6 +158,117 @@ test("inside a provider, a builder registers the latest render's descriptor, und
 
   await view.unmount()
 })
+
+/** Each builder's `arguments.length`, by the hook that called it. */
+const argumentCounts: Record<string, number[]> = {}
+
+const recordArguments = (hook: string, count: number) => {
+  argumentCounts[hook] = [
+    ...(argumentCounts[hook] ?? []),
+    count,
+  ]
+}
+
+/** A descriptor for a probe named `label`. */
+const toProbe = (label: string): AgentEntryDescriptor => ({
+  component: "Fake",
+  kind: "button",
+  label,
+  ownership: "dom",
+})
+
+/**
+ * Builders written as `function`s, as 2.17.0 allowed, each recording
+ * how many arguments it was given, and the composite's kind, when an
+ * `InComposite` builder is given one.
+ */
+const ArgumentProbe = () => {
+  useBuiltAgentEntry(function build() {
+    // biome-ignore lint/complexity/noArguments: the test reads them.
+    recordArguments("entry", arguments.length)
+
+    return toProbe("Entry")
+  })
+
+  useBuiltAgentEntryNode(function build() {
+    // biome-ignore lint/complexity/noArguments: the test reads them.
+    recordArguments("node", arguments.length)
+
+    return toProbe("Node")
+  })
+
+  useBuiltAgentEntryInComposite((composite) => {
+    recordArguments(
+      "inComposite",
+      composite === null ? -1 : 1,
+    )
+
+    return toProbe("In composite")
+  })
+
+  useBuiltAgentEntryNodeInComposite((composite) => {
+    recordArguments(
+      "nodeInComposite",
+      composite === null ? -1 : 1,
+    )
+
+    return toProbe("Node in composite")
+  })
+
+  return null
+}
+
+test.each([
+  { case: "on its own", isInComposite: false },
+  { case: "inside a composite", isInComposite: true },
+])(
+  "$case, useBuiltAgentEntry and useBuiltAgentEntryNode call a builder with no argument, as in 2.17.0, and the InComposite hooks give it the composite, or null",
+  async ({ isInComposite }) => {
+    for (const key of Object.keys(argumentCounts)) {
+      delete argumentCounts[key]
+    }
+
+    const anchor = document.body.appendChild(
+      document.createElement("span"),
+    )
+
+    anchor.textContent = "Composite"
+
+    const probe = createElement(ArgumentProbe)
+
+    const view = await render(
+      createElement(
+        AgentRegistryProvider,
+        { registry: createAgentRegistry() },
+        isInComposite
+          ? createElement(
+              AgentCompositeScope,
+              {
+                descriptor: {
+                  ...toProbe("Composite"),
+                  getElement: () => anchor,
+                },
+              },
+              probe,
+            )
+          : probe,
+      ),
+    )
+
+    const composite = isInComposite ? 1 : -1
+
+    expect(argumentCounts).toEqual({
+      entry: [0],
+      inComposite: [composite],
+      node: [0],
+      nodeInComposite: [composite],
+    })
+
+    await view.unmount()
+
+    anchor.remove()
+  },
+)
 
 /** How many times the callable descriptor below was called. */
 const calls = { count: 0 }

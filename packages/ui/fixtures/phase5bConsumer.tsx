@@ -82,6 +82,8 @@ export const areControlHooksExact: [
       build: () => AgentControl | null,
     ) => Ref<ControlElement> | undefined
   >,
+  // Phase 5c adds the optional `hasParts`: a 2.17.0 call, with four
+  // arguments, compiles and behaves as before.
   IsExact<
     typeof useNativeAgentControl,
     <ControlElement extends Element>(
@@ -89,6 +91,7 @@ export const areControlHooksExact: [
       component: string,
       control: unknown,
       slotProps: object,
+      hasParts?: boolean,
     ) => Ref<ControlElement> | undefined
   >,
   IsExact<

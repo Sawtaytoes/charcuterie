@@ -21,11 +21,13 @@ import { expect, test } from "vitest"
 import { Accordion } from "./Accordion/Accordion.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
+import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import type { FieldProps } from "./Field/Field.tsx"
 import { Field } from "./Field/Field.tsx"
 import type { IconButtonProps } from "./IconButton/IconButton.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
+import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
 import { UnstyledLink } from "./RouterLink/UnstyledLink.tsx"
 import { SegmentedControl } from "./SegmentedControl/SegmentedControl.tsx"
@@ -187,6 +189,70 @@ test("inside a provider, the development server renderer renders the DOM-owned c
   ]) {
     expect(html).toContain(text)
   }
+
+  expect(ref.current).toBeNull()
+
+  expect(createAgentBridge(registry).snapshot()).toEqual([])
+})
+
+test("inside a provider, the development server renderer renders phase 5c's Picker and CatalogPicker, and nothing registers or reaches a ref", () => {
+  expect(process.env.NODE_ENV).not.toBe("production")
+
+  const registry = createAgentRegistry()
+
+  const ref = createRef<HTMLButtonElement>()
+
+  const html = renderToString(
+    createElement(
+      AgentRegistryProvider,
+      { registry },
+      createElement(Picker, {
+        label: "Region",
+        onChange: () => undefined,
+        options: [
+          { label: "Atlas", value: "atlas" },
+          { label: "Beta", value: "beta" },
+        ],
+        ref,
+        value: "atlas",
+      }),
+      // A field lends a picker its parts: on a server, nothing either.
+      createElement(
+        Field,
+        {
+          description: "Where it ships",
+          error: "Required",
+          label: "Depot",
+        } as FieldProps,
+        createElement(Picker, {
+          label: "Depot",
+          onChange: () => undefined,
+          options: [{ label: "North", value: "north" }],
+          value: "north",
+        }),
+      ),
+      createElement(CatalogPicker, {
+        groups: [{ id: "one", label: "Provider One" }],
+        items: [
+          {
+            groupId: "one",
+            label: "Gamma",
+            value: "gamma",
+          },
+        ],
+        label: "Model",
+        onChange: () => undefined,
+        ref,
+        value: "gamma",
+      }),
+    ),
+  )
+
+  expect(html).toContain("Atlas")
+
+  expect(html).toContain("Gamma")
+
+  expect(html).toContain("Where it ships")
 
   expect(ref.current).toBeNull()
 

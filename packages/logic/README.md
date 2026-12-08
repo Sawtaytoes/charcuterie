@@ -391,7 +391,12 @@ const bridge = createAgentBridge(registry)
   descriptor, even one that is a function. **`useBuiltAgentEntry(build)`** and
   **`useBuiltAgentEntryNode(build)`** take a function that returns the descriptor: a
   provider calls it once a render, and with no provider nothing does, so a component
-  outside one builds no descriptor.
+  outside one builds no descriptor, and it is called with no argument.
+  **`useBuiltAgentEntryInComposite(build)`** and
+  **`useBuiltAgentEntryNodeInComposite(build)`** call it with the `AgentCompositeScope`
+  the entry is part of, an `AgentComposite`, or `null`: its `getKind()` reads the
+  composite's own `kind`, once a read pass, and `outer` is the composite it is nested in,
+  so a part can choose what it gives, as `Picker` does.
 - **`trackAgentElement(node, instanceId, key)`** is a ref callback that holds an element a
   component renders, by ref, under its entry's node, and **`requireAgentElement`** reads it
   back in a descriptor callback, or throws. Use them only inside a provider, where
@@ -429,7 +434,8 @@ const bridge = createAgentBridge(registry)
   calls it once, before any other callback, and every mark and name in the read uses
   what it returns. It must return the roots as they are when it is called, and throw
   when it cannot tell: a throw withholds everything in the region, and a stale list
-  exposes it.
+  exposes it. A read cannot see a closed root that one of its own callbacks attaches;
+  callbacks must not attach shadow roots.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
 - **`readAgentName(element)`** reads a control's name from the DOM:
@@ -445,7 +451,12 @@ const bridge = createAgentBridge(registry)
   under it has a hidden name. A computed `visibility` other than `visible` always hides a
   source, an SVG `visibility` attribute and an `<iframe>`'s own `visibility` included, so **a custom panel that closes with
   `visibility: hidden` has its DOM-derived names withheld until it opens. Close a
-  custom panel with `hidden` instead.** A control that is not in the document, sits in
+  custom panel with `hidden` instead.** Text in a `content-visibility: auto` region shows
+  only while the browser lays out the region's content, which an element with a box in
+  the region says through `checkVisibility`. **In a `content-visibility: auto` region,
+  put the label inside an element, for example
+  `<li style="content-visibility:auto"><span>Label</span></li>`. A region that holds
+  only text has no element the bridge can ask, so its text is hidden.** A control that is not in the document, sits in
   a removed frame, does not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
   from outside, and its entry is left out. This is stricter than accessible-name
   rules, which let an `aria-labelledby` target name a control while hidden. It
@@ -459,10 +470,25 @@ const bridge = createAgentBridge(registry)
   now or read differently twice, throws the read away. The computation ships with the
   engine and is installed by `createAgentBridge`, so until a bridge exists the text is
   `""` and counts as hidden, and a page with no bridge does not pay for it.
+- **`readAgentNameExcluding(element, excluding)`** is `readAgentName`, with
+  `excluding`, an element strictly inside `element` in the composed tree, left out of
+  the name whole: none of its text is shown, none counts as hidden, and an
+  `aria-labelledby` target or `<label>` that is it or under it is dropped. It is for a
+  component's own decoration that Chromium leaves out of the name too, such as a
+  selected option's `aria-hidden` check mark. Any other `excluding` excludes nothing.
+  Call it only from a descriptor callback, as `readAgentName`.
+- **`readAgentMark(element, selectors)`** says whether `element`, or an element it
+  renders under in the composed tree, matches `selectors`, as the engine's own mark
+  checks read: across shadow roots, through slots, and up through a same-origin frame.
+  It is for a composite whose part sits outside its anchor, such as a portaled panel:
+  the part's own `data-agent-hidden` or `data-agent-secret` mark is not the anchor's.
+  Call it only from a descriptor callback. Until a bridge exists it returns `true`, so
+  a check such as `inert` fails closed.
 
 Outside `AgentRegistryProvider`, all of it is a no-op, and a server render registers
 nothing. The React kind hooks also return their core's `getState`. `@charcuterie/ui`'s
-`Tabs`, `SegmentedControl`, `RadioGroup`, and `Accordion` register through this seam.
+`Tabs`, `SegmentedControl`, `RadioGroup`, `Accordion`, `Picker`, `CatalogPicker`, and its
+DOM-owned controls register through this seam.
 Render the provider from the first render: adding or removing it above a component that
 is already mounted remounts the content its agent places own, such as a `Tabs` panel.
 
