@@ -25,7 +25,18 @@ jobs:
       contents: write
       id-token: write # OIDC trusted publishing + provenance; no npm token secret.
     steps:
+      # Build the commit CI tested, never master's current head. A
+      # `workflow_run` checkout without `ref:` takes whatever master is when
+      # the deploy starts, so a merge that lands during CI is published under
+      # the version the earlier commit named: `ui-v5.0.1` was tagged on the
+      # commit after the #485 version merge, and 5.0.1 shipped a change its
+      # CHANGELOG lists under 5.0.2. A manual run has no tested commit and
+      # builds the branch it was started on. Depth 2 gives the guard below
+      # the parent commit.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
       - uses: actions/setup-node@v6
         with:
           node-version: 26
@@ -84,6 +95,23 @@ jobs:
             if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
               echo "· ${name}@${version} already released (${tag}) — skipping."
               continue
+            fi
+
+            # After CI, publish a version only from the commit that set it,
+            # which is the Version Packages merge. CI runs finish out of
+            # order: if a later commit's CI finishes first, that commit still
+            # names the unreleased version, and publishing it would ship the
+            # later change under the earlier changelog. It skips, and the
+            # version merge's own deploy publishes. A manual run skips this
+            # check, because it is how a half-failed release is retried.
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+              # A package new in this commit has no parent version, so it publishes.
+              parent_json="$(git show "HEAD^:${dir}/package.json" 2>/dev/null || true)"
+              parent_version="$(PARENT_JSON="$parent_json" node -p 'try { JSON.parse(process.env.PARENT_JSON).version } catch { "" }')"
+              if [ "$parent_version" = "$version" ]; then
+                echo "· ${name}@${version} was not set by this commit — skipping; its version merge publishes it."
+                continue
+              fi
             fi
 
             echo "→ publishing ${name}@${version}"

@@ -141,6 +141,13 @@ Waiting longer does not help — measured 2026-09-18 on `#272`, which sat at zer
 for 21 minutes and ran to green in 7 as soon as it was approved. **Merging the release
 pull request is what ships the library**; a merged feature pull request publishes nothing.
 
+**After CI, only the release merge itself publishes.** `npm-package-deploy.yml` builds the
+commit CI tested, and it publishes a version only from the commit that set it. A later
+commit whose CI finishes first skips, so its code never ships under the earlier changelog.
+So if CI fails on the release merge, a later green commit does **not** publish it: re-run
+that merge's CI, or start **NPM Package Deploy** by hand (`workflow_dispatch`), which
+publishes whatever master's head names.
+
 ## House rules that bite
 
 - **A story's `title` is its place in the sidebar: `Components/<Group>/<Name>`.** The six
