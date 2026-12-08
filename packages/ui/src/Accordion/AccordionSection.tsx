@@ -4,13 +4,14 @@ import {
   readAgentName,
 } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 
 import { requireAgentPart } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
 import {
   toDisclosureMotionClass,
   usePresence,
+  watchAnimationSettled,
 } from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
 import type {
@@ -126,6 +127,29 @@ export const AccordionSection = ({
     setIsOpenSettled(false)
   }
 
+  const hasOpenClass =
+    hasToggled && !isCollapsing && !isOpenSettled
+
+  // The open class also comes off when the open does not run or is
+  // cancelled, because then no `animationend` comes: under reduced
+  // motion, in a browser without `interpolate-size`, and when reduced
+  // motion is turned on part-way.
+  useLayoutEffect(() => {
+    const panel = presenceRef.current
+
+    if (!hasOpenClass || panel === null || panel.hidden) {
+      return
+    }
+
+    return watchAnimationSettled(
+      panel,
+      "charcuterie-disclosure-in",
+      () => {
+        setIsOpenSettled(true)
+      },
+    )
+  }, [hasOpenClass, presenceRef])
+
   useEffect(() => {
     if (isDisabled) {
       return
@@ -212,8 +236,7 @@ export const AccordionSection = ({
         // that starts open does not animate open on page load.
         className={toClassName(
           "text-content-secondary text-sm",
-          hasToggled &&
-            (isCollapsing || !isOpenSettled) &&
+          (hasOpenClass || (hasToggled && isCollapsing)) &&
             toDisclosureMotionClass(isCollapsing),
         )}
         // `hidden` rather than unmounting, matching `Tabs`. A panel
