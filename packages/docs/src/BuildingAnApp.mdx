@@ -342,7 +342,8 @@ const { entries } = useListMotion({ items: purchases, getKey: (p) => p.id })
   ))}
 </AdaptiveGrid>
 
-// A value an action changes: it pops once per change.
+// A value an action changes: it pops once per change. Spread all of it:
+// the `ref` lets the hook settle a pop that reduced motion stops.
 const changeMotion = useValueChangeMotion(balance)
 
 <div

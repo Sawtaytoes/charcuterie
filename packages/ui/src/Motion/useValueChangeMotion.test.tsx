@@ -9,6 +9,7 @@ import {
   finishMotion,
   HELD_MOTION,
 } from "../motion.testHelpers.ts"
+import { emulateReducedMotion } from "../reducedMotion.testHelpers.ts"
 import { useValueChangeMotion } from "./useValueChangeMotion.ts"
 
 /**
@@ -28,7 +29,9 @@ beforeEach(() => {
   frozenStyle?.remove()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await emulateReducedMotion(false)
+
   for (const { host, root } of mounted.splice(0)) {
     root.unmount()
 
@@ -127,6 +130,155 @@ test("the pop class comes off when the pop ends", async () => {
   expect(output).toHaveClass("charcuterie-value-changed")
 
   finishMotion(output)
+
+  await waitFor(() => {
+    expect(output.className).toBe("")
+  })
+})
+
+/** Two frames: long enough for a cancel the browser queued to arrive. */
+const nextFrames = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+  })
+
+test("under reduced motion, a pop that does not run is settled at once, and turning reduced motion off does not replay it", async () => {
+  await emulateReducedMotion(true)
+
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  await userEvent.click(button)
+
+  // No animation runs for the class, so no `animationend` will come.
+  expect(output.className).toBe("")
+
+  await emulateReducedMotion(false)
+
+  await nextFrames()
+
+  expect(output.className).toBe("")
+  expect(output.getAnimations()).toHaveLength(0)
+})
+
+test("a pop that reduced motion cancels part-way is settled", async () => {
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  await userEvent.click(button)
+
+  // Started, so the browser sends `animationcancel`, not
+  // `animationend`, when it stops.
+  await nextFrames()
+
+  expect(output).toHaveClass("charcuterie-value-changed")
+  expect(output.getAnimations()).toHaveLength(1)
+
+  await emulateReducedMotion(true)
+
+  await waitFor(() => {
+    expect(output.className).toBe("")
+  })
+
+  await emulateReducedMotion(false)
+
+  await nextFrames()
+
+  expect(output.getAnimations()).toHaveLength(0)
+})
+
+test("a pop cancelled before its first frame is settled, though the browser sends no event for it", async () => {
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  await userEvent.click(button)
+
+  expect(output).toHaveClass("charcuterie-value-changed")
+
+  // Hidden in the same frame as the change, so the pop is cancelled
+  // before it starts. Chromium sends no `animationcancel` for that.
+  output.style.display = "none"
+
+  output.getBoundingClientRect()
+
+  await waitFor(() => {
+    expect(output.className).toBe("")
+  })
+
+  // Shown again, the value does not pop for the old change.
+  output.style.display = ""
+
+  output.getBoundingClientRect()
+
+  expect(output.getAnimations()).toHaveLength(0)
+})
+
+test("a value that changes while its element is hidden does not pop when it is shown", async () => {
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  output.style.display = "none"
+
+  await userEvent.click(button)
+
+  // Hidden elements run no animation, so none would end.
+  expect(output.className).toBe("")
+
+  output.style.display = ""
+
+  output.getBoundingClientRect()
+
+  expect(output.getAnimations()).toHaveLength(0)
+})
+
+test("a change during a pop keeps its own pop when the browser cancels the one before it", async () => {
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  await userEvent.click(button)
+
+  await nextFrames()
+
+  expect(output).toHaveClass("charcuterie-value-changed")
+
+  // Swapping the class cancels the first pop as the second starts.
+  await userEvent.click(button)
+
+  await nextFrames()
+
+  expect(output).toHaveClass(
+    "charcuterie-value-changed-again",
+  )
+  expect(
+    output
+      .getAnimations()
+      .map(
+        (animation) =>
+          (animation as CSSAnimation).animationName,
+      ),
+  ).toEqual(["charcuterie-value-pop-again"])
+})
+
+test("with motion frozen, the pop class comes off", async () => {
+  // The suite's own freeze, put back: every animation is `0s`.
+  if (frozenStyle !== null) {
+    document.head.append(frozenStyle)
+  }
+
+  const { button, output } = await mountBalance()
+
+  await userEvent.click(button)
+
+  await userEvent.click(button)
 
   await waitFor(() => {
     expect(output.className).toBe("")
