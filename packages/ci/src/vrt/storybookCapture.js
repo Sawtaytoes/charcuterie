@@ -38,6 +38,10 @@
  *                         preview stamps once the scheme lands; waited for
  *   --viewport <WxH>      page size             VRT_VIEWPORT (default 1280x800)
  *   --concurrency <n>     parallel pages        VRT_CONCURRENCY (default 4)
+ *   --shots-per-page <n>  shots before a page   VRT_SHOTS_PER_PAGE (default 25;
+ *                         is replaced by a      0 turns it off; a)
+ *                         fresh one             crashed page is still
+ *                                               replaced)
  *   --include <ids>       id substrings/globs   VRT_INCLUDE
  *   --exclude <ids>       id substrings/globs   VRT_EXCLUDE
  *   --limit <n>           stories per Storybook VRT_LIMIT (dry runs)
@@ -67,6 +71,7 @@ import {
   chooseSharedMemory,
   readAvailableSharedMemory,
 } from "./sharedMemory.js"
+import { drainShots } from "./shotPool.js"
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -219,7 +224,8 @@ export const captureStorybooks = async (argv, env) => {
 
   console.log(
     `[vrt] ${shots.length} shots, ${options.schemes.length} scheme pass(es), ` +
-      `viewport ${options.viewport.width}x${options.viewport.height}, concurrency ${options.concurrency}`,
+      `viewport ${options.viewport.width}x${options.viewport.height}, concurrency ${options.concurrency}, ` +
+      `${options.shotsPerPage > 0 ? `a fresh page every ${options.shotsPerPage} shots` : "one page per worker"}`,
   )
 
   if (shots.length === 0) {
@@ -230,18 +236,6 @@ export const captureStorybooks = async (argv, env) => {
       "No stories matched. Check the Storybook build and the include/exclude filters.",
     )
   }
-
-  const servers = new Map(
-    await Promise.all(
-      options.sources.map(
-        async (source) =>
-          /** @type {const} */ ([
-            source.staticDir,
-            await serveStatic(source.staticDir),
-          ]),
-      ),
-    ),
-  )
 
   // Imported here rather than at the top so the pure modules and their
   // tests never need a browser installed.
@@ -262,13 +256,55 @@ export const captureStorybooks = async (argv, env) => {
 
   console.log(sharedMemory.message)
 
-  const browser = await chromium.launch({
-    chromiumSandbox: false,
-    ignoreDefaultArgs: sharedMemory.ignoreDefaultArgs,
-  })
+  // From here on, everything that is opened is closed again on every
+  // path. A listening server keeps Node alive, so one left open would stop
+  // a failed capture from exiting.
+  // One server per directory: two prefixes may name the same Storybook,
+  // and a second server under the same key would never be closed.
+  const servers = new Map(
+    await Promise.all(
+      [
+        ...new Set(
+          options.sources.map((source) => source.staticDir),
+        ),
+      ].map(
+        async (staticDir) =>
+          /** @type {const} */ ([
+            staticDir,
+            await serveStatic(staticDir),
+          ]),
+      ),
+    ),
+  )
 
-  /** @type {{ fileName: string, message: string }[]} */
-  const failures = []
+  const closeServers = () => {
+    for (const server of servers.values()) {
+      server.close()
+    }
+  }
+
+  const browser = await chromium
+    .launch({
+      chromiumSandbox: false,
+      ignoreDefaultArgs: sharedMemory.ignoreDefaultArgs,
+    })
+    .catch((error) => {
+      closeServers()
+
+      throw error
+    })
+
+  // A failure to close the browser is reported, never thrown: it would
+  // replace the error that brought the run here, and skip the servers.
+  const closeEverything = async () => {
+    await browser.close().catch((error) => {
+      console.warn(
+        `[vrt] closing the browser failed: ${String(error).split("\n")[0]}`,
+      )
+    })
+
+    closeServers()
+  }
 
   /**
    * @param {import("playwright").Page} page
@@ -368,50 +404,44 @@ export const captureStorybooks = async (argv, env) => {
         viewport: options.viewport,
       }),
     ),
-  )
+  ).catch(async (error) => {
+    await closeEverything()
 
-  let cursor = 0
+    throw error
+  })
 
   /**
-   * @param {import("playwright").BrowserContext} context
+   * @param {number} workerIndex
+   * @returns {Promise<import("./shotPool.js").PageLease<import("playwright").Page>>}
    */
-  const worker = async (context) => {
-    const page = await context.newPage()
+  const openPage = async (workerIndex) => {
+    const page = await contexts[workerIndex].newPage()
+    let hasCrashed = false
 
-    while (cursor < shots.length) {
-      const shot = shots[cursor]
+    page.on("crash", () => {
+      hasCrashed = true
+    })
 
-      cursor += 1
-
-      try {
-        await capture(page, shot)
-      } catch (error) {
-        const message = String(error).split("\n")[0]
-
-        failures.push({ fileName: shot.fileName, message })
-        console.warn(
-          `[vrt] FAILED ${shot.fileName}: ${message}`,
-        )
-      }
-    }
-
-    await page.close()
-  }
-
-  try {
-    await Promise.all(
-      contexts.map((context) => worker(context)),
-    )
-  } finally {
-    await browser.close()
-
-    for (const server of servers.values()) {
-      server.close()
+    return {
+      close: () => page.close(),
+      isUsable: () => !hasCrashed && !page.isClosed(),
+      page,
     }
   }
+
+  const { failures, pagesOpened } = await drainShots({
+    capture,
+    onFailure: ({ fileName, message }) => {
+      console.warn(`[vrt] FAILED ${fileName}: ${message}`)
+    },
+    openPage,
+    shots,
+    shotsPerPage: options.shotsPerPage,
+    workerCount: contexts.length,
+  }).finally(closeEverything)
 
   console.log(
-    `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${actualDir}`,
+    `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${actualDir} with ${pagesOpened} page(s)`,
   )
 
   return { failures, shots }

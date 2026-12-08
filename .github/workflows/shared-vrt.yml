@@ -117,6 +117,15 @@ on:
         type: number
         required: false
         default: 4
+      storybookShotsPerPage:
+        description: >-
+          Shots a page takes before it is closed and a fresh one opened, so
+          a reused renderer cannot grow past the runner's memory. Empty
+          uses the capture's default (25); `"0"` turns the scheduled
+          replacement off. A page that crashed is replaced either way.
+        type: string
+        required: false
+        default: ""
       storybookInclude:
         description: "Story-id substrings or `*` globs to keep, space- or comma-separated. Empty keeps all."
         type: string
@@ -379,6 +388,7 @@ jobs:
           VRT_SCHEME_ATTRIBUTE: ${{ inputs.storybookSchemeAttribute }}
           VRT_VIEWPORT: ${{ inputs.storybookViewport }}
           VRT_CONCURRENCY: ${{ inputs.storybookConcurrency }}
+          VRT_SHOTS_PER_PAGE: ${{ inputs.storybookShotsPerPage }}
           VRT_INCLUDE: ${{ inputs.storybookInclude }}
           VRT_EXCLUDE: ${{ inputs.storybookExclude }}
         run: PLAYWRIGHT_BROWSERS_PATH="$VRT_BROWSERS_PATH" node "$VRT_TOOLS/storybookCapture.js"
