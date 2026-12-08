@@ -375,11 +375,11 @@ export const findReturnFocusTarget = ({
     return container
   }
 
-  // An opener in a toast is where the user was, as an opener on the
-  // page behind the modals is not.
+  // Not an opener in a toast: a toast leaves on its own timer, and
+  // focus left there would fall out of the stack when it goes.
   if (
     isReturnable(opener, panel) &&
-    (scope.contains(opener) || isInToast(opener))
+    scope.contains(opener)
   ) {
     return opener
   }
@@ -471,6 +471,10 @@ export const restoreLostFocus = ({
         isAllowed(element),
     )
 
+  // An opener in a toast is where the user was. On a stack, the
+  // return target is chosen inside the stack instead
+  // (`findReturnFocusTarget`), so focus is not left there when the
+  // toast leaves on its own timer; this is reached when there is none.
   focusFirstThatTakes(opener.ownerDocument, [
     isReturnable(opener, panel) &&
     (isAllowed(opener) || isInToast(opener))

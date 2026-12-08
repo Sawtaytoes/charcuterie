@@ -1156,13 +1156,15 @@ export const DetailsFromChartLink = (): ReactNode => {
  * beside it. `isRemoved` renders the editor only while it is open, so
  * Cancel removes it from the page rather than closing it.
  * `hasToastOpener` adds a toast whose "Edit from toast" also opens
- * the editor.
+ * the editor. `hasProvider` puts both modals on a stack after all.
  */
 export const UnstackedModals = ({
+  hasProvider = false,
   hasToastOpener = false,
   isNested = false,
   isRemoved = false,
 }: {
+  hasProvider?: boolean
   hasToastOpener?: boolean
   isNested?: boolean
   isRemoved?: boolean
@@ -1192,7 +1194,7 @@ export const UnstackedModals = ({
       </Modal>
     )
 
-  return (
+  const content = (
     <>
       <button
         onClick={() => {
@@ -1249,6 +1251,12 @@ export const UnstackedModals = ({
 
       {isNested ? null : editor}
     </>
+  )
+
+  return hasProvider ? (
+    <OverlayStackProvider>{content}</OverlayStackProvider>
+  ) : (
+    content
   )
 }
 

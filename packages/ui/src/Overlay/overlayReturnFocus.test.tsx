@@ -992,6 +992,40 @@ test("without a stack provider, a modal opened from a toast returns focus to the
   expect(focusLog).toEqual(["Edit from toast"])
 })
 
+test("on a stack, a modal opened from a toast returns focus into the modal left open, not to the toast", async () => {
+  mount(<UnstackedModals hasProvider hasToastOpener />)
+
+  await waitFor(() => {
+    expect(getButton("Open list")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open list"))
+
+  await waitFor(() => {
+    expect(getButton("First in list")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Edit from toast"))
+
+  await waitFor(() => {
+    expect(getButton("Cancel")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  // The toast leaves on its own timer, and focus left on it would
+  // fall to the page while the list is still open.
+  await waitFor(() => {
+    expect(getButton("First in list")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(focusLog).toEqual(["First in list"])
+})
+
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)
 
