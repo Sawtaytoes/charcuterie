@@ -19,6 +19,7 @@ import type { PickerAgentLink } from "../pickerAgent.ts"
 import {
   describePicker,
   readPickerAgentLink,
+  toPickerPart,
   withAgentRef,
 } from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
@@ -227,22 +228,25 @@ export const Picker = ({
   // Made only inside a provider, where the seam calls the builder.
   let agentLink: PickerAgentLink | null = null
 
-  useBuiltAgentEntry(() => {
+  useBuiltAgentEntry((composite) => {
     agentLink = readPickerAgentLink(getState)
 
-    return describePicker({
-      chosen: currentOption && {
-        isDisabled: currentOption.isDisabled,
-        isTextAbsent: !hasTriggerContent,
-        value: currentOption.value,
-      },
-      component: "Picker",
-      isOpen,
-      label,
-      link: agentLink,
-      members: options,
-      value,
-    })
+    return toPickerPart(
+      describePicker({
+        chosen: currentOption && {
+          isDisabled: currentOption.isDisabled,
+          isTextAbsent: !hasTriggerContent,
+          value: currentOption.value,
+        },
+        component: "Picker",
+        isOpen,
+        label,
+        link: agentLink,
+        members: options,
+        value,
+      }),
+      composite,
+    )
   })
 
   const link = agentLink as PickerAgentLink | null

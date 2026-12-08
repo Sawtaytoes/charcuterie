@@ -1,6 +1,7 @@
 import { mergeRefs } from "@charcuterie/logic"
 import type {
   AgentChoice,
+  AgentComposite,
   AgentControlParts,
   AgentEntryDescriptor,
 } from "@charcuterie/logic/agent/react"
@@ -366,6 +367,56 @@ export const describePicker = ({
         : value,
   }
 }
+
+/**
+ * What a picker gives the composite it is a part of, from the
+ * descriptor `describePicker` builds. This is the one place that
+ * decides it.
+ *
+ * Before 5.0.0, a picker registered nothing, so it gave a composite
+ * nothing: a `button`, `link`, or `text` composite around one took its
+ * value, choices, and the rest from its other parts. To keep those
+ * composites as they were, a picker gives its fields only to a
+ * composite whose own kind is `singlePicker`, the one kind its value
+ * fits. Inside any other composite, it gives only its marks: its
+ * trigger, so a hidden, read-denied, or unreadable trigger drops it,
+ * and a private one makes the composite private, and `isSecret`, for a
+ * private open panel. A composite that leaves its kind to its parts
+ * gets the marks only, too.
+ *
+ * The composite's kind is read when the engine reads, so a composite
+ * whose kind changes is read with the kind it has then. Outside a
+ * composite, the descriptor is the picker's own entry, whole.
+ */
+export const toPickerPart = (
+  descriptor: AgentEntryDescriptor,
+  composite: AgentComposite | null,
+): AgentEntryDescriptor => {
+  if (composite === null) {
+    return descriptor
+  }
+
+  const part = {}
+
+  for (const key of Object.keys(descriptor)) {
+    Object.defineProperty(part, key, {
+      enumerable: true,
+      get: () =>
+        MARK_FIELDS.has(key) ||
+        composite.getKind() === "singlePicker"
+          ? descriptor[key as keyof AgentEntryDescriptor]
+          : undefined,
+    })
+  }
+
+  return part as AgentEntryDescriptor
+}
+
+/** The fields that carry a picker's marks, which any composite takes. */
+const MARK_FIELDS: ReadonlySet<string> = new Set([
+  "getElement",
+  "isSecret",
+])
 
 const HIDDEN = "[data-agent-hidden]"
 

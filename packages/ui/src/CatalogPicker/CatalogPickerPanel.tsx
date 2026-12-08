@@ -40,11 +40,12 @@ export type CatalogPickerPanelProps = {
   agentLink?: PickerAgentLink | null
   /**
    * **Internal** to `CatalogPicker`: leave it unset. Inside an agent
-   * provider, the picker's entry, or its composite's, which owns the
-   * search field's clear button, so a picker that is hidden or
-   * read-denied takes the button along. The button also follows the
-   * marks on the picker's trigger, which `agentLink` holds. Without it, the button registers as a button of
-   * its own, as in 4.33.0.
+   * provider, the node of a picker that is not a composite's part,
+   * which owns the search field's clear button, so a picker that is
+   * hidden or read-denied takes the button along. The button also
+   * follows the marks on the picker's trigger, which `agentLink` holds.
+   * Without it, the button registers as it did in 4.33.0: on its own,
+   * or, inside a composite, as one more of the composite's parts.
    */
   agentOwner?: AgentNode | null
   /** The glyph inside the search field's clear button. Without one there is no clear button; Escape clears. */
@@ -727,11 +728,9 @@ export const CatalogPickerPanel = ({
             searchInput
           ) : (
             // An owned place with no name: the clear button keeps the
-            // entry it had, with no place added. It goes with the entry
-            // it is filed under, the picker's or a composite's, and with
-            // the marks on the picker's own trigger, so a trigger that is
-            // hidden or private takes it along inside a composite too. A
-            // trigger that cannot be found withholds it.
+            // entry it had, with no place added. It goes with the
+            // picker's entry, and with the marks on the picker's own
+            // trigger. A trigger that cannot be found withholds it.
             <AgentOwnedPlaceScope
               getElement={() =>
                 requireAgentPart(

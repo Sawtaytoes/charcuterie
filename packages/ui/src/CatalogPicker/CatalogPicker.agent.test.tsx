@@ -594,6 +594,36 @@ test("a button composite that holds a picker stays a button, with no value and n
   }
 })
 
+test("a picker that searches inside a button composite publishes only the composite, as 4.33.0 did: its clear button is one more part", async () => {
+  const anchor = mountAnchor()
+
+  const page = await renderForAgent(
+    renderComposite({
+      anchor,
+      children: <Model clearIcon="x" />,
+      kind: "button",
+    }),
+  )
+
+  try {
+    await openPanel(findTrigger(page.canvas))
+
+    await searchFor("be")
+
+    expect(
+      body.getByRole("button", { name: "Clear search" }),
+    ).toBeVisible()
+
+    expect(
+      readEntries(page.bridge()).map(({ label }) => label),
+    ).toEqual(["Composite"])
+  } finally {
+    await page.unmount()
+
+    anchor.remove()
+  }
+})
+
 test("a single picker composite that holds a picker takes its value", async () => {
   const anchor = mountAnchor()
 
@@ -629,18 +659,14 @@ test.each([
   },
   {
     case: "private",
-    expected: [
-      { label: "Composite" },
-      {
-        component: "IconButton",
-        isSecret: true,
-        label: "Clear search",
-      },
-    ],
+    // Only the composite, made private by the picker's trigger. The
+    // clear button is one more of its parts, as in 4.33.0, so it has
+    // no entry to leak.
+    expected: [{ isSecret: true, label: "Composite" }],
     mark: { "data-agent-secret": "" },
   },
 ])(
-  "inside a visible composite, a picker whose trigger is $case takes its clear button's entry along while it searches",
+  "inside a visible composite, a picker whose trigger is $case publishes only the composite while it searches",
   async ({ expected, mark }) => {
     // The composite's visible anchor, outside the picker.
     const anchor = document.body.appendChild(

@@ -3,6 +3,7 @@ import { createContext } from "react"
 
 import type {
   AgentEntryDescriptor,
+  AgentKind,
   AgentNode,
   AgentRegistry,
 } from "../types.ts"
@@ -25,6 +26,8 @@ export type AgentCompositeSink = {
     part: object,
     descriptor: AgentEntryDescriptor,
   ) => () => void
+  /** What a part's builder is told about the composite. */
+  view: AgentComposite
   /**
    * Where a part's places go. The node of the one entry an outermost
    * composite registers; for a nested composite, the node of the
@@ -32,6 +35,17 @@ export type AgentCompositeSink = {
    * every composite's privacy covers the places below it.
    */
   owner: AgentNode | null
+}
+
+/**
+ * The composite a part's builder is inside: see `useBuiltAgentEntry`.
+ * `getKind` reads the composite's own `kind`, from its latest render,
+ * when it is called: call it from a descriptor callback or getter, so
+ * a read sees the kind the composite has then. It is `undefined` when
+ * the composite leaves its kind to its parts.
+ */
+export type AgentComposite = {
+  getKind: () => AgentKind | undefined
 }
 
 /** An entry's latest-ref: the descriptor its last commit rendered. */

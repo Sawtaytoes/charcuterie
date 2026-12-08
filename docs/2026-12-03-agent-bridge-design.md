@@ -2532,22 +2532,29 @@ registers nothing.
      with parts gives a custom child, the clear entry's `isSecret` and `isPlaceWithheld`,
      the hidden phrase "Clear search", a wrapped label in a skipped region, and a slot's
      own `aria-label`. The next review found that a `button` composite holding a picker
-     published `hasReadFailure`: a composite filled each field it left out from its first
-     part, whatever the kinds, so it took the picker's `read`, which the button's wire
-     shape rejects, and its `getChoices`. `mergeCaptures` in `liveDescriptor.ts` now holds
-     the one rule: a composite takes a value field, `read`, `getChoices`, `getRange`,
-     `getTransitions`, `isClearable`, `isMovable`, or `hasOpener`, only when its own kind
-     uses it. The part's own kind does not count: since 2.17.0, a part that registers as a
-     `button` gives a picker composite its read and its choices, as 5b's `Listbox` does,
-     and `reviewRound2.browser.test.ts` pins it, so a rule on the part's kind would break a
-     published behavior. `CatalogPicker.agent.test.tsx` and
-     `Picker.agent.test.tsx` check a `button` composite holding each picker, closed, open,
-     and, for `CatalogPicker`, searching, and both fail against `3107e56`; a
-     `singlePicker` composite holding a `CatalogPicker` still takes its value. The
-     changeset now gives the closed `<details>` its own migration, says an
-     `aria-labelledby` target must belong to the control, gives the fifth hook
-     parameter's two TypeScript errors, says when `isPlaceWithheld` appears, and gives an
-     empty button in a skipped region `hasHiddenText: false`. The test of a window with no layout fails against `ab71d62`; the test of a
+     published `hasReadFailure`: a composite fills each field it leaves out from its first
+     shown part, so it took the picker's `read`, which the button's wire shape rejects. A
+     first fix limited the merge in `liveDescriptor.ts` by the composite's kind, and the
+     review after it found that this changed composites 2.17.0 published correctly: a
+     `text` composite lost a `RadioGroup`'s choices, so a hidden choice's key showed as its
+     value, and lost a `Slider`'s range, and a `link` composite took a picker's value in
+     place of its `TextLink`'s destination. Before 5c, a picker registered nothing, so it
+     gave a composite nothing. So `mergeCaptures` is back to 2.17.0, and the limit is the
+     picker's, in one place, `toPickerPart` in `pickerAgent.ts`: a picker gives its fields
+     only to a composite whose own kind is `singlePicker`, the one kind its value fits, and
+     gives any other composite only its marks, through its trigger and `isSecret`. To know
+     the kind, `useBuiltAgentEntry` and `useBuiltAgentEntryNode` now pass the builder the
+     composite it is inside, or `null`, with `getKind`, read when the engine reads. Inside a
+     composite, `CatalogPicker`'s "Clear search" button is one more of the composite's
+     parts, as in 4.33.0; on its own, the picker's node owns it, under the trigger's marks.
+     `agentCompositeKinds.test.tsx` checks the three 2.17.0 composites, and
+     `CatalogPicker.agent.test.tsx` checks that a picker searching inside a `button`
+     composite publishes only the composite; each fails against `6ed38b6`. The changeset
+     names what still names a control under a closed `<details>` or in a skipped region:
+     a `<label for>` the browser draws, outside it, or in the summary, while a wrapping
+     `<label>`, a `<label for>` inside, and an `aria-labelledby` target in the summary give
+     `""`. It also says when `isPlaceWithheld` and `isShown: false` appear in a snapshot,
+     and narrows the TypeScript note. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

@@ -4,6 +4,7 @@ import type {
   AgentEntryDescriptor,
   AgentNode,
 } from "../types.ts"
+import type { AgentComposite } from "./AgentScopeContext.ts"
 import {
   AgentScopeContext,
   readProvidedSeam,
@@ -31,9 +32,7 @@ import {
  * no provider never loads it.
  */
 const useEntryRegistration = (
-  input:
-    | AgentEntryDescriptor
-    | (() => AgentEntryDescriptor),
+  input: AgentEntryDescriptor | AgentEntryBuilder,
   isNodeKept: boolean,
   isBuilt: boolean,
 ): AgentNode | null => {
@@ -41,7 +40,9 @@ const useEntryRegistration = (
 
   const descriptor = (
     scope && isBuilt
-      ? (input as () => AgentEntryDescriptor)()
+      ? (input as AgentEntryBuilder)(
+          scope.composite?.view ?? null,
+        )
       : input
   ) as AgentEntryDescriptor
 
@@ -124,19 +125,32 @@ export const useAgentEntryNode = (
   useEntryRegistration(descriptor, true, false)
 
 /**
+ * A function that builds a descriptor, for `useBuiltAgentEntry`. It
+ * is given the `AgentCompositeScope` its entry contributes to, or
+ * `null` when the entry registers on its own. A builder may ignore it.
+ */
+export type AgentEntryBuilder = (
+  composite: AgentComposite | null,
+) => AgentEntryDescriptor
+
+/**
  * `useAgentEntry`, with a function that builds the descriptor in
  * place of the descriptor. Inside a provider, it is called once a
  * render; outside one, never, so a component that renders outside a
  * provider builds no descriptor and none of its callbacks.
+ *
+ * The builder is given the composite its entry contributes to, or
+ * `null`, so a part can choose what it gives: `Picker` gives its value
+ * only to a composite whose kind takes it.
  */
 export const useBuiltAgentEntry = (
-  build: () => AgentEntryDescriptor,
+  build: AgentEntryBuilder,
 ): void => {
   useEntryRegistration(build, false, true)
 }
 
 /** `useAgentEntryNode`, with a builder: see `useBuiltAgentEntry`. */
 export const useBuiltAgentEntryNode = (
-  build: () => AgentEntryDescriptor,
+  build: AgentEntryBuilder,
 ): AgentNode | null =>
   useEntryRegistration(build, true, true)

@@ -3,7 +3,6 @@ import { getDomMarks, getPassToken } from "../marks.ts"
 import type {
   AgentElement,
   AgentEntryDescriptor,
-  AgentKind,
 } from "../types.ts"
 
 type DescriptorKey = keyof AgentEntryDescriptor
@@ -117,58 +116,9 @@ const capturePart = (
 }
 
 /**
- * The fields that describe a kind's value. A composite takes one from
- * a part only when its own kind uses it: a `button` composite that
- * holds a picker takes none of the picker's, and stays a button.
- */
-const VALUE_FIELDS_BY_KIND: Record<
-  AgentKind,
-  ReadonlySet<DescriptorKey>
-> = {
-  button: new Set(),
-  checkbox: new Set(["read"]),
-  link: new Set(["read"]),
-  multiplePicker: new Set(["getChoices", "read"]),
-  number: new Set(["getRange", "read"]),
-  option: new Set(),
-  singlePicker: new Set([
-    "getChoices",
-    "isClearable",
-    "read",
-  ]),
-  status: new Set(["getTransitions", "isMovable", "read"]),
-  text: new Set(["read"]),
-  visibility: new Set(["hasOpener", "read"]),
-  visibilityGroup: new Set(["getChoices", "read"]),
-}
-
-const VALUE_FIELDS: ReadonlySet<DescriptorKey> = new Set(
-  Object.values(VALUE_FIELDS_BY_KIND).flatMap((fields) => [
-    ...fields,
-  ]),
-)
-
-/**
- * Whether a composite of `kind` takes `key` from a part. Any field but
- * a value field, yes; a value field only when the composite's kind
- * uses it. A part's own kind does not matter: a part that registers as
- * a `button` may still give a picker composite its read and its
- * choices, as since 2.17.0. A kind the engine does not know takes no
- * value field.
- */
-const getIsTakenFromPart = (
-  kind: unknown,
-  key: DescriptorKey,
-) =>
-  !VALUE_FIELDS.has(key) ||
-  (Object.hasOwn(VALUE_FIELDS_BY_KIND, kind as string) &&
-    VALUE_FIELDS_BY_KIND[kind as AgentKind].has(key))
-
-/**
  * A composite's one descriptor, from captures: its own fields win, and
  * each field it leaves out comes from the first part, in the order the
- * parts first mounted, that sets it, as its kind allows (see
- * `getIsTakenFromPart`). `Picker` gives the label and the
+ * parts first mounted, that sets it. `Picker` gives the label and the
  * read, `Listbox` the choices, and `Button` the disabled state.
  *
  * Each part's own DOM marks apply before its fields merge: a part
@@ -186,25 +136,17 @@ const mergeCaptures = (
 
   let hasSecretPart = false
 
-  const shown = parts.filter(({ marks }) => !marks.isHidden)
+  for (const { fields, marks } of parts) {
+    if (marks.isHidden) {
+      continue
+    }
 
-  // The composite's kind: its own, or else the first part's that sets
-  // one.
-  const kind =
-    own.kind ??
-    shown.find(({ fields }) => fields.kind !== undefined)
-      ?.fields.kind
-
-  for (const { fields, marks } of shown) {
     if (marks.isSecret || fields.isSecret === true) {
       hasSecretPart = true
     }
 
     for (const key of agentDescriptorKeys) {
-      if (
-        merged[key] === undefined &&
-        getIsTakenFromPart(kind, key)
-      ) {
+      if (merged[key] === undefined) {
         merged[key] = fields[key]
       }
     }

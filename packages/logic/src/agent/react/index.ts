@@ -59,6 +59,7 @@ export {
 } from "./AgentRegistryProvider.ts"
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
+export type { AgentComposite } from "./AgentScopeContext.ts"
 export {
   attachAgentElement,
   findAgentElement,
@@ -81,6 +82,7 @@ export {
   useBuiltAgentControl,
   useNativeAgentControl,
 } from "./useAgentControl.ts"
+export type { AgentEntryBuilder } from "./useAgentEntry.ts"
 export {
   useAgentEntry,
   useAgentEntryNode,

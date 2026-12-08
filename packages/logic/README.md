@@ -391,7 +391,9 @@ const bridge = createAgentBridge(registry)
   descriptor, even one that is a function. **`useBuiltAgentEntry(build)`** and
   **`useBuiltAgentEntryNode(build)`** take a function that returns the descriptor: a
   provider calls it once a render, and with no provider nothing does, so a component
-  outside one builds no descriptor.
+  outside one builds no descriptor. It is called with the `AgentCompositeScope` the entry
+  is part of, an `AgentComposite`, or `null`: its `getKind()` reads the composite's own
+  `kind` when it is called, so a part can choose what it gives, as `Picker` does.
 - **`trackAgentElement(node, instanceId, key)`** is a ref callback that holds an element a
   component renders, by ref, under its entry's node, and **`requireAgentElement`** reads it
   back in a descriptor callback, or throws. Use them only inside a provider, where

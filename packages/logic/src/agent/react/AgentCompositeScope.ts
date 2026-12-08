@@ -220,10 +220,13 @@ export const AgentCompositeScope = ({
                 }
               },
               owner: node,
+              view: {
+                getKind: () => latest.current.kind,
+              },
             },
           }
         : null,
-    [scope, parts, node],
+    [scope, parts, node, latest],
   )
 
   return createElement(

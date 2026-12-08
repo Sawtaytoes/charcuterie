@@ -21,6 +21,7 @@ import type { PickerAgentLink } from "../pickerAgent.ts"
 import {
   describePicker,
   readPickerAgentLink,
+  toPickerPart,
   withAgentRef,
 } from "../pickerAgent.ts"
 import { toClassName } from "../toClassName.ts"
@@ -301,19 +302,28 @@ export const CatalogPicker = ({
   // Made only inside a provider, where the seam calls the builder.
   let agentLink: PickerAgentLink | null = null
 
+  // Whether the picker is a composite's part: see `CatalogPickerPanel`'s
+  // `agentOwner`.
+  let isAgentPart = false
+
   // The entry's node owns the search field's clear button.
-  const agentNode = useBuiltAgentEntryNode(() => {
+  const agentNode = useBuiltAgentEntryNode((composite) => {
     agentLink = readPickerAgentLink(getState)
 
-    return describePicker({
-      chosen,
-      component: "CatalogPicker",
-      isOpen,
-      label,
-      link: agentLink,
-      members: items,
-      value,
-    })
+    isAgentPart = composite !== null
+
+    return toPickerPart(
+      describePicker({
+        chosen,
+        component: "CatalogPicker",
+        isOpen,
+        label,
+        link: agentLink,
+        members: items,
+        value,
+      }),
+      composite,
+    )
   })
 
   const link = agentLink as PickerAgentLink | null
@@ -449,7 +459,14 @@ export const CatalogPicker = ({
                 onSelect={choose}
                 searchPlaceholder={searchPlaceholder}
                 agentLink={link}
-                agentOwner={link ? agentNode : undefined}
+                // Inside a composite, the clear button is one more of
+                // its parts, as in 4.33.0; on its own, the picker's
+                // node owns it.
+                agentOwner={
+                  link && !isAgentPart
+                    ? agentNode
+                    : undefined
+                }
                 value={value}
               />
             </div>
