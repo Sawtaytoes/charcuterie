@@ -24,9 +24,18 @@
  *     without the play, and that render reaches `finished` while the first
  *     play is still running. `disableKeyListeners` is true for exactly as
  *     long as a play runs; Storybook reads it itself to tell whether a play
- *     is in progress. A play that THROWS never clears it, but it puts up
- *     the error display (`sb-show-errordisplay` on <body>) before the render
- *     reaches `finished`, so that counts as over too.
+ *     is in progress. Storybook 10's default
+ *     (`throwPlayFunctionExceptions: false`) logs a play that throws and
+ *     clears the flag. A story that sets it to true rethrows instead: the
+ *     flag stays set, but the error display (`sb-show-errordisplay` on
+ *     <body>) is up before the render reaches `finished`, so that counts as
+ *     over too.
+ *
+ * Waiting for `finished` also waits for Storybook's `completing` step: at
+ * least 100 ms, and up to 5 s while a script-started animation
+ * (`element.animate`) runs, which the capture's freeze CSS cannot stop.
+ * This needs Storybook 10; a Storybook that never reports `finished` waits
+ * out the bound on every shot.
  */
 
 /** The class Storybook's preview puts on <body> while it shows an error. */
