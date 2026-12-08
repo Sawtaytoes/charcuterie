@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react"
@@ -37,21 +38,27 @@ import { chooseDropTarget } from "./boardMove.ts"
  * `setPointerCapture` means the drag survives the pointer leaving the
  * card, the lane, and the window.
  *
- * ### Every rectangle is measured once, at grab
+ * ### Every rectangle is measured at grab, and again when the lanes change
  *
  * Re-measuring on each `pointermove` reads more correct and is
  * worse. The drop indicator is a real element; inserting it moves
  * the cards below it; the next move measures the moved cards and
  * computes a different index; the indicator jumps back. That
  * feedback loop is why the indicator here is `position: absolute`
- * against a snapshot taken at grab — the layout under the pointer
- * is frozen for the length of the drag, so the number the person
- * sees and the number that gets committed are the same number.
+ * against a snapshot — the pointer moving never changes what was
+ * measured, so the number the person sees and the number that gets
+ * committed are the same number.
  *
- * The cost is honest and small: a lane that reflows mid-drag (a live
- * agent-run line wrapping to two lines) is measured stale. A board
- * where that matters wants a re-snapshot on `ResizeObserver`, which
- * is a change to this file and to nothing else.
+ * The lanes themselves can change under a drag, though, and then the
+ * snapshot is taken again: a host's live data removes a row, a
+ * `ReorderList` row finishes leaving and the rows below slide up into
+ * its gap, or a line wraps. `watchLayout` re-measures when a lane's
+ * DOM or size changes, and every frame while a lane is animating, so
+ * the slots follow the rows the person can see. The dragged card is
+ * found again each time, because its index moves when a card above
+ * it leaves, and a drop that kept the index from grab would move
+ * whichever card took its place. A card that leaves while it is
+ * dragged ends its drag.
  */
 
 /**
@@ -84,6 +91,90 @@ export type BoardDragState = BoardDragOrigin & {
 type LaneSnapshot = BoardDropLane & {
   gap: number
   listTop: number
+}
+
+/**
+ * Calls `onChange` when anything in the lanes changes the layout a
+ * drag measured: their DOM (a card added, removed, or no longer
+ * matching the item selector), their size (a line that wraps), and
+ * each frame of a finite animation inside them (a removed row's exit,
+ * then the slide of the rows below it into its gap).
+ *
+ * The frame loop stops on the first frame with nothing animating, and
+ * it measures that frame too, so its last measure is the settled
+ * layout. An infinite animation, such as a pulsing status dot, is not
+ * followed: it would re-measure every frame for the whole drag, and it
+ * does not move a card.
+ */
+const watchLayout = (
+  lanes: readonly HTMLElement[],
+  onChange: () => void,
+): (() => void) => {
+  let frame: number | null = null
+
+  // A change can stop the watcher from inside `onChange` (the dragged
+  // card left, so the drag ended), and the loop must not schedule
+  // another frame after that: nothing would hold its id to cancel it.
+  let isStopped = false
+
+  const getIsAnimating = () =>
+    lanes.some((lane) =>
+      (lane.getAnimations?.({ subtree: true }) ?? []).some(
+        (animation) =>
+          animation.playState === "running" &&
+          Number.isFinite(
+            animation.effect?.getComputedTiming().endTime ??
+              Number.POSITIVE_INFINITY,
+          ),
+      ),
+    )
+
+  const followAnimations = () => {
+    if (isStopped || frame !== null || !getIsAnimating()) {
+      return
+    }
+
+    frame = globalThis.requestAnimationFrame(() => {
+      frame = null
+
+      onChange()
+
+      followAnimations()
+    })
+  }
+
+  const update = () => {
+    onChange()
+
+    followAnimations()
+  }
+
+  const mutationObserver = new MutationObserver(update)
+
+  const resizeObserver = new ResizeObserver(update)
+
+  for (const lane of lanes) {
+    mutationObserver.observe(lane, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    })
+
+    resizeObserver.observe(lane)
+  }
+
+  return () => {
+    isStopped = true
+
+    mutationObserver.disconnect()
+
+    resizeObserver.disconnect()
+
+    if (frame !== null) {
+      globalThis.cancelAnimationFrame(frame)
+    }
+  }
 }
 
 const toRect = (element: Element): BoardRect => {
@@ -258,6 +349,24 @@ export const useBoardDrag = ({
 
   const snapshot = useRef<LaneSnapshot[]>([])
 
+  /**
+   * The drop handler of the latest render. A gesture outlives the
+   * render that started it, and a row removed mid-drag re-renders the
+   * host, so a handler captured at grab would commit against the
+   * host's old items.
+   *
+   * Refreshed in a layout effect, not `useLatestRef`'s passive one:
+   * the dragged item's index is corrected by a `MutationObserver`
+   * callback right after the host's commit, and a release before a
+   * passive effect ran would pair the new index with the handler of
+   * the old items.
+   */
+  const onDropRef = useRef(onDrop)
+
+  useLayoutEffect(() => {
+    onDropRef.current = onDrop
+  })
+
   const [drag, setDrag] = useState<BoardDragState | null>(
     null,
   )
@@ -325,6 +434,31 @@ export const useBoardDrag = ({
     )
   }, [itemSelector])
 
+  /**
+   * Where the item is now: its lane, and its index among that lane's
+   * items. `null` when it is in no registered lane, or no longer
+   * matches the item selector (a `ReorderList` row that is leaving).
+   */
+  const locateItem = useCallback(
+    (item: Element) => {
+      for (const [
+        laneKey,
+        element,
+      ] of laneElements.current) {
+        const index = Array.from(
+          element.querySelectorAll(itemSelector),
+        ).indexOf(item)
+
+        if (index >= 0) {
+          return { index, laneKey }
+        }
+      }
+
+      return null
+    },
+    [itemSelector],
+  )
+
   const moveTo = useCallback(
     (point: { x: number; y: number }) => {
       const origin = dragRef.current
@@ -342,12 +476,25 @@ export const useBoardDrag = ({
         (one) => one.key === target?.laneKey,
       )
 
+      const indicatorOffset =
+        lane && target
+          ? getIndicatorOffset(lane, target.index)
+          : null
+
+      // The layout watcher calls this after every DOM change, and the
+      // drag's own render is one, so an unchanged result must not
+      // render again.
+      if (
+        indicatorOffset === origin.indicatorOffset &&
+        target?.index === origin.target?.index &&
+        target?.laneKey === origin.target?.laneKey
+      ) {
+        return
+      }
+
       setDragState({
         ...origin,
-        indicatorOffset:
-          lane && target
-            ? getIndicatorOffset(lane, target.index)
-            : null,
+        indicatorOffset,
         target,
       })
     },
@@ -369,6 +516,70 @@ export const useBoardDrag = ({
       const startX = pointerEvent.clientX
 
       const startY = pointerEvent.clientY
+
+      // The card being dragged, so it can be found again when the
+      // lanes change. A host whose handle is outside its item keeps
+      // the index it passed at grab.
+      const draggedItem = handle.closest(itemSelector)
+
+      const grabbedAt =
+        draggedItem === null
+          ? null
+          : locateItem(draggedItem)
+
+      let lastPoint = { x: startX, y: startY }
+
+      let stopWatching: (() => void) | null = null
+
+      const remeasure = () => {
+        const live = dragRef.current
+
+        // Only the gesture in progress may touch the drag state. A
+        // gesture replaced by a second press has stopped watching, but
+        // a callback already queued must not act on the new drag.
+        if (
+          !live ||
+          stopGestureRef.current !== stopGesture
+        ) {
+          return
+        }
+
+        takeSnapshot()
+
+        if (draggedItem !== null && grabbedAt !== null) {
+          const now = locateItem(draggedItem)
+
+          // Gone, no longer an item, or in another lane. React does
+          // not move an element between parents, so a card that a
+          // host moved to another lane is a new element, and the one
+          // being dragged has left.
+          if (
+            now === null ||
+            now.laneKey !== grabbedAt.laneKey
+          ) {
+            stopGesture()
+
+            setDragState(null)
+
+            return
+          }
+
+          // Moved by the cards that came and went above it. The
+          // difference, rather than the new index, so a host whose
+          // own index was never the DOM's is not re-numbered.
+          const fromIndex =
+            origin.fromIndex + now.index - grabbedAt.index
+
+          if (fromIndex !== live.fromIndex) {
+            setDragState({
+              ...live,
+              fromIndex,
+            })
+          }
+        }
+
+        moveTo(lastPoint)
+      }
 
       // The capture goes on the handle, so `pointermove` keeps
       // arriving after the pointer has left it — which it does
@@ -403,6 +614,15 @@ export const useBoardDrag = ({
             indicatorOffset: null,
             target: null,
           })
+
+          // Escape clears the drag but not the gesture, so moving on
+          // starts the drag again; the watcher of the first start goes.
+          stopWatching?.()
+
+          stopWatching = watchLayout(
+            Array.from(laneElements.current.values()),
+            remeasure,
+          )
         }
 
         // A touch drag scrolls the page unless something says
@@ -410,13 +630,19 @@ export const useBoardDrag = ({
         // covers the handle. This covers the rest of the gesture.
         moveEvent.preventDefault()
 
-        moveTo({
+        lastPoint = {
           x: moveEvent.clientX,
           y: moveEvent.clientY,
-        })
+        }
+
+        moveTo(lastPoint)
       }
 
-      const stopGesture = () => {
+      function stopGesture() {
+        stopWatching?.()
+
+        stopWatching = null
+
         globalThis.removeEventListener(
           "pointermove",
           onPointerMove,
@@ -462,7 +688,14 @@ export const useBoardDrag = ({
         }
 
         if (isCommitted && live.target) {
-          onDrop(origin, live.target)
+          onDropRef.current(
+            {
+              fromIndex: live.fromIndex,
+              fromLaneKey: live.fromLaneKey,
+              itemKey: live.itemKey,
+            },
+            live.target,
+          )
         }
       }
 
@@ -504,7 +737,13 @@ export const useBoardDrag = ({
 
       globalThis.addEventListener("pointercancel", onCancel)
     },
-    [moveTo, onDrop, setDragState, takeSnapshot],
+    [
+      itemSelector,
+      locateItem,
+      moveTo,
+      setDragState,
+      takeSnapshot,
+    ],
   )
 
   /**
