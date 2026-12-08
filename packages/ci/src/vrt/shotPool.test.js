@@ -283,6 +283,79 @@ describe("drainShots", () => {
     ])
   })
 
+  it("stops the run on a capture error the caller says no later shot can survive", async () => {
+    class OversizedError extends Error {}
+
+    const { log, openPage, pages } = makeBrowser()
+    /** @type {{ fileName: string, message: string }[]} */
+    const reported = []
+    /** @type {string[]} */
+    const events = []
+
+    await expect(
+      drainShots({
+        capture: async (page, shot) => {
+          events.push(`start ${shot.fileName}`)
+          await wait(5)
+
+          if (shot.fileName === "story-01.png") {
+            events.push(`end ${shot.fileName}`)
+
+            throw new Error("Timeout 15000ms exceeded.")
+          }
+
+          if (shot.fileName === "story-04.png") {
+            events.push(`end ${shot.fileName}`)
+
+            throw new OversizedError(
+              "story-04.png is too large",
+            )
+          }
+
+          await shoot(page, shot)
+          events.push(`end ${shot.fileName}`)
+        },
+        isRunStoppingError: (error) =>
+          error instanceof OversizedError,
+        onFailure: (failure) => {
+          reported.push(failure)
+        },
+        openPage,
+        shots: makeShots(40),
+        shotsPerPage: 3,
+        workerCount: 2,
+      }).finally(() => {
+        events.push("settled")
+      }),
+    ).rejects.toThrow(OversizedError)
+
+    // Any other error is still one failed shot, and the stopping error
+    // is the run's error, not a failed shot.
+    expect(reported).toEqual([
+      {
+        fileName: "story-01.png",
+        message: "Error: Timeout 15000ms exceeded.",
+      },
+    ])
+
+    const startCount = events.filter((event) =>
+      event.startsWith("start"),
+    ).length
+
+    // The other worker finished the shot it was on and claimed no more.
+    expect(
+      events.filter((event) => event.startsWith("end")),
+    ).toHaveLength(startCount)
+    expect(events.at(-1)).toBe("settled")
+    expect(startCount).toBeLessThan(10)
+    // Every page that opened was closed exactly once.
+    for (const page of pages) {
+      expect(
+        log.filter((entry) => entry === `close ${page.id}`),
+      ).toHaveLength(1)
+    }
+  })
+
   it("replaces a crashed page, so one crash costs one shot instead of the rest of the queue", async () => {
     const shots = makeShots(6)
     const { openPage, pages } = makeBrowser({

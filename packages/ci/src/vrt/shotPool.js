@@ -123,8 +123,11 @@ const closeWithin = async (lease, timeoutMs) =>
  * closing or opening a page stops there, so a page nobody needs can
  * neither be opened nor fail the run.
  *
- * A failed shot is recorded and the run goes on. Two things stop the run
- * instead, because they mean the browser is gone or wedged:
+ * A failed shot is recorded and the run goes on. Three things stop the run
+ * instead. The first is a capture error that `isRunStoppingError` accepts:
+ * the caller's judgement that no later shot can succeed either, such as a
+ * screenshot too large for the runner. The other two mean the browser is
+ * gone or wedged:
  *
  * - a page that cannot be OPENED, or does not open within
  *   `openTimeoutMs`, while shots are still waiting for it (a page that
@@ -149,6 +152,7 @@ const closeWithin = async (lease, timeoutMs) =>
  *   openPage: (workerIndex: number) => Promise<PageLease<Page>>,
  *   capture: (page: Page, shot: Shot) => Promise<void>,
  *   onFailure?: (failure: ShotFailure) => void,
+ *   isRunStoppingError?: (error: unknown) => boolean,
  *   closeTimeoutMs?: number,
  *   openTimeoutMs?: number,
  * }} options
@@ -161,6 +165,7 @@ export const drainShots = async ({
   openPage,
   capture,
   onFailure = () => {},
+  isRunStoppingError = () => false,
   closeTimeoutMs = PAGE_CLOSE_TIMEOUT_MS,
   openTimeoutMs = PAGE_OPEN_TIMEOUT_MS,
 }) => {
@@ -263,6 +268,11 @@ export const drainShots = async ({
         try {
           await capture(lease.page, shot)
         } catch (error) {
+          // Not recorded as a failed shot: it is the error the run reports.
+          if (isRunStoppingError(error)) {
+            throw error
+          }
+
           const failure = {
             fileName: shot.fileName,
             message: String(error).split("\n")[0],

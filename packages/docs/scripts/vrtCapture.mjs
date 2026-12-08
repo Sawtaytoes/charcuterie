@@ -34,6 +34,12 @@
  *   VRT_LIMIT        cap story count      (dry runs; default all)
  *   VRT_ONLY         id substring filter  (flake triage; default all)
  *   VRT_CONCURRENCY  parallel pages       (default 4)
+ *   VRT_SHOTS_PER_PAGE  shots before a page is replaced by a fresh one
+ *                    (default 25; 0 keeps one page per worker, and a
+ *                    crashed page is still replaced)
+ *
+ * The pages are the shared capture's pool, `drainShots` from
+ * `packages/ci/src/vrt/shotPool.js`, which says why a page is replaced.
  */
 
 import { createReadStream } from "node:fs"
@@ -46,6 +52,7 @@ import {
 } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize } from "node:path"
+import { parseShotsPerPage } from "@charcuterie/ci/vrt/captureOptions.js"
 import {
   assertScreenshotBudget,
   pngDimensions,
@@ -55,6 +62,7 @@ import {
   chooseSharedMemory,
   readAvailableSharedMemory,
 } from "@charcuterie/ci/vrt/sharedMemory.js"
+import { drainShots } from "@charcuterie/ci/vrt/shotPool.js"
 import { FREEZE_MOTION_CSS } from "@charcuterie/storybook-config/testing"
 
 import { chromium } from "playwright"
@@ -78,6 +86,9 @@ const LIMIT = Number(process.env.VRT_LIMIT ?? 0)
 const CONCURRENCY = Math.max(
   1,
   Number(process.env.VRT_CONCURRENCY ?? 4),
+)
+const SHOTS_PER_PAGE = parseShotsPerPage(
+  process.env.VRT_SHOTS_PER_PAGE,
 )
 
 const MIME = {
@@ -159,6 +170,7 @@ const selected =
 // not count. Independent stories, so parallel is safe.
 const shots = selected.flatMap((story) =>
   SCHEMES.map((scheme) => ({
+    fileName: `${story.id}__${scheme}.png`,
     id: story.id,
     isViewportCapture: story.tags?.includes("vrt:viewport"),
     scheme,
@@ -170,7 +182,8 @@ await mkdir(OUT_DIR, { recursive: true })
 
 console.log(
   `[vrt] ${selected.length} stories x ${SCHEMES.length} schemes = ${shots.length} shots ` +
-    `(concurrency ${CONCURRENCY})`,
+    `(concurrency ${CONCURRENCY}, ` +
+    `${SHOTS_PER_PAGE > 0 ? `a fresh page every ${SHOTS_PER_PAGE} shots` : "one page per worker"})`,
 )
 
 // Shared memory goes to `/dev/shm` when the runner gives it room, not to
@@ -193,12 +206,11 @@ const browser = await chromium.launch({
 // it. One definition is what stops the two drifting again.
 const freezeStyle = FREEZE_MOTION_CSS
 
-const failures = []
 let largestCapture
 
 const capture = async (
   page,
-  { id, isViewportCapture, scheme },
+  { fileName, id, isViewportCapture, scheme },
 ) => {
   const target =
     `${origin}/iframe.html?viewMode=story` +
@@ -262,21 +274,20 @@ const capture = async (
           Math.ceil(box.y + box.height) - Math.floor(box.y),
       }
     : page.viewportSize()
-  const name = `${id}__${scheme}.png`
 
   // Reject a large canvas before Chromium allocates the screenshot.
-  assertScreenshotBudget(name, dimensions)
+  assertScreenshotBudget(fileName, dimensions)
   const png = await (hasRootBox ? root : page).screenshot({
     animations: "disabled",
   })
   // Layout can change between measuring the box and taking the shot.
-  const { width, height } = pngDimensions(png, name)
-  assertScreenshotBudget(name, { width, height })
-  await writeFile(join(OUT_DIR, name), png)
+  const { width, height } = pngDimensions(png, fileName)
+  assertScreenshotBudget(fileName, { width, height })
+  await writeFile(join(OUT_DIR, fileName), png)
 
   const pixels = width * height
   if (!largestCapture || pixels > largestCapture.pixels) {
-    largestCapture = { height, name, pixels, width }
+    largestCapture = { fileName, height, pixels, width }
   }
 }
 
@@ -291,52 +302,52 @@ const contexts = await Promise.all(
   ),
 )
 
-let cursor = 0
+const openPage = async (workerIndex) => {
+  const page = await contexts[workerIndex].newPage()
+  let hasCrashed = false
 
-const worker = async (context) => {
-  const page = await context.newPage()
+  page.on("crash", () => {
+    hasCrashed = true
+  })
 
-  while (cursor < shots.length) {
-    const shot = shots[cursor++]
-
-    try {
-      await capture(page, shot)
-    } catch (error) {
-      if (error instanceof ScreenshotBudgetError) {
-        cursor = shots.length
-        throw error
-      }
-
-      failures.push({
-        ...shot,
-        message: String(error).split("\n")[0],
-      })
-      console.warn(
-        `[vrt] FAILED ${shot.id} (${shot.scheme}): ${failures.at(-1).message}`,
-      )
-    }
+  return {
+    close: () => page.close(),
+    isUsable: () => !hasCrashed && !page.isClosed(),
+    page,
   }
-
-  await page.close()
 }
 
-try {
-  await Promise.all(
-    contexts.map((context) => worker(context)),
-  )
-} finally {
-  await browser.close()
+// A screenshot over the budget stops the run rather than failing one shot:
+// it is the one error that says the runner itself is at risk.
+const { failures, pagesOpened } = await drainShots({
+  capture,
+  isRunStoppingError: (error) =>
+    error instanceof ScreenshotBudgetError,
+  onFailure: ({ fileName, message }) => {
+    console.warn(`[vrt] FAILED ${fileName}: ${message}`)
+  },
+  openPage,
+  shots,
+  shotsPerPage: SHOTS_PER_PAGE,
+  workerCount: contexts.length,
+}).finally(async () => {
+  // Reported, never thrown: it would replace the error that ended the run.
+  await browser.close().catch((error) => {
+    console.warn(
+      `[vrt] closing the browser failed: ${String(error).split("\n")[0]}`,
+    )
+  })
   server.close()
-}
+})
 
 console.log(
-  `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${OUT_DIR}`,
+  `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${OUT_DIR} with ${pagesOpened} page(s)`,
 )
 
 if (largestCapture) {
-  const { height, name, pixels, width } = largestCapture
+  const { fileName, height, pixels, width } = largestCapture
   console.log(
-    `[vrt] largest capture: ${name} (${width} × ${height}, ${pixels} pixels)`,
+    `[vrt] largest capture: ${fileName} (${width} × ${height}, ${pixels} pixels)`,
   )
 }
 
