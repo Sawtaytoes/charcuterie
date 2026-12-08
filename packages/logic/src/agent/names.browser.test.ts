@@ -992,7 +992,11 @@ test("an excluded element past an old limit of 512 levels makes nothing hidden",
   ).toEqual({ hasHiddenText: false, text: "Prefix Save" })
 })
 
-test("a closed root attached during a read, which its region then names, makes the read run again with that root", () => {
+// A documented limit, not a promise: `getShadowRoots` is called once,
+// before any other callback, so a read cannot see a closed root one of
+// its own callbacks attaches. This `getChoices` breaks the contract,
+// which says callbacks must not attach shadow roots.
+test("a closed root a read's own callback attaches is not seen by that read, and the next read uses it", () => {
   const container = mount(`
     <div id="option" role="option"><span id="wrapper">Draft</span></div>
   `)
@@ -1020,8 +1024,9 @@ test("a closed root attached during a read, which its region then names, makes t
       getChoices: () => {
         const { text } = readNameFromDom(option)
 
-        // After the name is read: the wrapper takes a closed root whose
-        // one slot is secret, and the region names it.
+        // After the name is read, against the contract: the wrapper
+        // takes a closed root whose one slot is secret, and the region
+        // names it.
         if (!isAttached) {
           isAttached = true
 
@@ -1050,10 +1055,13 @@ test("a closed root attached during a read, which its region then names, makes t
 
   const bridge = createAgentBridge(registry)
 
-  expect(JSON.stringify(bridge.snapshot())).not.toContain(
-    "Draft",
-  )
+  // The read that attached the root named the option without it.
+  expect(bridge.snapshot()).toMatchObject([
+    { choices: [{ label: "Save Draft" }] },
+  ])
 
+  // The next read calls `getShadowRoots` first, so the secret slot hides
+  // the wrapper's text.
   expect(bridge.snapshot()).toMatchObject([
     { choices: [{ label: "Save" }] },
   ])
@@ -1196,57 +1204,6 @@ test("an SVG switch draws only its first child whose conditions hold, as Chromiu
       ),
     ),
   ).not.toContain("Draft")
-})
-
-test("a document change the region's roots callback makes at the end of a read makes the read run again", () => {
-  const container = mount(
-    `<div id="option" role="option">Draft</div>`,
-  )
-
-  const option = find(container, "#option")
-
-  const registry = createAgentRegistry({
-    generation: "test",
-  })
-
-  let calls = 0
-
-  const region = registry.registerRegion({
-    getShadowRoots: () => {
-      calls += 1
-
-      // The second call, at the end of the first read, renames the
-      // option once, and gives the same roots.
-      if (calls === 2) {
-        option.textContent = "Final"
-      }
-
-      return []
-    },
-  })
-
-  registry.register(
-    {
-      component: "Tabs",
-      // Read past the engine, so only the document's observer can
-      // see the change.
-      getChoices: () => [
-        { label: option.textContent ?? "", value: "save" },
-      ],
-      kind: "singlePicker",
-      label: "Sections",
-      ownership: "component",
-      read: () => "save",
-    },
-    { parent: region.node },
-  )
-
-  expect(
-    createAgentBridge(registry).snapshot(),
-  ).toMatchObject([{ choices: [{ label: "Final" }] }])
-
-  // Two reads, each calling it at its start and its end.
-  expect(calls).toBe(4)
 })
 
 /** Whether the browser drew each element: a client rect, of any size. */

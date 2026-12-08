@@ -23,9 +23,11 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s
   `PickerListbox`; and `CatalogPickerPanel`'s `agentLink`. The package's `exports` refuses
-  `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label shows no
-  text is a choice named with no text, as Chromium names it, open or closed, and its value
-  is read. The selected option's check mark is left out of its name, as Chromium leaves it
+  `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label is
+  truly empty, such as `""`, whitespace, an empty fragment, or an `aria-hidden` icon alone,
+  is a choice named with no text, as Chromium names it, open or closed, and its value is
+  read. A chosen option whose label has text that is all hidden, such as
+  `<span hidden>Alpha</span>`, sets `isValueWithheld: true` and leaves out the value. The selected option's check mark is left out of its name, as Chromium leaves it
   out.
 - `@charcuterie/ui`, a fix for people: inside `Picker`, the list shows the accepted value.
   The selected option, and the option the list opens on, come from the picker's `value`
@@ -49,11 +51,11 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `data-agent-hidden`, or `data-agent-secret` hides what it forwards into the element, and a
   slot's display sets words apart, as Chromium's name does; a slot's own `aria-label` or
   `title` never stands for what it renders, by any route. The end of a read checks that each
-  element it named still sits in the same shadow roots, and asks each region for its roots
-  again, so an element moved into another closed root, or a closed root attached during the
-  read, is read again. **Behavior change:** a region's `getShadowRoots` now runs twice
-  in each read, at its start and again at its end, and must have no side effects; a
-  document change it makes makes the read run again. Only an HTML `<slot>` forwards. A
+  element it named still sits in the same shadow roots, so an element moved into another
+  closed root during the read is read again. A region's `getShadowRoots` is still called
+  once in each read, before any other callback. A read cannot see a closed root that one of
+  its own callbacks attaches; callbacks must not attach shadow roots. Only an HTML `<slot>`
+  forwards. A
   source is shown only when the browser laid it out, as layout says: an element needs a
   client rect, of any size, and must pass `checkVisibility`, with offscreen
   `content-visibility: auto` content skipped. A `<title>`, a `<desc>`, and a
@@ -67,8 +69,9 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   closed: anything under SVG, anything in a closed `<details>` but its summary, an element no
   slot renders, and text a custom element, or an element with a child named for a slot,
   may render in no slot are hidden. **Behavior change:** in a DOM with no layout engine,
-  such as jsdom, every agent name is empty and `hasHiddenText` is `true`, in a closed panel
-  or an open one. A `content-visibility: auto` region that skips its content, offscreen,
+  such as jsdom, every name read from the DOM is empty and `hasHiddenText` is `true`, in a
+  closed panel or an open one. An explicit descriptor label, such as `label: "Alpha"`, is
+  still published. A `content-visibility: auto` region that skips its content, offscreen,
   hides every source in it, as Chromium's accessibility tree does; one that lays out its
   content, onscreen or near it, shows it, as long as an element with a box that it renders
   can say so, through `checkVisibility`, as Chromium lays it out now. Text in a region that
@@ -76,7 +79,8 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   Chromium shows it. **In a `content-visibility: auto` region, put the label inside an
   element, for example `<li style="content-visibility:auto"><span>Label</span></li>`. A
   region that holds only text has no element the bridge can ask, so its text is hidden.**
-  A frame in a region that skips it hides everything in the frame. The content walk keeps its own stack,
+  A frame in a region that skips it hides everything in the frame. Chromium can keep a stale
+  name from the frame's last layout there; the engine hides the name on purpose. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
   4,096 levels deep gives no text and makes the name hidden. New
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an

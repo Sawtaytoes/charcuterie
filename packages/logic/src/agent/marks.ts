@@ -260,14 +260,6 @@ const toRootId = (root: ShadowRoot) => {
 export const toRootsKey = (roots: readonly ShadowRoot[]) =>
   roots.map(toRootId).join(",")
 
-/** A set of shadow roots as text: the same roots, in any order, give the same text. */
-export const toRootSetKey = (
-  roots: readonly ShadowRoot[],
-) =>
-  [...new Set(roots.map(toRootId))]
-    .sort((one, other) => one - other)
-    .join(",")
-
 /** The running read's closed roots; none outside a read. */
 export const getReadRoots = (): readonly ShadowRoot[] =>
   log?.roots ?? []
@@ -588,9 +580,9 @@ export const watchPage = <Value>(
 
     log = outer
 
-    // Each sample is read again while the observer still watches: a
-    // region's `getShadowRoots` runs here once more, and whatever it
-    // changes in the document makes the read run again.
+    // Each sample is read again while the observer still watches:
+    // whatever a check changes in the document makes the read run
+    // again. No descriptor callback runs here.
     const hasSampleChanged = getHasSampleChanged(current)
 
     const hasPageChanged =

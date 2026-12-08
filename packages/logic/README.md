@@ -426,12 +426,11 @@ const bridge = createAgentBridge(registry)
   composed tree, so a mark on a wrapper around a slot covers what the slot renders,
   and an element no slot renders is hidden. A component with a **closed** shadow root
   passes `getShadowRoots`, a stable function, so its slots can be found. Each read
-  calls it twice: once before any other callback, and every mark and name in the read
-  uses what it returns; and once more at the read's end, where other roots make the
-  bridge read again. It must have no side effects, and return the roots as they are
-  when it is called, and throw
+  calls it once, before any other callback, and every mark and name in the read uses
+  what it returns. It must return the roots as they are when it is called, and throw
   when it cannot tell: a throw withholds everything in the region, and a stale list
-  exposes it.
+  exposes it. A read cannot see a closed root that one of its own callbacks attaches;
+  callbacks must not attach shadow roots.
 - **`getIsAgentChange()`** reads `true` while the bridge commits, so an `onChange` can
   tell an agent's change from a person's.
 - **`readAgentName(element)`** reads a control's name from the DOM:

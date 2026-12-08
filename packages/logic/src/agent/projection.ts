@@ -58,9 +58,7 @@ import {
   captureParts,
   getDomMarks,
   getHiddenTexts,
-  samplePage,
   setReadRoots,
-  toRootSetKey,
   watchPage,
 } from "./marks.ts"
 import {
@@ -613,17 +611,6 @@ const createPassReader = (
 }
 
 const DOCUMENT_FRAGMENT_NODE = 11
-
-/** The key each region's closed roots are logged under. */
-const REGION_ROOTS = {}
-
-/**
- * A region's roots as text, in any order, or a fixed text when its
- * callback threw.
- */
-const toRegionRootsKey = (
-  read: Attempt<readonly ShadowRoot[]>,
-) => (read.isOk ? toRootSetKey(read.value) : "threw")
 
 /**
  * A region's closed roots, copied. Anything in the list that is not a
@@ -1792,23 +1779,6 @@ const readPass = (
       read.isOk ? read.value : [],
     ),
   )
-
-  // Each region's roots are asked for again at the end of the read: a
-  // closed root attached during it, which only its region can name,
-  // renders other content, so the read runs again with it.
-  for (const [record, read] of rootReads) {
-    const key = toRegionRootsKey(read)
-
-    samplePage(
-      record,
-      REGION_ROOTS,
-      key,
-      () =>
-        toRegionRootsKey(
-          attempt(() => readShadowRoots(record.descriptor)),
-        ) !== key,
-    )
-  }
 
   const pass = createPassReader(rootReads)
 

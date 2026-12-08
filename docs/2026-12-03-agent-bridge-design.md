@@ -1601,11 +1601,11 @@ Building the component-owned kinds changed these details. None changes a decisio
     renders is hidden. A component with a closed shadow root names it through
     `AgentRegion`'s `getShadowRoots`, so its slots can be found. The walk ships with the
     engine and is installed by `createAgentBridge`, as the name computation is.
-    - **The `getShadowRoots` contract.** Each read calls it twice: once before any other
-      callback, and once more at the read's end, where other roots make the bridge read
-      again. It must have no side effects; a document change it makes makes the read run
-      again too. It must return the roots as they are when it is called, and throw when it
-      cannot tell.
+    - **The `getShadowRoots` contract.** Each read calls it once, before any other
+      callback, and every mark, part mark, and name in that read uses what it returns. It
+      must return the roots as they are when it is called, and throw when it cannot tell.
+      A read cannot see a closed root that one of its own callbacks attaches; callbacks
+      must not attach shadow roots.
       A throw, or a list that holds anything but a shadow root, withholds every entry under
       the region. A stale list is the one failure the engine cannot see: a root it leaves out
       reads as if it were not there, so what its slots hide reads as shown.
@@ -2481,7 +2481,18 @@ registers nothing.
      pushed far below keeps its last layout, so Chromium still names an option in it, and
      the engine hides that option on purpose. That test fails against `2b8f1ed`. The slot
      test also has a region that slots its text alone: Chromium names it onscreen, and the
-     engine hides it, as it hides any region's label alone. The test of a window with no layout fails against `ab71d62`; the test of a
+     engine hides it, as it hides any region's label alone. The final review found that
+     the second `getShadowRoots` call, added in the tenth review, broke the contract that
+     2.17.0 published, "Each read calls it once, before any other callback," and a broken
+     contract takes a major version. A read runs synchronously, so a closed root appears
+     during it only when one of its own callbacks attaches one, which a callback must not
+     do. The end-of-read call and its retry are gone, and the 2.17.0 wording is back, with
+     that rule added. The end-of-read checks that call no callback stay: each named
+     element's ancestor roots, and the document's observer. The order test expects the
+     released order again. The test of a closed root that `getChoices` attaches now
+     checks the documented limit: the read that attaches it names the option without it,
+     and the next read uses it. The test of a document change that the second call made
+     is gone. No other test depended on the second call. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

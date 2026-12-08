@@ -141,16 +141,16 @@ export type AgentRegionDescriptor = {
    * Code outside a closed root cannot find its slots. An open root
    * needs no entry.
    *
-   * Each read calls it twice: once before any other callback, and
-   * every mark, part mark, and name in that read uses what it returns;
-   * and once more at the read's end, where a different set of roots
-   * makes the bridge read again. It must have no side effects: a
-   * change it makes to the document makes the read run again too. It
+   * Each read calls it once, before any other callback, and every
+   * mark, part mark, and name in that read uses what it returns. It
    * must return the roots **as they are when it is called**, and
    * **throw when it cannot tell**: a throw withholds every entry under
    * the region. A stale list is worse than a throw. A root it leaves
    * out is read as if it were not there, so the nodes its slots hide
    * read as shown, and the entries under them can be read.
+   *
+   * A read cannot see a closed root that one of its own callbacks
+   * attaches; callbacks must not attach shadow roots.
    */
   getShadowRoots?: () => readonly ShadowRoot[]
 }
