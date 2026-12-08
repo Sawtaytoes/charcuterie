@@ -24,7 +24,7 @@ native [`Select`](?path=/docs/components-select--docs) for a plain one.
 Unlike `Listbox`, **focus stays in the text input**, so the active option is tracked with
 `aria-activedescendant`, not roving tabindex. The input is the `role="combobox"`
 (`aria-autocomplete="list"`, `aria-expanded`, `aria-controls`); the popup is a
-`role="listbox"`. Arrows move the active descendant while the caret stays put; Enter
+`role="listbox"`, and with `isMultiple` it carries `aria-multiselectable="true"`. Arrows move the active descendant while the caret stays put; Enter
 selects; Escape clears the query before it closes. The options are `<div>`-shaped
 `role="option"`s with **zero** tab stops — a combobox popup legitimately has none.
 
