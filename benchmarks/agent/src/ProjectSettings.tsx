@@ -153,6 +153,7 @@ export function ProjectSettings() {
                 <DataTable
                   columns={columns}
                   getRowKey={(member) => member.id}
+                  getRowLabel={(member) => member.name}
                   label="Project members"
                   rows={settings.members}
                 />

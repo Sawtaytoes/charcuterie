@@ -72,6 +72,26 @@ The `@container` is declared on the wrapper and queried by its descendants, beca
 `Responsive` is the only honest way to see it: three widths, one window, no viewport change
 at all.
 
+## Rows an agent can name
+
+Inside an `AgentRegistryProvider`, each row is an agent row, keyed by `getRowKey`. Every
+control in the row, such as its checkbox or a "Remove" button, then says which row it is
+in. Pass `getRowLabel` to name the rows, usually with the text the first column shows:
+
+```tsx
+<DataTable getRowKey={(member) => member.id} getRowLabel={(member) => member.name} … />
+```
+
+Without it, the table uses `selection.getRowLabel`. A table with neither gives each row a
+key and no name, so an agent can tell its controls apart only by their refs. The name is
+author text, like a `label` prop: return text the row already shows, never a secret or
+text you hide from agents. A name that spells private text a control's name left out is
+withheld, as a place's label is, and the row's controls say `isRowWithheld`. That check
+does not search the rest of the page. Two rows with the same name are ambiguous. Outside
+a provider, the table never calls `getRowLabel`. Inside one, it calls it while the table
+renders, so a `getRowLabel` that throws breaks the table, as a `renderCell` that throws
+does.
+
 ## What it does not own
 
 <Canvas of={DataTableStories.AllVariants} />

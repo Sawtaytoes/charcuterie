@@ -203,6 +203,15 @@ CSS `@import` that misses fails **silently**: no error, no utilities, an unstyle
 The testing gates are at `@charcuterie/ui/testing`. The agent bridge's gates,
 `expectAgentReadable` and `expectAgentNamesUnique`, are at `@charcuterie/ui/testing/agent`.
 
+Inside an `AgentRegistryProvider`, `DataTable`, `GroupedList`, `Board`, and `ReorderList`
+make each row an agent row. Every control in a row then carries `row`, the row's name, so
+an agent can tell ten "Remove" buttons apart. `GroupedList` and `ReorderList` name a row
+by its item's `label`, and `Board` by its card's `title`. `DataTable` names a row only
+when you pass `getRowLabel`, or else `selection.getRowLabel`. A row name that spells
+private text a control's name left out is withheld, as a place's label is. That check
+does not search the rest of the page, so never name a row with private text. Outside a
+provider, none of them does any of this.
+
 ## Detect a new deployment
 
 `useDeploymentUpdate` detects that a static SPA has been replaced. It works with

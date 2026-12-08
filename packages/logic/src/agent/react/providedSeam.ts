@@ -1,13 +1,25 @@
+import { createElement, useContext } from "react"
+
 import type { AgentNode, AgentRegistry } from "../types.ts"
 import type { AgentOwnedPlaceScopeProps } from "./AgentOwnedPlaceScope.ts"
+import type { AgentRowScopeProps } from "./AgentRowScope.ts"
 import type {
   AgentEntryRef,
   AgentProvidedSeam,
 } from "./AgentScopeContext.ts"
+import { AgentScopeContext } from "./AgentScopeContext.ts"
 import { CONTROL_TRACKING } from "./controlTracking.ts"
 import { ELEMENT_TRACKING } from "./elementTracking.ts"
 import { createLiveDescriptor } from "./liveDescriptor.ts"
 import { usePlaceScope } from "./usePlaceScope.ts"
+import {
+  useChildScope,
+  useScopeNode,
+} from "./useScopeNode.ts"
+import {
+  useScopedLatestRef,
+  useSeamLayoutEffect,
+} from "./useSeamEffects.ts"
 
 /**
  * Each entry's node in each registry, by its latest-ref. Kept here,
@@ -58,6 +70,49 @@ const AgentOwnedPlace = (
   })
 
 /**
+ * `AgentRowScope` inside a provider: a row node under the enclosing
+ * scope, registered in a layout effect, with its label read when the
+ * engine reads. A new `rowKey` is a new node, so the entries inside
+ * get new refs.
+ */
+const AgentRow = (props: AgentRowScopeProps) => {
+  const scope = useContext(AgentScopeContext)
+
+  const latest = useScopedLatestRef(scope, props)
+
+  const node = useScopeNode(scope, props.rowKey)
+
+  const { rowKey } = props
+
+  useSeamLayoutEffect(() => {
+    if (!scope || !node) {
+      return undefined
+    }
+
+    return scope.registry.registerRow(
+      {
+        get isLabelChecked() {
+          return latest.current.isLabelChecked
+        },
+        rowKey,
+        get rowLabel() {
+          return latest.current.rowLabel
+        },
+      },
+      { node, parent: scope.parent },
+    ).release
+  }, [scope, node, latest, rowKey])
+
+  const childScope = useChildScope(scope, node)
+
+  return createElement(
+    AgentScopeContext.Provider,
+    { value: childScope },
+    props.children,
+  )
+}
+
+/**
  * The seam's work inside a provider. Only `AgentRegistryProvider`
  * imports it, and installs it, so a page with no provider never loads
  * it: see `AgentProvidedSeam`.
@@ -67,6 +122,7 @@ export const PROVIDED_SEAM: AgentProvidedSeam = {
   ...ELEMENT_TRACKING,
   OwnedPlace: AgentOwnedPlace,
   readEntryNode,
+  Row: AgentRow,
   registerEntry: (scope, latest, node) => {
     const live = createLiveDescriptor(() => latest.current)
 

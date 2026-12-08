@@ -416,9 +416,17 @@ const bridge = createAgentBridge(registry)
   says whether its place is shown. An entry keeps the places above the owner in `place`
   and says `isPlacePartlyWithheld: true`; with none above it, `place` is left out and it
   says `isPlaceWithheld: true`, as in 2.14.0. **`AgentRowScope`** binds
-  entries to a row's key. **`AgentCompositeScope`** makes one control one entry, marked
-  by its own anchor element (`getElement`, required, such as the trigger's): inner
-  `useAgentEntry` calls in its own scope contribute to it instead of registering, in
+  entries to a row's key, and names the row with `rowLabel`, author text like a
+  `label` prop. With `isLabelChecked`, a `rowLabel` that spells private text a
+  control's name left out in the same read is withheld as a place's label is: the
+  entry leaves out `row` and says `isRowWithheld: true`. The check does not search the
+  rest of the page, so never pass private text. `@charcuterie/ui`'s `DataTable`,
+  `GroupedList`, `Board`, and `ReorderList` render one with `isLabelChecked` for each
+  row inside a provider. Like `AgentOwnedPlaceScope`, it does no work outside a
+  provider, and the provider brings the row's registration code.
+  **`AgentCompositeScope`** makes one control one entry, marked by its own anchor
+  element (`getElement`, required, such as the trigger's): inner `useAgentEntry` calls
+  in its own scope contribute to it instead of registering, in
   the order they first mounted. A part must pass `getElement`: a part under
   `data-agent-hidden`, or with no element, adds nothing, and a part under
   `data-agent-secret` makes the entry secret. An entry inside a place, a row, or a
@@ -490,6 +498,7 @@ nothing. The React kind hooks also return their core's `getState`. `@charcuterie
 `Tabs`, `SegmentedControl`, `RadioGroup`, `Accordion`, `Picker`, `CatalogPicker`, and its
 DOM-owned controls register through this seam.
 Render the provider from the first render: adding or removing it above a component that
-is already mounted remounts the content its agent places own, such as a `Tabs` panel.
+is already mounted remounts the content its agent places own, such as a `Tabs` panel, and
+every row of `@charcuterie/ui`'s `DataTable`, `GroupedList`, `Board`, and `ReorderList`.
 
 No other entry point imports this one, so an app that never opts in bundles none of it.

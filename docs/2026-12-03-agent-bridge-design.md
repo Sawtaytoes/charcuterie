@@ -2607,6 +2607,140 @@ registers nothing.
      not to resolve. The three earlier fixtures
      compile against this head, and against the published 2.17.0 and 4.33.0.
 
+## What changed when phase 5d was built
+
+Phase 5d registers row scopes. It reads and registers only: no verb acts until phase 7. The
+source-rule acceptance check and the consumer measurement are phase 5e. None of it changes a
+decision.
+
+1. **Four lists make each row an `AgentRowScope`, inside a provider only.**
+
+   | Component | Row key | Row name |
+   | --- | --- | --- |
+   | `DataTable` | `getRowKey(row)` | the new optional `getRowLabel(row)`, or else `selection.getRowLabel(row)`, or no name |
+   | `GroupedList` | the item's `key` | the item's `label` |
+   | `Board` | the card's `key` | the card's `title` |
+   | `ReorderList` | the item's `key` | the item's `label` |
+
+   - Each list asks `useAgentRegistry` once a render. Outside a provider, it renders exactly
+     the rows it rendered before, with no row scope, and `DataTable` never calls
+     `getRowLabel`. Inside one, each row's element sits in an `AgentRowScope` with the row's
+     key as its React key, so a row whose key changes remounts, and its entries get new
+     refs, as the design says. A row whose name changes on the same key keeps its refs.
+   - A `GroupedList` or `ReorderList` row that is leaving with motion keeps its scope until
+     it is gone, so its entries keep their row while they are inert.
+   - A `Board` card that moves to another lane unmounts in one lane and mounts in the
+     other, so it is a new row with new refs. A card's portaled `Menu` sits in its row
+     through the React tree, as any portal keeps its logical parent.
+   - **`ReorderList` is included** because it has the same shape as the three the design
+     names: a required key, a required plain-text `label` that already names its row's
+     controls, and controls the app draws in each row through `renderItem`. A row keeps
+     its scope and its key when it moves, and its refs in a normal render. Under
+     `StrictMode` in development, a move can give its controls new refs; that behavior
+     predates phase 5d and is left as it is.
+   - **Not included, and why.**
+     - `VirtualizedGrid` falls back to the index as a key, and a key that follows a
+       position binds entries to a slot, not to a row. Scrolling a virtualizer is also
+       outside this design.
+     - `ActionTiles`, `PortraitTiles`, `Stepper`, and `Breadcrumbs` take a `ReactNode`
+       label, so they have no plain-text name to give a row, and a row with a key and no
+       name adds little to what a ref gives.
+     - `MediaTile` is one tile, which the app lays out in its own grid, so the app wraps it.
+     - `Toolbar`, `DropRail`, `TableColumns`, and `ScheduleBoard` draw each item as one
+       control of their own, named after the item, and `LaneTimeline`, `ComparisonChart`,
+       and `ValuePairs` draw no control in an item.
+
+     An app that renders its own rows wraps each one in `AgentRowScope`. A later phase can
+     add any of these when an app needs it.
+2. **A row's name is author text, as a `label` prop is.** Every name source above is a
+   string the app passes in, not text read from the DOM. `GroupedList`'s `label`,
+   `Board`'s `title`, and `ReorderList`'s `label` are the row's own visible name, which
+   the row's controls already repeat in their accessible names. `DataTable`'s
+   `getRowLabel` is new author text, so its doc says to return text the row already shows,
+   never a secret or text the page hides from agents. The engine keeps the rules it has
+   had for rows since phase 2:
+   - An entry under `data-agent-hidden`, a hidden `AgentRegion`, or `canRead`'s refusal is
+     left out, so its row's name reaches no output through it. A row registers no entry,
+     so a row with no readable entry shows nothing.
+   - `canRead` sees `row` and `rowKey`, so an app can refuse a row by its name or key.
+   - A row's name is scrubbed for every secret value of 4 or more characters the page's
+     secret fields hold or held, as a place's label is.
+   - A row name that cannot be read drops the entry, failing closed.
+   - A secret entry keeps its row's name, as it keeps its place: the secret mark covers
+     the value and the free text, not the author's names.
+   - **The four lists check their row names, as a place's label is checked.** Review round
+     1 found the gap: a `GroupedList` row named "Sam Rivera", whose "Remove" button hid
+     "Sam Rivera" under `data-agent-secret`, next to an `AgentPlaceScope` labeled "Sam
+     Rivera". The place was withheld, but the button still gave `row: "Sam Rivera"`. A
+     place's label is withheld when it spells private text the read kept (the echo check
+     of phase 5b), or when the text guard finds the scrubbed path unsafe; a row's name had
+     only the scrub. The fix holds a row's name to the same two checks, but only for a row
+     that asks: `AgentRowScope` and `AgentRowDescriptor` take a new optional
+     `isLabelChecked`, and the four lists set it. A row whose name fails leaves out `row`
+     and says `isRowWithheld: true`, as a place says `isPlaceWithheld: true`, so an agent
+     can tell a withheld name from a row with no name. `canRead` still sees the page's own
+     name, as it does for a place. Both fields are optional and new, and a row that does
+     not set the flag reads as in 3.0.0, so this is a `logic` minor, not a major: the 5c
+     audit counted hiding more text from an existing caller as a breaking change, and no
+     existing caller sets the flag. A row checkbox in a `DataTable` with
+     `selection.getRowLabel` keeps its own name, "Sam Rivera" in the repro: it is an entry
+     named by its own visible `<label>`, which phase 5b treats as author text and does not
+     echo-check. That behavior predates phase 5d, and only its `row` is withheld.
+   - **The gap left, for the next `logic` major.** An app's own `AgentRowScope` without
+     `isLabelChecked` still shows its row's name as given. The next major turns the check
+     on for every row and removes the flag.
+3. **The row scope's work moved behind the provider.** `AgentRowScope` imported
+   `useScopeNode` and the latest-ref, so a stock list importing it would have brought the
+   node bookkeeping into every page that renders one, against phase 5a's rule that the
+   provider brings its own work. It now works as `AgentOwnedPlaceScope` does: outside a
+   provider it reads one context and renders its children, and inside one it renders the
+   row the provider installed, `Row` on `AgentProvidedSeam`. Its return type and what it
+   registers are unchanged; its props gain only the optional `isLabelChecked` of item 2.
+   As with `AgentOwnedPlaceScope`, adding or removing a provider above a mounted row now
+   remounts the row's children, which follows the rule that the provider is present from
+   the first render. The four lists wrap each row in one inside a provider, so the same
+   change above a mounted list remounts every row, with its focus and cell state.
+   `useAgentRegistry` moved to its own module, so a list can ask whether a provider is
+   there without the provider's code; its type is unchanged. `providerOnlyCode.test.ts`
+   adds both to what a component reaches, and `optOutEffects.browser.test.ts` checks that
+   each reads one context and runs no effect outside a provider.
+4. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after
+   `pnpm build`, at `master` (`d13c6a1`, which has the same packages as `25db8ed`) and at
+   this branch.
+   The benchmark's members table now passes `getRowLabel`.
+
+   | Screen | `master` (`d13c6a1`) | Phase 5d | Over `master` |
+   | --- | --- | --- | --- |
+   | Settings (a `DataTable`) | 322,805 bytes, 101,867 gzip | 323,137 bytes, 101,899 gzip | +32 gzip |
+   | Controls | 248,074 bytes, 77,385 gzip | 248,074 bytes, 77,385 gzip | 0 |
+   | Pickers | 312,112 bytes, 99,578 gzip | 312,112 bytes, 99,578 gzip | 0 |
+
+   The first draft imported the phase 3 `AgentRowScope` as it was, and cost +213 gzip
+   over its base. Item 3 is the difference. The row-name check of item 2 adds 5 gzip.
+5. **Tests.** Each list has a `*.agent.test.tsx` that runs in all four windows: rows named
+   by the list's source, with `expectAgentNamesUnique` passing for two same-named controls
+   in two rows; two rows with one name, which keep their own refs and fail
+   `expectAgentNamesUnique`; a key change, which gives new refs, and a name change on the
+   same key, which keeps them. `DataTable.agent.test.tsx` also covers the fallback to
+   `selection.getRowLabel`, a top-level `getRowLabel` that wins over it, no label source
+   (a `rowKey` for `canRead` and no `row`), a blank name, a `canRead` that refuses a row, a
+   hidden table, a row name that spells a secret field's value, and a table inside a
+   `GroupedList` row, whose controls carry the nearer row. `GroupedList.agent.test.tsx`
+   checks a hidden list beside a visible control. `agentOptOut.test.tsx` checks that,
+   outside a provider, the four lists render no row scope and never call `getRowLabel`,
+   with a provider run as its positive control, and `agentServerRender.server.test.ts`
+   checks that a server render inside a provider registers no row and no entry, with a
+   direct registration as its positive control. `agentRowNames.test.tsx` runs the review's
+   repro, a place and a row named by the same hidden text, through each of the four lists,
+   and a `DataTable` named by `selection.getRowLabel`; it also checks that a name the page
+   does not hide is shown, and that an app's own `AgentRowScope` without the flag keeps
+   3.0.0's behavior. `rowLabelCheck.browser.test.ts` checks the flag in `logic` alone.
+   `phase5dConsumer.tsx` pins `getRowLabel`'s type at the root and the source path, the
+   new optional `isLabelChecked` and `isRowWithheld`, and the unchanged type of
+   `useAgentRegistry`. Every new test fails against `master` except those that guard
+   behavior `master` already had: the hidden-list check, the opt-out check, and the checks
+   of a row whose name is shown as given.
+
 ## Sources
 
 - UI SDK agent docs: <https://ui-sdk.dev/docs/agents>, and `docs/agents.md` and
