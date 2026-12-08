@@ -8,6 +8,7 @@ import {
   DeleteRowWithConfirm,
   MenuThenModal,
   ModalWithoutOpener,
+  StackedConfirmRemovesOpener,
   StackedModals,
   SwappedModals,
 } from "./overlayReturnFocus.storyHelpers.tsx"
@@ -23,13 +24,34 @@ let frozenStyle: HTMLElement | null = null
 
 const mounted: { host: HTMLElement; root: Root }[] = []
 
+/**
+ * The text of each element that took focus, in order. A test reads
+ * it to show that focus never passed through a place it should not
+ * go, even for a moment: a `toHaveFocus` at the end cannot see that.
+ */
+let focusLog: string[] = []
+
+const logFocus = (event: FocusEvent) => {
+  const { target } = event
+
+  if (target instanceof HTMLElement) {
+    focusLog.push(target.textContent ?? "")
+  }
+}
+
 beforeEach(() => {
   frozenStyle = document.getElementById(FREEZE_ID)
 
   frozenStyle?.remove()
+
+  focusLog = []
+
+  document.addEventListener("focusin", logFocus, true)
 })
 
 afterEach(() => {
+  document.removeEventListener("focusin", logFocus, true)
+
   for (const { host, root } of mounted.splice(0)) {
     root.unmount()
 
@@ -60,6 +82,41 @@ const getButton = (name: string) =>
     (button) => button.textContent === name,
   ) as HTMLButtonElement
 
+/**
+ * Two animation frames. floating-ui moves a panel's initial focus on
+ * the next frame, so a focus that is right only until then is caught
+ * after this.
+ */
+const nextFrames = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+  })
+
+/** Opens the outer modal, then the inner one from inside it. */
+const openStackedModals = async () => {
+  mount(<StackedModals />)
+
+  await waitFor(() => {
+    expect(getButton("Open outer")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open outer"))
+
+  await waitFor(() => {
+    expect(getButton("First in outer")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Open inner"))
+
+  await waitFor(() => {
+    expect(getButton("Inside inner")).toHaveFocus()
+  })
+}
+
 test("closing a modal that a stacked modal covered returns focus to the button that opened it", async () => {
   mount(<StackedModals />)
 
@@ -81,10 +138,8 @@ test("closing a modal that a stacked modal covered returns focus to the button t
     expect(getButton("Inside inner")).toBeDefined()
   })
 
-  // The inner closes, and focus goes back into the outer. (It goes to
-  // the outer's first button, which here is also the one that opened
-  // the inner: when the outer's focus manager is turned back on, it
-  // runs its initial focus again.)
+  // The inner closes, and focus goes back to the button in the outer
+  // that opened it.
   await userEvent.keyboard("{Escape}")
 
   await waitFor(() => {
@@ -100,6 +155,109 @@ test("closing a modal that a stacked modal covered returns focus to the button t
   await waitFor(() => {
     expect(outerTrigger).toHaveFocus()
   })
+})
+
+test("closing a covering modal leaves focus on its opener, not on the first button of the modal under it", async () => {
+  await openStackedModals()
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(getButton("Open inner")).toHaveFocus()
+  })
+
+  // The outer's focus manager is turned back on as the inner leaves.
+  // It must not run its initial focus again a frame later.
+  await nextFrames()
+
+  expect(getButton("Open inner")).toHaveFocus()
+
+  expect(focusLog).toEqual(["Open inner"])
+})
+
+test("a covering modal that closes later, from a timer, still returns focus to its opener", async () => {
+  await openStackedModals()
+
+  await userEvent.click(getButton("Save"))
+
+  focusLog = []
+
+  await waitFor(() => {
+    expect(getButton("Open inner")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(getButton("Open inner")).toHaveFocus()
+
+  expect(focusLog).toEqual(["Open inner"])
+})
+
+test("opening a modal over another does not move focus out to the page on the way", async () => {
+  mount(<StackedModals />)
+
+  await waitFor(() => {
+    expect(getButton("Open outer")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open outer"))
+
+  await waitFor(() => {
+    expect(getButton("First in outer")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.click(getButton("Open inner"))
+
+  await waitFor(() => {
+    expect(getButton("Inside inner")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  // Not "Open outer", which is on the page behind both modals: the
+  // outer's focus manager, turned off because the inner covers it,
+  // must not return focus as though the outer had closed.
+  expect(focusLog).toEqual(["Open inner", "Inside inner"])
+})
+
+test("when a covering modal's opener is removed, focus stays in the modal under it", async () => {
+  mount(<StackedConfirmRemovesOpener />)
+
+  await waitFor(() => {
+    expect(getButton("Open list")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open list"))
+
+  await waitFor(() => {
+    expect(getButton("Delete row")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Delete row"))
+
+  await waitFor(() => {
+    expect(getButton("Confirm")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.click(getButton("Confirm"))
+
+  // The row and its Delete button are gone. Focus goes to the list's
+  // first button that is left, not out to "Open list" on the page.
+  await waitFor(() => {
+    expect(getButton("Done")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(getButton("Done")).toHaveFocus()
+
+  expect(focusLog).not.toContain("Open list")
 })
 
 test("a modal opened from a menu item returns focus to the menu's trigger, once the item has gone", async () => {

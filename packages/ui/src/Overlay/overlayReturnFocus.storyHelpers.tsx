@@ -13,6 +13,16 @@ import { OverlayStackProvider } from "./OverlayStack.tsx"
  * package build so none of this ships.
  */
 
+/**
+ * A modal opened from a button inside another modal. The outer's
+ * first button is not the one that opens the inner, so focus landing
+ * on the outer's first button is told apart from focus going back to
+ * the inner's opener.
+ *
+ * The inner's Save closes it from a timer, as a form does once its
+ * request has finished. React renders that close later than one from
+ * a key or a click.
+ */
 export const StackedModals = (): ReactNode => {
   const [isOuterVisible, setIsOuterVisible] =
     useState(false)
@@ -38,6 +48,8 @@ export const StackedModals = (): ReactNode => {
           setIsOuterVisible(false)
         }}
       >
+        <button type="button">First in outer</button>
+
         <button
           onClick={() => {
             setIsInnerVisible(true)
@@ -56,10 +68,97 @@ export const StackedModals = (): ReactNode => {
         }}
       >
         <button type="button">Inside inner</button>
+
+        <button
+          onClick={() => {
+            setTimeout(() => {
+              setIsInnerVisible(false)
+            }, 0)
+          }}
+          type="button"
+        >
+          Save
+        </button>
       </Modal>
     </OverlayStackProvider>
   )
 }
+
+/**
+ * A list in a modal, whose row's Delete opens a confirm modal on top.
+ * Confirm removes the row, and the button that opened the confirm
+ * with it. A button on the page, behind both modals, opened the list.
+ */
+export const StackedConfirmRemovesOpener =
+  (): ReactNode => {
+    const [isListVisible, setIsListVisible] =
+      useState(false)
+
+    const [hasRow, setHasRow] = useState(true)
+
+    const [isConfirmVisible, setIsConfirmVisible] =
+      useState(false)
+
+    return (
+      <OverlayStackProvider>
+        <button
+          onClick={() => {
+            setIsListVisible(true)
+          }}
+          type="button"
+        >
+          Open list
+        </button>
+
+        <Modal
+          aria-label="List"
+          isVisible={isListVisible}
+          onClose={() => {
+            setIsListVisible(false)
+          }}
+        >
+          {hasRow ? (
+            <button
+              onClick={() => {
+                setIsConfirmVisible(true)
+              }}
+              type="button"
+            >
+              Delete row
+            </button>
+          ) : null}
+
+          <button
+            onClick={() => {
+              setIsListVisible(false)
+            }}
+            type="button"
+          >
+            Done
+          </button>
+        </Modal>
+
+        <Modal
+          aria-label="Confirm delete"
+          isVisible={isConfirmVisible}
+          onClose={() => {
+            setIsConfirmVisible(false)
+          }}
+        >
+          <button
+            onClick={() => {
+              setHasRow(false)
+
+              setIsConfirmVisible(false)
+            }}
+            type="button"
+          >
+            Confirm
+          </button>
+        </Modal>
+      </OverlayStackProvider>
+    )
+  }
 
 export const MenuThenModal = (): ReactNode => {
   const [isMenuVisible, setIsMenuVisible] = useState(false)
