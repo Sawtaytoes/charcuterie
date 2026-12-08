@@ -8,9 +8,12 @@ import {
   HELD_MOTION,
 } from "../motion.testHelpers.ts"
 import {
+  ConfirmRemovesOpenerBesideChart,
   DeleteRowWithConfirm,
+  LastTwoCloseAndOpenerLeavesTabOrder,
   LastTwoCloseTogether,
   MenuThenModal,
+  ModalRemovedAfterClose,
   ModalSavesToChart,
   ModalWithoutOpener,
   NestedDialogClosedFromPopover,
@@ -19,6 +22,7 @@ import {
   StackedConfirmRemovesOpener,
   StackedModals,
   StackedModalsOpenedTogether,
+  StackReplacedByResult,
   SwappedModals,
   ThreeStackedModals,
   TwoLayersCloseTogether,
@@ -595,6 +599,171 @@ for (const isUpperFirst of [false, true]) {
     expect(getButton("Open lower")).toHaveFocus()
   })
 }
+
+test("a modal the page removes after it closed leaves focus where the user moved it", async () => {
+  mount(<ModalRemovedAfterClose />)
+
+  await waitFor(() => {
+    expect(getButton("Open")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open"))
+
+  await waitFor(() => {
+    expect(getButton("Close")).toHaveFocus()
+  })
+
+  // Held, so the modal is still leaving when the page removes it; see
+  // `HELD_MOTION`.
+  const rootStyle = document.documentElement.style
+
+  rootStyle.setProperty("--duration-fast", HELD_MOTION)
+
+  try {
+    await userEvent.click(getButton("Close"))
+
+    await waitFor(() => {
+      expect(getButton("Open")).toHaveFocus()
+    })
+
+    // The user clicks something on the page that takes no focus, and
+    // that removes the modal.
+    getButton("Open").blur()
+
+    focusLog = []
+
+    getButton("Remove the modal").click()
+
+    await waitFor(() => {
+      expect(getButton("Close")).toBeUndefined()
+    })
+
+    await nextFrames()
+
+    expect(document.activeElement).toBe(document.body)
+
+    expect(focusLog).toEqual([])
+  } finally {
+    rootStyle.removeProperty("--duration-fast")
+  }
+})
+
+for (const isUpperFirst of [false, true]) {
+  test(`two modals replaced by a third in one update send focus straight into it (upper rendered ${isUpperFirst ? "before" : "after"} the lower)`, async () => {
+    mount(
+      <StackReplacedByResult isUpperFirst={isUpperFirst} />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Open editor")).toBeDefined()
+    })
+
+    await userEvent.click(getButton("Open editor"))
+
+    await waitFor(() => {
+      expect(getButton("Open upper")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Open upper"))
+
+    await waitFor(() => {
+      expect(getButton("Save")).toHaveFocus()
+    })
+
+    focusLog = []
+
+    await userEvent.click(getButton("Save"))
+
+    await waitFor(() => {
+      expect(getButton("Result")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    // Never "Open editor", on the page behind the modals.
+    expect(focusLog).toEqual(["Result"])
+  })
+}
+
+for (const isUpperFirst of [false, true]) {
+  test(`when the page opener can no longer take focus, focus goes to the element the user focused before it (upper rendered ${isUpperFirst ? "before" : "after"} the lower)`, async () => {
+    mount(
+      <LastTwoCloseAndOpenerLeavesTabOrder
+        isUpperFirst={isUpperFirst}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Earlier")).toBeDefined()
+    })
+
+    getButton("Earlier").focus()
+
+    const editLink = [
+      ...document.querySelectorAll("a"),
+    ].find((link) => link.textContent === "Edit")
+
+    if (editLink === undefined) {
+      throw new Error("The Edit link is missing.")
+    }
+
+    await userEvent.click(editLink)
+
+    await waitFor(() => {
+      expect(getButton("Open upper")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Open upper"))
+
+    await waitFor(() => {
+      expect(getButton("Close both")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Close both"))
+
+    await waitFor(() => {
+      expect(getButton("Earlier")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    expect(getButton("Earlier")).toHaveFocus()
+  })
+}
+
+test("when a covering modal's opener is removed, focus goes to an SVG tab stop in the modal under it", async () => {
+  mount(<ConfirmRemovesOpenerBesideChart />)
+
+  await waitFor(() => {
+    expect(getButton("Open list")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open list"))
+
+  const chartLink = document.querySelector(
+    'svg[aria-label="Chart"] a',
+  )
+
+  await waitFor(() => {
+    expect(chartLink).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Delete row"))
+
+  await waitFor(() => {
+    expect(getButton("Confirm")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Confirm"))
+
+  await waitFor(() => {
+    expect(chartLink).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(chartLink).toHaveFocus()
+})
 
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)

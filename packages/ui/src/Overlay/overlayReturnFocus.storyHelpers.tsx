@@ -656,6 +656,306 @@ export const ModalSavesToChart = (): ReactNode => {
 }
 
 /**
+ * A lone modal that the page stops rendering after it has closed:
+ * "Remove the modal" on the page removes it.
+ */
+export const ModalRemovedAfterClose = (): ReactNode => {
+  const [hasModal, setHasModal] = useState(true)
+
+  const [isVisible, setIsVisible] = useState(false)
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          setIsVisible(true)
+        }}
+        type="button"
+      >
+        Open
+      </button>
+
+      <button
+        onClick={() => {
+          setHasModal(false)
+        }}
+        type="button"
+      >
+        Remove the modal
+      </button>
+
+      {hasModal ? (
+        <Modal
+          aria-label="Removed"
+          isVisible={isVisible}
+          onClose={() => {
+            setIsVisible(false)
+          }}
+        >
+          <button
+            onClick={() => {
+              setIsVisible(false)
+            }}
+            type="button"
+          >
+            Close
+          </button>
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * Two stacked modals that the page replaces with a third in one
+ * update: the upper one's Save stops rendering both and renders a
+ * "Result" modal in their place. `isUpperFirst` renders the upper one
+ * first.
+ */
+export const StackReplacedByResult = ({
+  isUpperFirst = false,
+}: {
+  isUpperFirst?: boolean
+}): ReactNode => {
+  const [isSaved, setIsSaved] = useState(false)
+
+  const [isLowerVisible, setIsLowerVisible] =
+    useState(false)
+
+  const [isUpperVisible, setIsUpperVisible] =
+    useState(false)
+
+  const lower = (
+    <Modal
+      aria-label="Editor"
+      isVisible={isLowerVisible}
+      key="lower"
+      onClose={() => {
+        setIsLowerVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsUpperVisible(true)
+        }}
+        type="button"
+      >
+        Open upper
+      </button>
+    </Modal>
+  )
+
+  const upper = (
+    <Modal
+      aria-label="Details"
+      isVisible={isUpperVisible}
+      key="upper"
+      onClose={() => {
+        setIsUpperVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsSaved(true)
+        }}
+        type="button"
+      >
+        Save
+      </button>
+    </Modal>
+  )
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsLowerVisible(true)
+        }}
+        type="button"
+      >
+        Open editor
+      </button>
+
+      {isSaved ? (
+        <Modal
+          aria-label="Result"
+          isVisible
+          onClose={() => {
+            setIsSaved(false)
+          }}
+        >
+          <button type="button">Result</button>
+        </Modal>
+      ) : isUpperFirst ? (
+        [upper, lower]
+      ) : (
+        [lower, upper]
+      )}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * The last two modals close together, and the link that opened the
+ * lower one loses its `href` as they do, so it can no longer take
+ * focus. "Earlier" is a page button the user focused before.
+ * `isUpperFirst` renders the upper one first.
+ */
+export const LastTwoCloseAndOpenerLeavesTabOrder = ({
+  isUpperFirst = false,
+}: {
+  isUpperFirst?: boolean
+}): ReactNode => {
+  const [hasHref, setHasHref] = useState(true)
+
+  const [isLowerVisible, setIsLowerVisible] =
+    useState(false)
+
+  const [isUpperVisible, setIsUpperVisible] =
+    useState(false)
+
+  const lower = (
+    <Modal
+      aria-label="Lower"
+      isVisible={isLowerVisible}
+      key="lower"
+      onClose={() => {
+        setIsLowerVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsUpperVisible(true)
+        }}
+        type="button"
+      >
+        Open upper
+      </button>
+    </Modal>
+  )
+
+  const upper = (
+    <Modal
+      aria-label="Upper"
+      isVisible={isUpperVisible}
+      key="upper"
+      onClose={() => {
+        setIsUpperVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setHasHref(false)
+
+          setIsLowerVisible(false)
+
+          setIsUpperVisible(false)
+        }}
+        type="button"
+      >
+        Close both
+      </button>
+    </Modal>
+  )
+
+  return (
+    <OverlayStackProvider>
+      <button type="button">Earlier</button>
+
+      <a
+        href={hasHref ? "#edit" : undefined}
+        onClick={(event) => {
+          event.preventDefault()
+
+          setIsLowerVisible(true)
+        }}
+      >
+        Edit
+      </a>
+
+      {isUpperFirst ? [upper, lower] : [lower, upper]}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * A list in a modal whose only other tab stop is a link in a chart, an
+ * SVG element. The row's Delete opens a confirm modal, and Confirm
+ * removes the row, and the button that opened the confirm with it.
+ */
+export const ConfirmRemovesOpenerBesideChart =
+  (): ReactNode => {
+    const [hasRow, setHasRow] = useState(true)
+
+    const [isListVisible, setIsListVisible] =
+      useState(false)
+
+    const [isConfirmVisible, setIsConfirmVisible] =
+      useState(false)
+
+    return (
+      <OverlayStackProvider>
+        <button
+          onClick={() => {
+            setIsListVisible(true)
+          }}
+          type="button"
+        >
+          Open list
+        </button>
+
+        <Modal
+          aria-label="List"
+          isVisible={isListVisible}
+          onClose={() => {
+            setIsListVisible(false)
+          }}
+        >
+          <svg aria-label="Chart" height={20} width={80}>
+            <title>Chart</title>
+
+            <a href="#chart-details">
+              <text x={0} y={15}>
+                Details
+              </text>
+            </a>
+          </svg>
+
+          {hasRow ? (
+            <button
+              onClick={() => {
+                setIsConfirmVisible(true)
+              }}
+              type="button"
+            >
+              Delete row
+            </button>
+          ) : null}
+        </Modal>
+
+        <Modal
+          aria-label="Confirm"
+          isVisible={isConfirmVisible}
+          onClose={() => {
+            setIsConfirmVisible(false)
+          }}
+        >
+          <button
+            onClick={() => {
+              setHasRow(false)
+
+              setIsConfirmVisible(false)
+            }}
+            type="button"
+          >
+            Confirm
+          </button>
+        </Modal>
+      </OverlayStackProvider>
+    )
+  }
+
+/**
  * A modal opened from a button in a popover that is open inside
  * another modal. The popover is portalled, so its button is outside
  * the outer modal's panel in the page, though the outer modal owns it.

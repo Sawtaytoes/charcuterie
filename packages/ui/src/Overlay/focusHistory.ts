@@ -224,20 +224,46 @@ const findLatestFocusedIn = (
 }
 
 /**
+ * Focuses the first of `candidates` that takes focus, and reports
+ * whether one did. Each is tried, not trusted: `focus()` does nothing
+ * on an element that cannot hold focus, so whether focus moved covers
+ * every reason it might not.
+ *
+ * `activeElement` reports a shadow host, so a control inside a shadow
+ * root is compared at the deepest level, and a host that hands focus
+ * into its shadow root (`delegatesFocus`) at the top.
+ */
+const focusFirstThatTakes = (
+  ownerDocument: Document,
+  candidates: (HTMLElement | SVGElement | null)[],
+): boolean =>
+  candidates.some((candidate) => {
+    if (candidate === null) {
+      return false
+    }
+
+    candidate.focus({ preventScroll: true })
+
+    return (
+      ownerDocument.activeElement === candidate ||
+      getDeepActiveElement(ownerDocument) === candidate
+    )
+  })
+
+/**
  * Brings focus back into `panel`, a modal that has just become the top
  * of its stack again, when the panel that covered it did not.
  *
- * It acts when focus is lost, or is on page content behind the modal.
- * Focus in the panel, in a popover or picker it opened, or on a toast
- * stays where it is: the user put it there.
+ * It acts when focus is lost, is on page content behind the modal, or
+ * is on the panel element itself, where floating-ui puts it when it
+ * found nothing in the panel to focus. Focus on a control in the
+ * panel, in a popover or picker it opened, or on a toast stays where
+ * it is: the user put it there.
  *
  * It tries, in order: the control the user last used in the panel,
  * `preferred` (the panel's `initialFocus`), the panel's tab order, and
  * the panel itself. The tab order is floating-ui's own, the same
  * `tabbable` and options its focus manager uses for initial focus.
- * Each candidate is tried, not trusted: `focus()` does nothing on an
- * element that cannot hold focus, so whether focus moved covers every
- * reason it might not.
  */
 export const focusInsidePanel = ({
   panel,
@@ -259,6 +285,7 @@ export const focusInsidePanel = ({
   if (
     !isFocusLost(ownerDocument) &&
     active !== null &&
+    active !== panel &&
     (scope.contains(active) ||
       active.closest("[data-charcuterie-toast-region]") !==
         null)
@@ -266,34 +293,20 @@ export const focusInsidePanel = ({
     return
   }
 
-  const candidates = [
+  focusFirstThatTakes(ownerDocument, [
     findLatestFocusedIn(scope),
     preferred != null && panel.contains(preferred)
       ? preferred
       : null,
+    // SVG elements included, such as a link in a chart.
     ...tabbable(panel, getTabbableOptions()).filter(
-      (element): element is HTMLElement =>
-        element instanceof HTMLElement &&
+      (element) =>
         !element.hasAttribute(
           "data-floating-ui-focus-guard",
         ),
     ),
     panel,
-  ].filter((element) => element !== null)
-
-  // `activeElement` reports a shadow host, so a control inside a
-  // shadow root is compared at the deepest level, and a host that
-  // hands focus into its shadow root (`delegatesFocus`) at the top.
-  for (const candidate of candidates) {
-    candidate.focus({ preventScroll: true })
-
-    if (
-      ownerDocument.activeElement === candidate ||
-      getDeepActiveElement(ownerDocument) === candidate
-    ) {
-      return
-    }
-  }
+  ])
 }
 
 /**
@@ -380,30 +393,54 @@ export const findReturnFocusTarget = ({
 
 /**
  * The closing panel's own check, once focus has been sent. If focus is
- * lost and no panel is left open on the stack, it picks a target on
- * the page again and sends focus there. When a panel is left open,
- * that panel takes focus itself (`focusInsidePanel`).
+ * lost and no other overlay panel is open, it sends focus to the page:
+ * the element that opened the panel, or else the most recently focused
+ * element that is not a text field. Each is tried in turn until one
+ * takes focus, so an opener that can no longer hold focus, such as a
+ * link whose `href` was removed, does not end the search.
+ *
+ * When another panel is open, it takes focus itself: a panel left on
+ * the stack does (`focusInsidePanel`), and a panel that opened in the
+ * same update moves focus to its initial focus. The document is read
+ * rather than the stack, because the stack can be a commit behind it.
  */
 export const restoreLostFocus = ({
-  belowPanels,
   opener,
   panel,
 }: {
-  belowPanels: HTMLElement[]
   opener: HTMLElement | null
   panel: HTMLElement | null
 }): void => {
+  // A panel that opened while nothing had focus leaves focus where it
+  // is, as `findReturnFocusTarget` does.
   if (
     opener === null ||
+    opener === opener.ownerDocument.body ||
     !isFocusLost(opener.ownerDocument) ||
-    belowPanels.some(isOpenPanel)
+    [
+      ...opener.ownerDocument.querySelectorAll<HTMLElement>(
+        "[data-overlay-panel]",
+      ),
+    ].some(
+      (element) =>
+        element !== panel && isOpenPanel(element),
+    )
   ) {
     return
   }
 
-  findReturnFocusTarget({
-    belowPanels: [],
-    opener,
-    panel,
-  })?.focus({ preventScroll: true })
+  const recent = history
+    .map((entry) => entry.deref())
+    .reverse()
+    .filter(
+      (element): element is HTMLElement =>
+        element !== opener &&
+        isReturnable(element, panel) &&
+        !isTextEntry(element),
+    )
+
+  focusFirstThatTakes(opener.ownerDocument, [
+    isReturnable(opener, panel) ? opener : null,
+    ...recent,
+  ])
 }

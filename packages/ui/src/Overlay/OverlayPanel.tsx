@@ -202,7 +202,8 @@ export const OverlayPanel = ({
   // The check after this panel has closed and sent focus back. When
   // other panels close in the same update, the target can be in one of
   // them that React had not marked as closing yet, and with no panel
-  // left to take focus, it is lost. This tries again on the page.
+  // left to take focus, it is lost. The target can also refuse focus.
+  // This tries again on the page.
   //
   // A microtask queued here runs after the focus manager's own: that
   // one is queued in the cleanup React runs while it writes the page,
@@ -217,38 +218,65 @@ export const OverlayPanel = ({
     const panel = panelElementRef.current
 
     queueMicrotask(() => {
-      restoreLostFocus({
-        belowPanels: findPanelsBelowRef.current?.(id) ?? [],
-        opener,
-        panel,
-      })
+      restoreLostFocus({ opener, panel })
     })
-  }, [findPanelsBelowRef, id, isVisible])
+  }, [isVisible])
+
+  // `isVisible` as of the last commit, for the cleanup below, which
+  // runs after the last render and must not see a newer one.
+  const isVisibleRef = useRef(isVisible)
+
+  useLayoutEffect(() => {
+    isVisibleRef.current = isVisible
+  }, [isVisible])
+
+  // Set while React removes this panel, for the `returnFocus` getter.
+  const isUnmountingRef = useRef(false)
+
+  // Counts this effect's setups, so a cleanup that React follows with
+  // a new setup, as StrictMode does, drops the check it queued.
+  const setupCountRef = useRef(0)
 
   // The same check for a panel removed from the page while open, as
   // when the app stops rendering it, which never sets `isVisible` to
-  // `false`. React runs this cleanup before the focus manager's own,
-  // which queues its return then, so this waits one microtask more to
-  // run after it.
-  useLayoutEffect(
-    () => () => {
+  // `false`. A panel that had already closed sent focus back then, and
+  // the user may have moved it since, so it is left alone.
+  //
+  // The focus manager does not return focus here: React removes this
+  // panel in the same commit that mounts whatever replaces it, and the
+  // stack has not heard of the new panel when the manager decides.
+  // This check runs two microtasks later, after the manager's own, when
+  // the page is settled. React runs this cleanup before the manager's,
+  // which is inside this component.
+  useLayoutEffect(() => {
+    setupCountRef.current += 1
+
+    const setupCount = setupCountRef.current
+
+    isUnmountingRef.current = false
+
+    return () => {
+      isUnmountingRef.current = true
+
+      if (!isVisibleRef.current) {
+        return
+      }
+
       const opener = openerRef.current
 
       const panel = panelElementRef.current
 
       queueMicrotask(() => {
         queueMicrotask(() => {
-          restoreLostFocus({
-            belowPanels:
-              findPanelsBelowRef.current?.(id) ?? [],
-            opener,
-            panel,
-          })
+          if (setupCountRef.current !== setupCount) {
+            return
+          }
+
+          restoreLostFocus({ opener, panel })
         })
       })
-    },
-    [findPanelsBelowRef, id],
-  )
+    }
+  }, [])
 
   // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
@@ -267,7 +295,10 @@ export const OverlayPanel = ({
       get current() {
         const panel = panelElementRef.current
 
-        if (panel?.hasAttribute("data-overlay-covered")) {
+        if (
+          isUnmountingRef.current ||
+          panel?.hasAttribute("data-overlay-covered")
+        ) {
           return null
         }
 
