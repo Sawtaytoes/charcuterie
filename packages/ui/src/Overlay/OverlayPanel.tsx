@@ -194,8 +194,8 @@ export const OverlayPanel = ({
   // Stable in a provider, and read as the panel closes: the stack's
   // entries then, not when this panel opened, decide which panel is
   // under it. A no-op without a provider.
-  const findPanelBelowRef = useLatestRef(
-    stack.findPanelBelow,
+  const findPanelsBelowRef = useLatestRef(
+    stack.findPanelsBelow,
   )
 
   // The manager reads `returnFocus.current` as it is turned off, so a
@@ -220,13 +220,13 @@ export const OverlayPanel = ({
         }
 
         return findReturnFocusTarget({
-          below: findPanelBelowRef.current(id),
+          belowPanels: findPanelsBelowRef.current(id),
           opener: openerRef.current,
           panel,
         })
       },
     }),
-    [findPanelBelowRef, id],
+    [findPanelsBelowRef, id],
   )
 
   const isTop =
@@ -328,7 +328,9 @@ export const OverlayPanel = ({
   // finished the commit: the opener can still be removed, by a sibling
   // that renders later, or stop taking focus. With this panel's own
   // initial focus turned off, nothing else would bring focus back, so
-  // this does, as the initial focus would have.
+  // this does, as the initial focus would have. It acts only when focus
+  // is lost: focus the user moved to a toast, or to a popover this
+  // panel opened, stays there.
   //
   // A microtask queued here runs after the covering panel's: that one
   // is queued in the cleanup React runs while it writes the page, and

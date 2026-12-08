@@ -8,11 +8,13 @@ import {
   DeleteRowWithConfirm,
   MenuThenModal,
   ModalWithoutOpener,
+  PopoverOpenerInModal,
   StackedConfirmRemovesOpener,
   StackedModals,
   StackedModalsOpenedTogether,
   SwappedModals,
   ThreeStackedModals,
+  TwoLayersCloseTogether,
 } from "./overlayReturnFocus.storyHelpers.tsx"
 
 /**
@@ -373,6 +375,113 @@ test("when a covering modal's opener can no longer take focus, focus goes elsewh
   expect(getButton("First in outer")).toHaveFocus()
 
   expect(focusLog).not.toContain("Open outer")
+})
+
+for (const isUpperFirst of [false, true]) {
+  test(`closing two modals of three in one update sends focus into the one left (upper rendered ${isUpperFirst ? "before" : "after"} the middle)`, async () => {
+    mount(
+      <TwoLayersCloseTogether
+        isUpperFirst={isUpperFirst}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Open both")).toBeDefined()
+    })
+
+    await userEvent.click(getButton("Open both"))
+
+    await waitFor(() => {
+      expect(getButton("Open upper")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Open upper"))
+
+    await waitFor(() => {
+      expect(getButton("Close two")).toHaveFocus()
+    })
+
+    focusLog = []
+
+    await userEvent.click(getButton("Close two"))
+
+    await waitFor(() => {
+      expect(getButton("First in outer")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    expect(getButton("First in outer")).toHaveFocus()
+
+    // Never out to the page, and never through the middle modal,
+    // which is closing.
+    expect(focusLog).toEqual(["First in outer"])
+  })
+}
+
+test("a modal opened from a popover inside another modal returns focus to the popover's button", async () => {
+  mount(<PopoverOpenerInModal />)
+
+  await waitFor(() => {
+    expect(getButton("Open outer")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open outer"))
+
+  await waitFor(() => {
+    expect(getButton("Options")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Options"))
+
+  await waitFor(() => {
+    expect(
+      getButton("Open inner from popover"),
+    ).toBeDefined()
+  })
+
+  await userEvent.click(
+    getButton("Open inner from popover"),
+  )
+
+  await waitFor(() => {
+    expect(getButton("Inside inner")).toHaveFocus()
+  })
+
+  const opener = getButton("Open inner from popover")
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  // The popover stays open while the inner modal covers it, and its
+  // button is still there, so it takes focus back, though it is
+  // outside the outer modal's panel in the page.
+  await nextFrames()
+
+  expect(opener.isConnected).toBe(true)
+
+  expect(opener).toHaveFocus()
+
+  expect(focusLog).not.toContain("Open outer")
+})
+
+test("focus the user moved outside the modals stays there when a covering modal closes", async () => {
+  await openStackedModals()
+
+  await userEvent.click(getButton("Save"))
+
+  // Before the Save's timer closes the inner, focus moves to a control
+  // outside both modals, as it does to a toast's Undo.
+  getButton("Elsewhere").focus()
+
+  await waitFor(() => {
+    expect(getButton("Save")).toBeUndefined()
+  })
+
+  await nextFrames()
+
+  expect(getButton("Elsewhere")).toHaveFocus()
 })
 
 test("a modal opened from a menu item returns focus to the menu's trigger, once the item has gone", async () => {

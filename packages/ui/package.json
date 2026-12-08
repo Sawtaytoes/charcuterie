@@ -74,6 +74,7 @@
     "@charcuterie/tokens": "workspace:*",
     "@floating-ui/react": "^0.27.20",
     "@tanstack/react-virtual": "^3.13.12",
+    "tabbable": "^6.5.0",
     "tailwind-merge": "^3.6.0"
   },
   "peerDependencies": {

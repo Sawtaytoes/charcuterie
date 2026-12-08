@@ -3,6 +3,7 @@ import { useState } from "react"
 
 import { Menu } from "../Menu/Menu.tsx"
 import { Modal } from "../Modal/Modal.tsx"
+import { Popover } from "../Popover/Popover.tsx"
 import { OverlayStackProvider } from "./OverlayStack.tsx"
 
 /**
@@ -43,6 +44,10 @@ export const StackedModals = (): ReactNode => {
       >
         Open outer
       </button>
+
+      {/* Stands in for a toast's action: a control outside the
+          modals that the user can move focus to while they are open. */}
+      <button type="button">Elsewhere</button>
 
       <Modal
         aria-label="Outer"
@@ -239,6 +244,173 @@ export const StackedModalsOpenedTogether =
       </OverlayStackProvider>
     )
   }
+
+/**
+ * Two modals opened together, and a third opened from the second.
+ * The third's "Close two" closes it and the second in one update, so
+ * the first is the one left. `isUpperFirst` renders the third before
+ * the second, so React marks the second as closing after the third
+ * has already picked where focus goes.
+ */
+export const TwoLayersCloseTogether = ({
+  isUpperFirst = false,
+}: {
+  isUpperFirst?: boolean
+}): ReactNode => {
+  const [isOuterVisible, setIsOuterVisible] =
+    useState(false)
+
+  const [isMiddleVisible, setIsMiddleVisible] =
+    useState(false)
+
+  const [isUpperVisible, setIsUpperVisible] =
+    useState(false)
+
+  const middle = (
+    <Modal
+      aria-label="Middle"
+      isVisible={isMiddleVisible}
+      key="middle"
+      onClose={() => {
+        setIsMiddleVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsUpperVisible(true)
+        }}
+        type="button"
+      >
+        Open upper
+      </button>
+    </Modal>
+  )
+
+  const upper = (
+    <Modal
+      aria-label="Upper"
+      isVisible={isUpperVisible}
+      key="upper"
+      onClose={() => {
+        setIsUpperVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsMiddleVisible(false)
+
+          setIsUpperVisible(false)
+        }}
+        type="button"
+      >
+        Close two
+      </button>
+    </Modal>
+  )
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsOuterVisible(true)
+
+          setIsMiddleVisible(true)
+        }}
+        type="button"
+      >
+        Open both
+      </button>
+
+      <Modal
+        aria-label="Outer"
+        isVisible={isOuterVisible}
+        onClose={() => {
+          setIsOuterVisible(false)
+        }}
+      >
+        <button type="button">First in outer</button>
+      </Modal>
+
+      {isUpperFirst ? [upper, middle] : [middle, upper]}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * A modal opened from a button in a popover that is open inside
+ * another modal. The popover is portalled, so its button is outside
+ * the outer modal's panel in the page, though the outer modal owns it.
+ */
+export const PopoverOpenerInModal = (): ReactNode => {
+  const [isOuterVisible, setIsOuterVisible] =
+    useState(false)
+
+  const [isPopoverVisible, setIsPopoverVisible] =
+    useState(false)
+
+  const [isInnerVisible, setIsInnerVisible] =
+    useState(false)
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsOuterVisible(true)
+        }}
+        type="button"
+      >
+        Open outer
+      </button>
+
+      <Modal
+        aria-label="Outer"
+        isVisible={isOuterVisible}
+        onClose={() => {
+          setIsOuterVisible(false)
+        }}
+      >
+        <Popover
+          heading="Options"
+          isVisible={isPopoverVisible}
+          onDismiss={() => {
+            setIsPopoverVisible(false)
+          }}
+          trigger={
+            <button
+              onClick={() => {
+                setIsPopoverVisible(
+                  (isVisible) => !isVisible,
+                )
+              }}
+              type="button"
+            >
+              Options
+            </button>
+          }
+        >
+          <button
+            onClick={() => {
+              setIsInnerVisible(true)
+            }}
+            type="button"
+          >
+            Open inner from popover
+          </button>
+        </Popover>
+      </Modal>
+
+      <Modal
+        aria-label="Inner"
+        isVisible={isInnerVisible}
+        onClose={() => {
+          setIsInnerVisible(false)
+        }}
+      >
+        <button type="button">Inside inner</button>
+      </Modal>
+    </OverlayStackProvider>
+  )
+}
 
 /**
  * Three modals deep. The third opens while nothing has focus, and

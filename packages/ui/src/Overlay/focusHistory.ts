@@ -1,3 +1,6 @@
+import { getTabbableOptions } from "@floating-ui/react/utils"
+import { tabbable } from "tabbable"
+
 /**
  * The elements the user has focused, newest last, so a closing panel
  * can find somewhere real to send focus when its opener has gone.
@@ -116,30 +119,43 @@ const isOpenPanel = (element: HTMLElement): boolean =>
   element.closest("[data-overlay-exiting]") === null
 
 /**
- * Elements that can take focus, before the checks only `focus()`
- * itself can make: disabled, hidden, `inert`, and the rest.
+ * The part of the page that belongs to `panel`: its portal node, which
+ * also holds the portals of the popovers, pickers, and menus opened
+ * from inside it. floating-ui puts a nested portal inside the portal
+ * around it, so this is the panel's React subtree, as far as the page
+ * can show it.
  */
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "area[href]",
-  "button",
-  "input",
-  "select",
-  "textarea",
-  "iframe",
-  "summary",
-  "[tabindex]",
-  '[contenteditable]:not([contenteditable="false"])',
-].join(",")
+const getPanelScope = (panel: HTMLElement): HTMLElement =>
+  panel.closest<HTMLElement>("[data-floating-ui-portal]") ??
+  panel
 
 /**
- * Moves focus into `panel`, unless it is already there: to `preferred`
- * if that takes it, otherwise to the first element in the panel that
- * takes it in the tab order, otherwise to the panel itself.
+ * Whether focus is nowhere the user can use it: on the body, on an
+ * element that has gone, or inside something `inert`, such as a panel
+ * that is closing. Focus on a toast, or in a popover, is not lost.
+ */
+const isFocusLost = (document: Document): boolean => {
+  const active = document.activeElement
+
+  return (
+    !(active instanceof HTMLElement) ||
+    active === document.body ||
+    !active.isConnected ||
+    active.closest("[inert]") !== null ||
+    active.closest("[data-overlay-exiting]") !== null
+  )
+}
+
+/**
+ * Moves focus into `panel` if focus is lost: to `preferred` if that
+ * takes it, otherwise to the first element in the panel's tab order
+ * that does, otherwise to the panel itself.
  *
- * Each candidate is tried, not predicted. `focus()` does nothing on an
- * element that cannot hold focus, so whether `activeElement` moved is
- * the one answer that covers every reason it might not.
+ * The tab order is floating-ui's own: the same `tabbable` and options
+ * its focus manager uses for initial focus, so the result matches what
+ * the panel did when it opened. Each candidate is tried, not trusted:
+ * `focus()` does nothing on an element that cannot hold focus, so
+ * whether `activeElement` moved covers every reason it might not.
  */
 export const focusInsidePanel = ({
   panel,
@@ -150,10 +166,7 @@ export const focusInsidePanel = ({
 }): void => {
   const { ownerDocument } = panel
 
-  if (
-    !panel.isConnected ||
-    panel.contains(ownerDocument.activeElement)
-  ) {
+  if (!panel.isConnected || !isFocusLost(ownerDocument)) {
     return
   }
 
@@ -161,11 +174,13 @@ export const focusInsidePanel = ({
     ...(preferred != null && panel.contains(preferred)
       ? [preferred]
       : []),
-    ...[
-      ...panel.querySelectorAll<HTMLElement>(
-        FOCUSABLE_SELECTOR,
-      ),
-    ].filter((element) => element.tabIndex >= 0),
+    ...tabbable(panel, getTabbableOptions()).filter(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement &&
+        !element.hasAttribute(
+          "data-floating-ui-focus-guard",
+        ),
+    ),
     panel,
   ]
 
@@ -191,34 +206,46 @@ export const focusInsidePanel = ({
  *
  * ### A panel that closes over another panel
  *
- * `below` is the panel that becomes the top of the stack once this one
- * has gone (`OverlayStack`'s `findPanelBelow`). It is where the user
- * goes back to, so the target must be inside it: the opener if it is
- * in there, then the history inside it, and last the panel itself,
- * which floating-ui turns into the panel's first tabbable element.
- * Focus never goes out to the page behind the stack, even when the
- * opener has gone, such as a confirm that deleted the row whose
- * button opened it.
+ * `belowPanels` are the other panels on this panel's stack, newest
+ * first (`OverlayStack`'s `findPanelsBelow`). The first that is still
+ * open becomes the top, and it is where the user goes back to, so the
+ * target must be in it, or in a popover or picker it opened: the
+ * opener if it is there, then the history there, and last the panel
+ * itself, which floating-ui turns into the panel's first tabbable
+ * element. Focus never goes out to the page behind the stack, even
+ * when the opener has gone, such as a confirm that deleted the row
+ * whose button opened it.
+ *
+ * When panels are left but none reads as open, this returns `null` and
+ * sends focus nowhere. That happens when another panel closes in the
+ * same update and React has not marked it yet.
  *
  * This is read before React has finished the commit, so a target can
- * still be removed, or stop taking focus, before focus is sent. The
- * panel below checks once focus has been sent, and takes it itself if
- * it did not arrive (`focusInsidePanel`).
+ * still be removed, or stop taking focus, before focus is sent, and
+ * the panel that becomes the top may not be the one this picked. That
+ * panel checks once focus has been sent, and takes it itself if focus
+ * is lost (`focusInsidePanel`).
  */
 export const findReturnFocusTarget = ({
-  below,
+  belowPanels,
   opener,
   panel,
 }: {
-  below: HTMLElement | null
+  belowPanels: HTMLElement[]
   opener: HTMLElement | null
   panel: HTMLElement | null
 }): HTMLElement | null => {
-  const container =
-    below !== null && isOpenPanel(below) ? below : null
+  const container = belowPanels.find(isOpenPanel) ?? null
+
+  if (belowPanels.length > 0 && container === null) {
+    return null
+  }
+
+  const scope =
+    container === null ? null : getPanelScope(container)
 
   const isInContainer = (element: HTMLElement) =>
-    container === null || container.contains(element)
+    scope === null || scope.contains(element)
 
   if (
     opener === null ||

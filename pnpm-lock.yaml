@@ -805,6 +805,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.13.12
         version: 3.14.9(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      tabbable:
+        specifier: ^6.5.0
+        version: 6.5.0
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.6.0
