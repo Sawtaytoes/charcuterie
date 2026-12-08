@@ -298,6 +298,29 @@ when the Storybook has one. With no prefix this is byte-for-byte the naming of
 `packages/docs/scripts/vrtCapture.mjs`. A `captureCommand` chooses its own names; keep them
 stable, since a renamed file is a deleted shot plus a new one.
 
+### When the shot is taken
+
+The capture shoots a story once its root has children, its play function is over, its fonts
+have loaded, the network is idle, and 400 ms have passed. "Over" is read from Storybook's own
+record of the story, `__STORYBOOK_PREVIEW__.currentRender`: its `phase` is `finished`, and no
+play is still running (`disableKeyListeners` is false, or a play that rethrew left Storybook's
+error display up). The second check matters when a story's args change during its play:
+Storybook then re-renders without the play, and that render reaches `finished` while the play
+still runs. Without this wait, a play that waits for data a mock answers inside the page was
+shot partway through: the network wait cannot see an in-page mock, and a busy runner outlasts
+the 400 ms.
+
+- `finished` comes after Storybook's own `completing` step, so every shot waits at least about
+  100 ms more than before, and up to 5 s while a script-started animation (`element.animate`)
+  runs; the freeze CSS stops only CSS animations and transitions.
+- A play still running after 30 s is shot as it is, with a warning that names the story and the
+  phase it was in. A story that shows Storybook's error display is named too. In CI both are
+  `::warning::` annotations. A play that throws under Storybook 10's default
+  (`throwPlayFunctionExceptions: false`) is only logged by Storybook; it shows no error display,
+  so the capture shoots its last state without a warning, as it did before.
+- It needs Storybook 10. A Storybook that never reports `finished` waits out the 30 s on every
+  shot (`src/vrt/storyRenderPhase.js`).
+
 ### Running it locally
 
 Newer revisions of a pull request cancel superseded shared VRT runs. Main and
