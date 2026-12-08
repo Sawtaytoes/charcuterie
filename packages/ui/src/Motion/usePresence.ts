@@ -83,11 +83,14 @@ export const getAnimationLengthMs = (
 ): number => {
   const style = globalThis.getComputedStyle(element)
 
-  const names = style.animationName.split(",")
+  // `?? ""`: a DOM with no CSS engine may leave these undefined.
+  const names = (style.animationName ?? "").split(",")
 
-  const durations = style.animationDuration.split(",")
+  const durations = (style.animationDuration ?? "").split(
+    ",",
+  )
 
-  const delays = style.animationDelay.split(",")
+  const delays = (style.animationDelay ?? "").split(",")
 
   return names.reduce((longest, name, index) => {
     if (

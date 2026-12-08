@@ -640,6 +640,42 @@ test("an item removed while it is still entering leaves with its whole exit", as
   })
 })
 
+test("an item added inside a hidden list does not enter when the list is shown", async () => {
+  unfreeze()
+
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  await waitFor(() => {
+    expect(getItem(host, "Alpha")).not.toBeNull()
+  })
+
+  const list = host.querySelector("ul") as HTMLElement
+
+  list.style.display = "none"
+
+  await userEvent.click(getButton(host, "Add"))
+
+  const delta = await waitFor(() => {
+    const found = getItem(host, "Delta")
+
+    expect(found).not.toBeNull()
+
+    return found as HTMLElement
+  })
+
+  // Hidden elements run no animation, so none would end.
+  expect(delta).not.toHaveClass("charcuterie-item-enter")
+
+  list.style.display = ""
+
+  delta.getBoundingClientRect()
+
+  expect(delta.getAnimations()).toHaveLength(0)
+})
+
+// A guard, not a fix: a `0s` animation still sends `animationend`.
 test("with motion frozen, an added item does not keep its enter class", async () => {
   const host = mount(
     <List initial={["Alpha", "Beta", "Gamma"]} />,

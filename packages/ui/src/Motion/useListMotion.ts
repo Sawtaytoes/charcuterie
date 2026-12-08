@@ -80,10 +80,12 @@ import {
  * item no action added.
  *
  * It also comes off when the entrance does not run or is cancelled,
- * because then no `animationend` comes: under reduced motion, on
- * ePaper, in the frozen suites, and when reduced motion is turned on
- * part-way. Left on, the class would play the entrance when reduced
- * motion is turned off, for an item added long before.
+ * because then no `animationend` comes: under reduced motion, for an
+ * item added inside a hidden parent, and when reduced motion is turned
+ * on part-way. Left on, the class would play the entrance when reduced
+ * motion is turned off or the parent is shown, for an item added long
+ * before. A `0ms` entrance, on ePaper or in the frozen suites, is
+ * settled at once too.
  */
 export type ListMotionProps = Pick<
   HTMLAttributes<HTMLElement>,

@@ -61,7 +61,15 @@ const mount = (node: ReactNode) => {
   return host
 }
 
-const Balance = (): ReactNode => {
+const Balance = ({
+  hasSwappingElement = false,
+}: {
+  /**
+   * Show odd values in a `span` and even ones in an `output`, so a
+   * change that pops also replaces the element that shows it.
+   */
+  hasSwappingElement?: boolean
+}): ReactNode => {
   const [value, setValue] = useState<number | null>(null)
 
   const changeMotion = useValueChangeMotion(value)
@@ -77,13 +85,19 @@ const Balance = (): ReactNode => {
         Change
       </button>
 
-      <output {...changeMotion}>{value}</output>
+      {hasSwappingElement && (value ?? 0) % 2 === 1 ? (
+        <span {...changeMotion}>{value}</span>
+      ) : (
+        <output {...changeMotion}>{value}</output>
+      )}
     </div>
   )
 }
 
-const mountBalance = async () => {
-  const host = mount(<Balance />)
+const mountBalance = async (hasSwappingElement = false) => {
+  const host = mount(
+    <Balance hasSwappingElement={hasSwappingElement} />,
+  )
 
   const button = await waitFor(() => {
     const found = host.querySelector("button")
@@ -268,6 +282,26 @@ test("a change during a pop keeps its own pop when the browser cancels the one b
   ).toEqual(["charcuterie-value-pop-again"])
 })
 
+test("a change that also replaces the element pops the new element", async () => {
+  const { button } = await mountBalance(true)
+
+  // null → 1 is data arriving, shown in a `span`.
+  await userEvent.click(button)
+
+  // 1 → 2 pops, and moves the value into a new `output`.
+  await userEvent.click(button)
+
+  await nextFrames()
+
+  const output = button.parentElement?.querySelector(
+    "output",
+  ) as HTMLElement
+
+  expect(output).toHaveClass("charcuterie-value-changed")
+  expect(output.getAnimations()).toHaveLength(1)
+})
+
+// A guard, not a fix: a `0s` animation still sends `animationend`.
 test("with motion frozen, the pop class comes off", async () => {
   // The suite's own freeze, put back: every animation is `0s`.
   if (frozenStyle !== null) {

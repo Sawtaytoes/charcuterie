@@ -67,14 +67,16 @@ export type ValueChangeMotionProps = {
  * a change made long ago.
  *
  * It is also removed when the pop does not run, because then no
- * `animationend` comes. Under reduced motion and on ePaper the class
- * has no animation, so the hook reads the element's computed style as
- * the class goes on and removes the class before paint, as
- * `usePresence` does for an exit. A pop the browser cancels part-way
- * (reduced motion turned on, or the element hidden) sends
- * `animationcancel`, and that settles it too. Otherwise the class
- * would stay on, and turning reduced motion off later would pop the
- * value for a change made long before.
+ * `animationend` comes. Under reduced motion the class has no
+ * animation, and a hidden element runs none, so the hook reads the
+ * element's computed style as the class goes on and removes the class
+ * before paint, as `usePresence` does for an exit. (A `0ms` pop, on
+ * ePaper or in the frozen suites, is settled the same way, though it
+ * would also have ended.) A pop the browser cancels part-way (reduced
+ * motion turned on, or the element hidden) is settled when its
+ * animation's `finished` promise rejects; see `watchAnimationSettled`.
+ * Otherwise the class would stay on, and turning reduced motion off
+ * later would pop the value for a change made long before.
  *
  * A CSS animation restarts only when its name changes. A change that
  * arrives while the last pop is still running switches to a second
@@ -85,7 +87,9 @@ export type ValueChangeMotionProps = {
  *
  * Spread the props onto the element that shows the value. If it has
  * its own `onAnimationEnd`, call both; if it has its own `ref`, merge
- * the two (`mergeRefs` from `@charcuterie/logic`). The pop animates
+ * the two (`mergeRefs` from `@charcuterie/logic`). A `ref` written
+ * after the spread replaces the hook's, and the hook then settles a
+ * pop only on `animationend`, as it did before it took a ref. The pop animates
  * the `scale` property, which does nothing on a plain inline element:
  * give the element `inline-block` or `block` layout. Under reduced
  * motion the class has no animation and the new value is simply
@@ -148,7 +152,15 @@ export const useValueChangeMotion = (
   // Settle a pop that will send no `animationend`: one that does not
   // run, and one the browser cancels.
   useLayoutEffect(() => {
-    if (className === undefined || element === null) {
+    // A change that also replaced the element leaves the old one here
+    // for one commit. It is out of the page and runs no animation, so
+    // it would settle the new element's pop; the commit that stores the
+    // new element runs this again.
+    if (
+      className === undefined ||
+      element === null ||
+      !element.isConnected
+    ) {
       return
     }
 
