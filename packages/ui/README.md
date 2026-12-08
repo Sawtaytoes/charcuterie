@@ -376,7 +376,8 @@ The sibling `.test.tsx` convention below still applies to components that have n
    `@charcuterie/logic/agent/react`, hands an element to another component's entry, or
    only renders other `ui` components. Otherwise, add it to that test's `exemptions`, with a
    reason the test can check: a `part` of a component that registers, a later `phase`, no
-   entry in the design, or `unscheduled`. A module that renders only other `ui` components
+   entry in the design, `overdue` work an earlier phase named and did not build, or
+   `unscheduled`. A module that renders only other `ui` components
    goes in `composesOnly`
    ([design](../../docs/2026-12-03-agent-bridge-design.md), "What changed when phase 5e
    was built").

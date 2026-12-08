@@ -4,11 +4,13 @@
  * and does what the real one does outside a provider, and no more: a
  * control hook returns the caller's ref, an entry hook registers
  * nothing, a scope renders its children, and a reader reads nothing.
- * Every function here is free of side effects, so the bundler drops a
- * call whose result is unused, with the descriptor builder passed to
- * it, and with any `ui` helper only that builder reached. What remains
- * is the code a component runs whatever the seam does, such as passing
- * a ref through or choosing a row scope.
+ * The build drops the seam's own code. It keeps every argument `ui`
+ * builds before a call, such as a descriptor builder and any helper it
+ * reaches, because the bundler cannot prove that code free of side
+ * effects. It drops only code that nothing reaches once the seam is
+ * empty. So the difference this stub measures is the seam's code plus
+ * what is dropped with it, and it is a lower bound on what the bridge
+ * costs a screen.
  *
  * A screen built with it does not run as a page; it is measured only.
  */

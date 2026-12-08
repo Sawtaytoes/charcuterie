@@ -164,6 +164,103 @@ const files: Record<string, string> = {
     import { AgentRowScope } from "@charcuterie/logic/agent/react"
     export const Scoped = () => <AgentRowScope><button type="button">Go</button></AgentRowScope>
   `,
+  "readPart.ts": `
+    import { readAgentName } from "@charcuterie/logic/agent/react"
+    export const readPart = (element: Element | null) => element === null ? null : readAgentName
+  `,
+  "ReadsOnly/ReadsOnly.tsx": `
+    import { readPart } from "../readPart.ts"
+    export const ReadsOnly = () => <button type="button">{String(readPart(null))}</button>
+  `,
+  "trackPart.ts": `
+    import { trackAgentControlPart } from "@charcuterie/logic/agent/react"
+    export const trackPart = () => trackAgentControlPart
+  `,
+  "Tracked/Tracked.tsx": `
+    import { trackPart } from "../trackPart.ts"
+    export const Tracked = () => <input ref={trackPart() as never} />
+  `,
+  "TopTag/TopTag.tsx": `
+    const Tag = "button"
+    export const TopTag = () => <Tag type="button">Go</Tag>
+  `,
+  "TopMap/TopMap.tsx": `
+    const tags = { go: "button" }
+    export const TopMap = () => <tags.go>Go</tags.go>
+  `,
+  "TopHeading/TopHeading.tsx": `
+    const Title = "h2"
+    export const TopHeading = () => <Title>Hello</Title>
+  `,
+  "ReactNamespace/ReactNamespace.tsx": `
+    import * as React from "react"
+    export const ReactNamespace = () => React.createElement("button", null, "Go")
+  `,
+  "ReactRenamed/ReactRenamed.tsx": `
+    import { createElement as h } from "react"
+    export const ReactRenamed = () => h("input")
+  `,
+  "JsxRuntime/JsxRuntime.tsx": `
+    import { jsx } from "react/jsx-runtime"
+    export const JsxRuntime = () => jsx("textarea", {})
+  `,
+  "Cloned/Cloned.tsx": `
+    import { cloneElement, type ReactElement } from "react"
+    export const Cloned = ({ child }: { child: ReactElement }) => cloneElement(child, { role: "switch" })
+  `,
+  "SpreadRole/SpreadRole.tsx": `
+    export const SpreadRole = () => <div {...{ role: "switch" }}>On</div>
+  `,
+  "TypedSpread/TypedSpread.tsx": `
+    const props: { role: "tab" | "presentation" } = { role: "tab" }
+    export const TypedSpread = () => <div {...props}>One</div>
+  `,
+  "OpenSpread/OpenSpread.tsx": `
+    export const OpenSpread = (props: { role?: string; id?: string }) => <div {...props} />
+  `,
+  "Panel/Panel.tsx": `
+    export const Panel = (props: { role?: string; children?: unknown }) => <section {...(props as object)} />
+  `,
+  "RoleOnComponent/RoleOnComponent.tsx": `
+    import { Panel } from "../Panel/Panel.tsx"
+    export const RoleOnComponent = () => <Panel role="switch">On</Panel>
+  `,
+  "LogicNamespace/LogicNamespace.tsx": `
+    import * as logic from "@charcuterie/logic/react"
+    export const LogicNamespace = () => <div>{String(logic.useVisibility())}</div>
+  `,
+  "hooks.ts": `
+    export { useStatus } from "@charcuterie/logic/react"
+    import { useVisibility } from "@charcuterie/logic"
+    export { useVisibility as useShown }
+  `,
+  "ReExportedHook/ReExportedHook.tsx": `
+    import { useShown, useStatus } from "../hooks.ts"
+    export const ReExportedHook = () => <div>{String([useShown(), useStatus])}</div>
+  `,
+  "NativeDialog/NativeDialog.tsx": `
+    export const NativeDialog = () => <dialog open>Hi</dialog>
+  `,
+  "ClickableDiv/ClickableDiv.tsx": `
+    export const ClickableDiv = () => <div onClick={() => undefined} tabIndex={0}>Go</div>
+  `,
+  "ScrollRegion/ScrollRegion.tsx": `
+    export const ScrollRegion = () => <div tabIndex={0}>Long text</div>
+  `,
+  "LazyPanel/LazyPanel.tsx": `
+    import { lazy } from "react"
+    // Typed as \`lazy\` would type it with React's types installed.
+    const Inner: (props: object) => null = lazy(() => import("../SwitchLike/SwitchLike.tsx").then((module) => ({ default: module.SwitchLike })))
+    export const LazyPanel = () => <Inner />
+  `,
+  "SwitchLike/SwitchLike.tsx": `
+    export const SwitchLike = () => <button role="switch" type="button">On</button>
+  `,
+  "UncalledHook/UncalledHook.tsx": `
+    import { useAgentControl } from "@charcuterie/logic/agent/react"
+    const register = useAgentControl
+    export const UncalledHook = () => <button type="button">{String(Boolean(register))}</button>
+  `,
   "cycleA.ts": `
     import { second } from "./cycleB.ts"
     export const first = (): unknown => second()
@@ -331,17 +428,122 @@ test("rendering a module composes it, by tag, by value, and in an object, and a 
   ]).toEqual([])
 })
 
-test("a seam part or a seam helper contributes, and a scope alone does not", () => {
+test("a seam part contributes, directly or through a helper that reaches it, and a helper that only reads the seam does not", () => {
   expect([
     ...readFacts("Contributes/Contributes.tsx").contributes,
   ]).toEqual(["trackAgentControlPart"])
   expect([
-    ...readFacts("Linked/Linked.tsx").contributes,
-  ]).toEqual(["linkPart.ts#linkPart"])
+    ...readFacts("Tracked/Tracked.tsx").contributes,
+  ]).toEqual(["trackAgentControlPart"])
 
+  for (const module of [
+    "Linked/Linked.tsx",
+    "ReadsOnly/ReadsOnly.tsx",
+  ]) {
+    expect(
+      [...readFacts(module).contributes],
+      module,
+    ).toEqual([])
+  }
+})
+
+test("a scope alone does not contribute", () => {
   const scoped = readFacts("Scoped/Scoped.tsx")
 
   expect([...scoped.contributes]).toEqual([])
   expect([...scoped.registers]).toEqual([])
   expect([...scoped.scopes]).toEqual(["AgentRowScope"])
+})
+
+test("a tag from a top-level constant or map is read from its type", () => {
+  expect([
+    ...readFacts("TopTag/TopTag.tsx").controls,
+  ]).toEqual([expect.stringContaining("<button>")])
+  expect([
+    ...readFacts("TopMap/TopMap.tsx").controls,
+  ]).toEqual([
+    expect.stringContaining("an unknown tag <tags.go>"),
+  ])
+  expect(
+    report.flagged.has("TopHeading/TopHeading.tsx"),
+  ).toBe(false)
+})
+
+test("React's element calls count by any name: a namespace, a renamed import, and the JSX runtime", () => {
+  for (const [module, tag] of [
+    ["ReactNamespace/ReactNamespace.tsx", "<button>"],
+    ["ReactRenamed/ReactRenamed.tsx", "<input>"],
+    ["JsxRuntime/JsxRuntime.tsx", "<textarea>"],
+  ] as const) {
+    expect([...readFacts(module).controls], module).toEqual(
+      [expect.stringContaining(tag)],
+    )
+  }
+})
+
+test("a role counts in a cloned element's props, a spread, and on a ui component, and an open role passed on does not", () => {
+  expect([
+    ...readFacts("Cloned/Cloned.tsx").controls,
+  ]).toEqual([expect.stringContaining('role="switch"')])
+  expect([
+    ...readFacts("SpreadRole/SpreadRole.tsx").controls,
+  ]).toEqual([expect.stringContaining('role="switch"')])
+  expect([
+    ...readFacts("TypedSpread/TypedSpread.tsx").controls,
+  ]).toEqual([expect.stringContaining('role="tab"')])
+  expect([
+    ...readFacts("RoleOnComponent/RoleOnComponent.tsx")
+      .controls,
+  ]).toEqual([expect.stringContaining('role="switch"')])
+  expect(
+    report.flagged.has("OpenSpread/OpenSpread.tsx"),
+  ).toBe(false)
+  expect(report.flagged.has("Panel/Panel.tsx")).toBe(false)
+})
+
+test("a state-kind hook counts through a namespace import and through a ui module that passes it on", () => {
+  expect([
+    ...readFacts("LogicNamespace/LogicNamespace.tsx")
+      .stateHooks,
+  ]).toEqual(["useVisibility"])
+  expect(
+    [
+      ...readFacts("ReExportedHook/ReExportedHook.tsx")
+        .stateHooks,
+    ].sort(),
+  ).toEqual(["useStatus", "useVisibility"])
+})
+
+test("a native dialog and a focusable element with a press handler are controls, and a focusable scroll region is not", () => {
+  expect([
+    ...readFacts("NativeDialog/NativeDialog.tsx").controls,
+  ]).toEqual([expect.stringContaining("<dialog>")])
+  expect([
+    ...readFacts("ClickableDiv/ClickableDiv.tsx").controls,
+  ]).toEqual([
+    expect.stringContaining(
+      "a focusable <div> with a press handler",
+    ),
+  ])
+  expect(
+    report.flagged.has("ScrollRegion/ScrollRegion.tsx"),
+  ).toBe(false)
+})
+
+test("the reader does not follow a dynamic import, so a lazy component's module answers in its own row", () => {
+  const lazyPanel = readFacts("LazyPanel/LazyPanel.tsx")
+
+  expect([...lazyPanel.composes]).not.toContain(
+    "SwitchLike/SwitchLike.tsx",
+  )
+  expect([...lazyPanel.controls]).toEqual([])
+  expect(
+    report.flagged.has("SwitchLike/SwitchLike.tsx"),
+  ).toBe(true)
+})
+
+test("a seam hook read as a value, and never called, still counts as registering", () => {
+  expect([
+    ...readFacts("UncalledHook/UncalledHook.tsx").registers,
+  ]).toEqual(["useAgentControl"])
 })

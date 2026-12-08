@@ -23,6 +23,20 @@
  *
  * A reference inside one module is always a call: the module is the
  * unit, so its helpers' facts are its own.
+ *
+ * Where the reader cannot tell, it counts a control: a tag or a role
+ * whose type is not a known string, and a component from another
+ * package that is not listed as safe. Its known limits:
+ *
+ * - It does not follow a dynamic `import()`, so a module that renders
+ *   a `lazy(() => import(...))` component loses only the "composes"
+ *   link. The imported module still has its own row.
+ * - A seam hook read as a value counts as registering, even if
+ *   nothing calls it, as `const register = useAgentControl` does.
+ * - A role in a spread counts only when its type is a set of string
+ *   literals. A component that passes on an open `string` role from
+ *   its caller is not a control for that, since the caller's literal
+ *   role is read where the caller writes it.
  */
 
 import { existsSync } from "node:fs"
@@ -75,10 +89,38 @@ const LOGIC_ENTRIES: ReadonlySet<string> = new Set([
   "@charcuterie/logic/react",
 ])
 
-/** Native elements that are controls. `<a>` counts only with an `href` or a spread. */
+/** The modules React's automatic JSX runtime is imported from. */
+const JSX_RUNTIMES: ReadonlySet<string> = new Set([
+  "react/jsx-dev-runtime",
+  "react/jsx-runtime",
+])
+
+const JSX_FACTORIES: ReadonlySet<string> = new Set([
+  "jsx",
+  "jsxDEV",
+  "jsxs",
+])
+
+/**
+ * Handlers that make a focusable element a control with no role, as
+ * in `<div tabIndex={0} onClick>`.
+ */
+const PRESS_HANDLERS: ReadonlySet<string> = new Set([
+  "onClick",
+  "onKeyDown",
+  "onKeyUp",
+  "onPointerDown",
+  "onPointerUp",
+])
+
+/**
+ * Native elements that are controls. `<a>` counts only with an `href`
+ * or a spread. `<dialog>` is a window, as the `dialog` role is.
+ */
 export const controlTags: ReadonlySet<string> = new Set([
   "a",
   "button",
+  "dialog",
   "input",
   "select",
   "summary",
@@ -123,9 +165,10 @@ export const controlRoles: ReadonlySet<string> = new Set([
 
 /**
  * Components from other packages that render no control, each with
- * why: they place, portal, or trap focus around the caller's children,
- * or draw a chart. Any other component from another package counts as
- * a control, because the check cannot read inside it.
+ * why: they place, portal, or trap focus around the caller's children.
+ * Any other component from another package counts as a control,
+ * because the check cannot read inside it, even a chart: TanStack's
+ * plots take focus for their keyboard tooltips.
  */
 export const externalNonControls: ReadonlyMap<
   string,
@@ -146,14 +189,6 @@ export const externalNonControls: ReadonlyMap<
   [
     "@floating-ui/react#FloatingPortal",
     "moves the caller's panel to the end of the body",
-  ],
-  [
-    "@charcuterie/logic/charts/react#ChartPlot",
-    "draws an SVG chart with no control",
-  ],
-  [
-    "@charcuterie/logic/charts/react#ComparisonPlot",
-    "draws an SVG chart with no control",
   ],
 ])
 
@@ -455,15 +490,44 @@ export const readSourceRule = ({
     }
   }
 
+  type Resolved =
+    | { declaration: string; type: "ui" }
+    | { from: string; name: string; type: "external" }
+    | { type: "local" }
+
+  /** What a module specifier and an imported name resolve to, from `fileName`. */
+  const resolveImported = (
+    fileName: string,
+    specifier: string,
+    imported: string,
+    seen: Set<string>,
+  ): Resolved | undefined => {
+    if (!specifier.startsWith(".")) {
+      return {
+        from: specifier,
+        name: imported,
+        type: "external",
+      }
+    }
+
+    const target = resolveRelative(fileName, specifier)
+
+    return target
+      ? resolveExport(target, imported, seen)
+      : undefined
+  }
+
   /**
-   * The declaration an export of a `ui` module names, through
-   * `export { … } from` and `export *`.
+   * What an export of a `ui` module names: its own declaration, or,
+   * through `export { … } from`, `export *`, and an `export { … }` of
+   * something it imported, another module's declaration or a
+   * package's export, such as a `logic` hook a module passes on.
    */
   const resolveExport = (
     fileName: string,
     name: string,
     seen = new Set<string>(),
-  ): string | undefined => {
+  ): Resolved | undefined => {
     const seenKey = `${fileName}#${name}`
 
     if (seen.has(seenKey)) {
@@ -481,11 +545,60 @@ export const readSourceRule = ({
     const own = `${toModule(fileName)}#${name}`
 
     if (declarations.has(own)) {
-      return own
+      return { declaration: own, type: "ui" }
     }
 
+    /** What a local name that the module imported resolves to. */
+    const resolveLocalImport = (local: string) => {
+      for (const statement of file.statements) {
+        if (
+          !ts.isImportDeclaration(statement) ||
+          !ts.isStringLiteral(statement.moduleSpecifier) ||
+          statement.importClause?.isTypeOnly
+        ) {
+          continue
+        }
+
+        const clause = statement.importClause
+
+        const specifier = statement.moduleSpecifier.text
+
+        if (clause?.name?.text === local) {
+          return resolveImported(
+            fileName,
+            specifier,
+            "default",
+            seen,
+          )
+        }
+
+        const bindings = clause?.namedBindings
+
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const element of bindings.elements) {
+            if (element.name.text === local) {
+              return resolveImported(
+                fileName,
+                specifier,
+                element.propertyName?.getText(file) ??
+                  local,
+                seen,
+              )
+            }
+          }
+        }
+      }
+
+      return undefined
+    }
+
+    let fromStar: Resolved | undefined
+
     for (const statement of file.statements) {
-      if (!ts.isExportDeclaration(statement)) {
+      if (
+        !ts.isExportDeclaration(statement) ||
+        statement.isTypeOnly
+      ) {
         continue
       }
 
@@ -509,39 +622,43 @@ export const readSourceRule = ({
             element.propertyName?.getText(file) ?? name
 
           if (!from) {
-            return resolveExport(fileName, original, seen)
+            return declarations.has(
+              `${toModule(fileName)}#${original}`,
+            )
+              ? {
+                  declaration: `${toModule(fileName)}#${original}`,
+                  type: "ui",
+                }
+              : resolveLocalImport(original)
           }
 
-          const target = from.startsWith(".")
-            ? resolveRelative(fileName, from)
-            : undefined
-
-          return target
-            ? resolveExport(target, original, seen)
-            : undefined
+          return resolveImported(
+            fileName,
+            from,
+            original,
+            seen,
+          )
         }
       } else if (!statement.exportClause && from) {
-        const target = from.startsWith(".")
-          ? resolveRelative(fileName, from)
-          : undefined
+        const found = resolveImported(
+          fileName,
+          from,
+          name,
+          seen,
+        )
 
-        const found = target
-          ? resolveExport(target, name, seen)
-          : undefined
-
-        if (found) {
+        if (found?.type === "ui") {
           return found
         }
+
+        // A package's `export *` may hold the name; keep looking for
+        // a module that surely does.
+        fromStar ??= found
       }
     }
 
-    return undefined
+    return fromStar
   }
-
-  type Resolved =
-    | { declaration: string; type: "ui" }
-    | { from: string; name: string; type: "external" }
-    | { type: "local" }
 
   /** What an identifier in code refers to. */
   const resolveIdentifier = (
@@ -593,26 +710,14 @@ export const readSourceRule = ({
           ? "default"
           : "*"
 
-      if (specifier.startsWith(".")) {
-        const target = resolveRelative(
+      return (
+        resolveImported(
           importDeclaration.getSourceFile().fileName,
           specifier,
-        )
-
-        const declaration = target
-          ? resolveExport(target, imported)
-          : undefined
-
-        return declaration
-          ? { declaration, type: "ui" }
-          : { type: "local" }
-      }
-
-      return {
-        from: specifier,
-        name: imported,
-        type: "external",
-      }
+          imported,
+          new Set(),
+        ) ?? { type: "local" }
+      )
     }
 
     return { type: "local" }
@@ -626,11 +731,77 @@ export const readSourceRule = ({
 
   const direct = new Map<string, DirectFacts>()
 
-  /** Modules that import a value from the seam. */
-  const seamModules = new Set<string>()
+  /** Whether every member of a node's type can be called or built, as a component can. */
+  const getIsCallable = (node: ts.Node) => {
+    const type = checker.getTypeAtLocation(node)
 
-  /** Modules with JSX, or a call to React's `createElement`, of their own. */
-  const renderingModules = new Set<string>()
+    const members = (
+      type.isUnion() ? type.types : [type]
+    ).filter(
+      (member) =>
+        !(
+          member.flags &
+          (ts.TypeFlags.Undefined | ts.TypeFlags.Null)
+        ),
+    )
+
+    return (
+      members.length > 0 &&
+      members.every(
+        (member) =>
+          member.getCallSignatures().length > 0 ||
+          member.getConstructSignatures().length > 0,
+      )
+    )
+  }
+
+  /**
+   * Which of React's element calls a call is: `createElement`,
+   * `cloneElement`, or the JSX runtime's `jsx`, `jsxs`, and `jsxDEV`,
+   * by any local name or through a namespace.
+   */
+  const readReactCall = (
+    call: ts.CallExpression,
+  ): "clone" | "create" | undefined => {
+    const callee = call.expression
+
+    const resolved = ts.isIdentifier(callee)
+      ? resolveIdentifier(callee)
+      : ts.isPropertyAccessExpression(callee) &&
+          ts.isIdentifier(callee.expression)
+        ? (() => {
+            const base = resolveIdentifier(
+              callee.expression,
+            )
+
+            return base?.type === "external" &&
+              (base.name === "*" || base.name === "default")
+              ? {
+                  from: base.from,
+                  name: callee.name.text,
+                  type: "external" as const,
+                }
+              : undefined
+          })()
+        : undefined
+
+    if (resolved?.type !== "external") {
+      return undefined
+    }
+
+    if (resolved.from === "react") {
+      return resolved.name === "createElement"
+        ? "create"
+        : resolved.name === "cloneElement"
+          ? "clone"
+          : undefined
+    }
+
+    return JSX_RUNTIMES.has(resolved.from) &&
+      JSX_FACTORIES.has(resolved.name)
+      ? "create"
+      : undefined
+  }
 
   for (const declaration of declarations.values()) {
     const facts = emptyFacts()
@@ -652,19 +823,29 @@ export const readSourceRule = ({
       ts.isJsxSelfClosingElement(at)
         ? `<${at.tagName.getText(file)}>`
         : ts.isCallExpression(at)
-          ? `createElement(${at.arguments[0]?.getText(file) ?? ""})`
+          ? `${at.expression.getText(file)}(${at.arguments[0]?.getText(file) ?? ""})`
           : at.getText(file)
 
-    /** A tag or `createElement` argument whose value is a tag name, or a component. */
+    /** A tag, or the first argument of an element call: a tag name, or a component. */
     const readTag = (tag: ts.Node, at: ts.Node) => {
-      if (ts.isStringLiteral(tag)) {
-        return readIntrinsic(tag.text, at)
+      if (
+        ts.isStringLiteral(tag) ||
+        ts.isNoSubstitutionTemplateLiteral(tag)
+      ) {
+        readIntrinsic(tag.text, at)
+
+        return
       }
 
-      if (ts.isIdentifier(tag) && /^[a-z]/.test(tag.text)) {
-        if (getIsTagName(tag)) {
-          return readIntrinsic(tag.text, at)
-        }
+      // In JSX, a lowercase name is a tag name, never a variable.
+      if (
+        ts.isIdentifier(tag) &&
+        getIsTagName(tag) &&
+        /^[a-z]/.test(tag.text)
+      ) {
+        readIntrinsic(tag.text, at)
+
+        return
       }
 
       const base = ts.isPropertyAccessExpression(tag)
@@ -674,26 +855,39 @@ export const readSourceRule = ({
       if (ts.isIdentifier(base)) {
         const resolved = resolveIdentifier(base)
 
-        if (resolved?.type === "ui") {
+        if (resolved?.type === "external") {
+          if (ts.isPropertyAccessExpression(tag)) {
+            readExternal(
+              {
+                ...resolved,
+                name:
+                  resolved.name === "*" ||
+                  resolved.name === "default"
+                    ? tag.name.text
+                    : `${resolved.name}.${tag.name.text}`,
+              },
+              base,
+              true,
+            )
+          } else {
+            readExternal(resolved, base, true)
+          }
+
+          return
+        }
+
+        // A `ui` component. A `ui` constant, such as a top-level
+        // `const Tag = "button"`, is read from its type below.
+        if (
+          resolved?.type === "ui" &&
+          ts.isIdentifier(tag) &&
+          getIsCallable(tag)
+        ) {
           facts.edges.push({
             isRender: true,
             target: resolved.declaration,
           })
 
-          return
-        }
-
-        if (resolved?.type === "external") {
-          readExternal(resolved, base, true)
-
-          return
-        }
-
-        // `<Foo.Provider>` on a local context renders no control.
-        if (
-          ts.isPropertyAccessExpression(tag) &&
-          tag.name.text === "Provider"
-        ) {
           return
         }
       }
@@ -730,9 +924,9 @@ export const readSourceRule = ({
     }
 
     /**
-     * A local variable as a tag: read its type. Each member is a tag
-     * name, a `ui` component, or unknown, and an unknown member counts
-     * as a control.
+     * A tag from a value: read its type. Each member is a tag name, a
+     * `ui` component, a context's provider, or unknown, and an unknown
+     * member counts as a control.
      */
     const readDynamicTag = (tag: ts.Node, at: ts.Node) => {
       const type = checker.getTypeAtLocation(tag)
@@ -773,6 +967,14 @@ export const readSourceRule = ({
 
         if (key) {
           facts.edges.push({ isRender: true, target: key })
+        } else if (
+          // `<SomeContext.Provider>` renders its children.
+          ts.isPropertyAccessExpression(tag) &&
+          tag.name.text === "Provider" &&
+          /^(Exotic|Provider)/.test(
+            checker.typeToString(member),
+          )
+        ) {
         } else {
           facts.controls.add(
             `an unknown tag ${describeTag(at)} ${describe(at)}, typed ${checker.typeToString(member)}`,
@@ -783,14 +985,12 @@ export const readSourceRule = ({
 
     const readExternal = (
       resolved: Extract<Resolved, { type: "external" }>,
-      identifier: ts.Identifier,
+      identifier: ts.Node,
       isRender: boolean,
     ) => {
       const { from, name } = resolved
 
       if (from === SEAM) {
-        seamModules.add(declaration.module)
-
         if (registeringHooks.has(name)) {
           facts.registers.add(name)
         } else if (contributingExports.has(name)) {
@@ -813,7 +1013,6 @@ export const readSourceRule = ({
 
       if (
         isRender &&
-        /^[A-Z]/.test(name) &&
         !externalNonControls.has(`${from}#${name}`)
       ) {
         facts.controls.add(
@@ -822,28 +1021,24 @@ export const readSourceRule = ({
       }
     }
 
-    const readRole = (attribute: ts.JsxAttribute) => {
-      const initializer = attribute.initializer
-
-      if (!initializer) {
-        return
-      }
-
-      const values = ts.isStringLiteral(initializer)
-        ? [initializer.text]
-        : ts.isJsxExpression(initializer) &&
-            initializer.expression
-          ? readStringLiterals(
-              checker.getTypeAtLocation(
-                initializer.expression,
-              ),
-            )
-          : undefined
+    /** Reads a role's value: each widget or window role it can be is a control. */
+    const readRoleValue = (
+      expression: ts.Expression,
+      at: ts.Node,
+      isOpenAControl: boolean,
+    ) => {
+      const values = ts.isStringLiteral(expression)
+        ? [expression.text]
+        : readStringLiterals(
+            checker.getTypeAtLocation(expression),
+          )
 
       if (!values) {
-        facts.controls.add(
-          `a role that is not a known string ${describe(attribute)}`,
-        )
+        if (isOpenAControl) {
+          facts.controls.add(
+            `a role that is not a known string ${describe(at)}`,
+          )
+        }
 
         return
       }
@@ -852,10 +1047,142 @@ export const readSourceRule = ({
         for (const role of value.split(/\s+/)) {
           if (controlRoles.has(role)) {
             facts.controls.add(
-              `role="${role}" ${describe(attribute)}`,
+              `role="${role}" ${describe(at)}`,
             )
           }
         }
+      }
+    }
+
+    /**
+     * The role in a props object: a spread, or the props of an element
+     * call. A literal object's `role` is read as an attribute is. A
+     * typed value's `role` counts when its type is a set of known
+     * strings; an open `string` is a role the component passes on from
+     * its caller, and the caller's own `role` is read where it writes
+     * it.
+     */
+    const readPropsRole = (
+      expression: ts.Expression | undefined,
+      at: ts.Node,
+    ) => {
+      if (!expression) {
+        return
+      }
+
+      if (ts.isObjectLiteralExpression(expression)) {
+        for (const property of expression.properties) {
+          if (
+            ts.isPropertyAssignment(property) &&
+            property.name
+              .getText(file)
+              .replace(/["']/g, "") === "role"
+          ) {
+            readRoleValue(
+              property.initializer,
+              property,
+              true,
+            )
+          } else if (ts.isSpreadAssignment(property)) {
+            readPropsRole(property.expression, at)
+          }
+        }
+
+        return
+      }
+
+      const type = checker.getTypeAtLocation(expression)
+
+      const role = type.getProperty("role")
+
+      if (!role) {
+        return
+      }
+
+      const values = readStringLiterals(
+        checker.getNonNullableType(
+          checker.getTypeOfSymbolAtLocation(
+            role,
+            expression,
+          ),
+        ),
+      )
+
+      for (const value of values ?? []) {
+        for (const one of value.split(/\s+/)) {
+          if (controlRoles.has(one)) {
+            facts.controls.add(
+              `role="${one}" in a spread ${describe(at)}`,
+            )
+          }
+        }
+      }
+    }
+
+    const readAttributes = (
+      element:
+        | ts.JsxOpeningElement
+        | ts.JsxSelfClosingElement,
+    ) => {
+      const isIntrinsic =
+        ts.isIdentifier(element.tagName) &&
+        /^[a-z]/.test(element.tagName.text)
+
+      const names = new Set<string>()
+
+      for (const attribute of element.attributes
+        .properties) {
+        if (ts.isJsxSpreadAttribute(attribute)) {
+          readPropsRole(attribute.expression, attribute)
+
+          continue
+        }
+
+        const name = attribute.name.getText(file)
+
+        names.add(name)
+
+        if (name === "role") {
+          // A role on a `ui` component is passed on to its element.
+          const initializer = attribute.initializer
+
+          if (
+            initializer &&
+            ts.isStringLiteral(initializer)
+          ) {
+            readRoleValue(initializer, attribute, true)
+          } else if (
+            initializer &&
+            ts.isJsxExpression(initializer) &&
+            initializer.expression
+          ) {
+            readRoleValue(
+              initializer.expression,
+              attribute,
+              true,
+            )
+          }
+        } else if (
+          isIntrinsic &&
+          name === "contentEditable"
+        ) {
+          facts.controls.add(
+            `contentEditable ${describe(attribute)}`,
+          )
+        }
+      }
+
+      // A focusable element that answers a press is a control with no
+      // role: a `<div tabIndex={0} onClick>`.
+      if (
+        isIntrinsic &&
+        !controlTags.has(element.tagName.getText(file)) &&
+        names.has("tabIndex") &&
+        [...names].some((name) => PRESS_HANDLERS.has(name))
+      ) {
+        facts.controls.add(
+          `a focusable <${element.tagName.getText(file)}> with a press handler ${describe(element)}`,
+        )
       }
     }
 
@@ -868,62 +1195,56 @@ export const readSourceRule = ({
         ts.isJsxOpeningElement(node) ||
         ts.isJsxSelfClosingElement(node)
       ) {
-        renderingModules.add(declaration.module)
         facts.renders.add(declaration.key)
 
         readTag(node.tagName, node)
-
-        if (
-          ts.isIdentifier(node.tagName) &&
-          /^[a-z]/.test(node.tagName.text)
-        ) {
-          for (const attribute of node.attributes
-            .properties) {
-            if (!ts.isJsxAttribute(attribute)) {
-              continue
-            }
-
-            const name = attribute.name.getText(file)
-
-            if (name === "role") {
-              readRole(attribute)
-            } else if (name === "contentEditable") {
-              facts.controls.add(
-                `contentEditable ${describe(attribute)}`,
-              )
-            }
-          }
-        }
+        readAttributes(node)
       }
 
       if (ts.isCallExpression(node)) {
-        const callee = node.expression
+        const reactCall = readReactCall(node)
 
-        const calleeName = ts.isIdentifier(callee)
-          ? callee
-          : ts.isPropertyAccessExpression(callee)
-            ? callee.name
-            : undefined
+        if (reactCall) {
+          facts.renders.add(declaration.key)
 
-        if (calleeName?.text === "createElement") {
-          const resolved = ts.isIdentifier(callee)
-            ? resolveIdentifier(callee)
-            : undefined
+          const [first, props] = node.arguments
 
-          const isReact =
-            resolved?.type === "external" &&
-            resolved.from === "react"
-
-          if (isReact) {
-            renderingModules.add(declaration.module)
-            facts.renders.add(declaration.key)
-          }
-
-          const [first] = node.arguments
-
-          if (first) {
+          if (reactCall === "create" && first) {
             readTag(first, node)
           }
+
+          readPropsRole(props, node)
+        } else if (
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "createElement" &&
+          node.arguments[0]
+        ) {
+          // The DOM's `document.createElement`.
+          readTag(node.arguments[0], node)
+        }
+      }
+
+      // A member of a namespace import, such as `logic.useVisibility`.
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        !getIsInTypePosition(node)
+      ) {
+        const base = resolveIdentifier(node.expression)
+
+        if (
+          base?.type === "external" &&
+          (base.name === "*" || base.name === "default")
+        ) {
+          readExternal(
+            {
+              from: base.from,
+              name: node.name.text,
+              type: "external",
+            },
+            node,
+            false,
+          )
         }
       }
 
@@ -954,8 +1275,8 @@ export const readSourceRule = ({
             })
           }
         } else if (resolved?.type === "external") {
-          // A value reference, not a render: a tag and a
-          // `createElement` argument are read above.
+          // A value reference, not a render: a tag and an element
+          // call's first argument are read above.
           readExternal(resolved, node, false)
         }
       }
@@ -968,9 +1289,8 @@ export const readSourceRule = ({
 
   // Closure over calls, to a fixed point so a cycle is safe: a
   // declaration's facts include every declaration it calls, and what
-  // those compose. A call into a seam helper, a module that imports
-  // the seam and renders nothing, such as `pickerAgent.ts`,
-  // contributes to the entry the helper links to.
+  // those compose. A helper contributes only when it reaches one of
+  // `contributingExports` itself.
   const closed = new Map<string, ModuleFacts>()
 
   for (const [key, own] of direct) {
@@ -1032,14 +1352,6 @@ export const readSourceRule = ({
           add("composes", targetModule)
 
           continue
-        }
-
-        if (
-          targetModule !== module &&
-          seamModules.has(targetModule) &&
-          !renderingModules.has(targetModule)
-        ) {
-          add("contributes", edge.target)
         }
 
         const target = closed.get(edge.target)

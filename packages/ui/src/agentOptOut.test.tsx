@@ -3,8 +3,8 @@
  * `SegmentedControl`, and phase 5b's DOM-owned controls, `Button`,
  * `IconButton`, `Checkbox`, `Switch`, `Slider`, `Field`, `TextLink`,
  * `ButtonLink`, `UnstyledLink`, a routed `Tabs`' links, and phase
- * 5c's `Picker` and `CatalogPicker`, do the work they did before the
- * agent bridge
+ * 5c's `Picker` and `CatalogPicker`, and phase 5e's `BadgeButton`, do
+ * the work they did before the agent bridge
  * (`afbd7f6`), plus the seam's own hooks: one context read, one ref,
  * and two layout effects. Phase 5d's lists, `DataTable`,
  * `GroupedList`, `Board`, and `ReorderList`, add one context read,
@@ -44,6 +44,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import { BadgeButton } from "./BadgeButton/BadgeButton.tsx"
 import { Board } from "./Board/Board.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
@@ -1386,6 +1387,25 @@ const DOM_CONTROLS: {
       >
         R
       </IconButton>
+    ),
+    selectors: ["button"],
+  },
+  {
+    // `useBadgeShape`'s own hooks, which predate the bridge.
+    hooks: [
+      "useRef",
+      "useState",
+      "useEffect",
+      "useEffect",
+      "useAgentControl",
+    ],
+    isRefForwarded: true,
+    name: "BadgeButton",
+    render: (ref, count) => (
+      <BadgeButton
+        onClick={() => undefined}
+        ref={ref as Ref<HTMLButtonElement>}
+      >{`Start ${count}`}</BadgeButton>
     ),
     selectors: ["button"],
   },

@@ -19,6 +19,8 @@ import { renderToString } from "react-dom/server"
 import { expect, test } from "vitest"
 
 import { Accordion } from "./Accordion/Accordion.tsx"
+import type { BadgeButtonProps } from "./BadgeButton/BadgeButton.tsx"
+import { BadgeButton } from "./BadgeButton/BadgeButton.tsx"
 import { Board } from "./Board/Board.tsx"
 import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
@@ -127,6 +129,12 @@ const renderControls = (
     label: "Email me",
   }),
   createElement(Switch, { key: "switch", label: "Pause" }),
+  createElement(BadgeButton, {
+    children: "Start point",
+    key: "badge-button",
+    onClick: () => undefined,
+    ref,
+  } satisfies BadgeButtonProps & { key: string }),
   createElement(Slider, {
     key: "slider",
     label: "Volume",
@@ -186,6 +194,7 @@ test("inside a provider, the development server renderer renders the DOM-owned c
 
   for (const text of [
     "Save",
+    "Start point",
     "Email me",
     "Atlas",
     "/help",

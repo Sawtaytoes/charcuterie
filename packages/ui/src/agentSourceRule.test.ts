@@ -87,6 +87,14 @@ type Exemption =
     }
   | {
       note: string
+      /**
+       * Phase 5's delivery item names it, and phase 5 did not build it:
+       * work that is due, with what blocks it in the note.
+       */
+      reason: "overdue"
+    }
+  | {
+      note: string
       /** The design names no phase for it yet. */
       reason: "unscheduled"
     }
@@ -102,15 +110,12 @@ const composesOnly: readonly string[] = [
   "ColorSchemeSwitcher/ColorSchemeSwitcher.tsx",
   "ColorSchemeToggle/ColorSchemeToggle.tsx",
   "CommandPalette/CommandPalette.tsx",
-  "ComparisonChart/ComparisonChart.tsx",
   "DataTable/DataTable.tsx",
-  "Dialog/Dialog.tsx",
   "GroupedList/GroupedList.tsx",
   "GroupedList/GroupedListRows.tsx",
   "LaneTimeline/LaneTimeline.tsx",
   "LaneTimeline/LaneTimelineLane.tsx",
   "LogViewer/LogViewer.tsx",
-  "Modal/Modal.tsx",
   "NavBar/NavBar.tsx",
   "QueryBuilder/QueryBuilder.tsx",
   "QueryBuilder/QueryBuilderCombinator.tsx",
@@ -138,13 +143,14 @@ const composesOnly: readonly string[] = [
  * `unscheduled`.
  */
 const exemptions: Readonly<Record<string, Exemption>> = {
-  "ActionTiles/ActionTiles.tsx": {
-    note: "Each tile is a link or a button that the list draws itself, not through TextLink or Button. Registering each tile is a follow-up.",
-    reason: "unscheduled",
+  "Accordion/AccordionSection.tsx": {
+    note: "A section's header and panel. Accordion tracks the header's element through the `trackHeader` callback it passes down, for its one entry.",
+    of: "Accordion/Accordion.tsx",
+    reason: "part",
   },
-  "BadgeButton/BadgeButton.tsx": {
-    note: "The kinds table names it a `button`, and phase 5b left it out. It is the cheapest follow-up: `useAgentControl` on its one `<button>`, as `Button` does.",
-    reason: "unscheduled",
+  "ActionTiles/ActionTiles.tsx": {
+    note: "Phase 5 registers links, and a tile with an `href` is a link the list draws itself, as the router's link or an `<a>`, not through TextLink; a tile with `onSelect` is a `<button>`. Each tile needs its own registration and a test that its name is the tile's label.",
+    reason: "overdue",
   },
   "Board/BoardCard.tsx": {
     note: "A card with `onSelect` wraps its title in a `<button>`. Its card is a row scope (phase 5d); the button itself is a follow-up.",
@@ -159,6 +165,11 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     of: "CatalogPicker/CatalogPickerPanel.tsx",
     reason: "part",
   },
+  "CatalogPicker/CatalogPickerPanel.tsx": {
+    note: "The open panel. It tracks its members' elements in the picker's link (`pickerAgent.ts`) for the picker's one entry (phase 5c).",
+    of: "CatalogPicker/CatalogPicker.tsx",
+    reason: "part",
+  },
   "CatalogPicker/CatalogPickerRail.tsx": {
     note: "The open panel's group rail filters the members. Phase 5c leaves it out of the picker's entry, and an open panel's controls are `option` entries in phase 8.",
     phase: 8,
@@ -171,6 +182,14 @@ const exemptions: Readonly<Record<string, Exemption>> = {
   "ColorPicker/ColorPickerCustomPanel.tsx": {
     note: "The custom-color inputs inside ColorPicker's panel, which registers nothing yet.",
     reason: "unscheduled",
+  },
+  "Chart/Chart.tsx": {
+    note: "A TanStack chart. It takes focus for keyboard tooltips over its points, which only show values; no kind holds a chart.",
+    reason: "noEntry",
+  },
+  "ComparisonChart/ComparisonChart.tsx": {
+    note: "A TanStack chart beside a DataTable of the same values. The chart takes focus for keyboard tooltips, which only show values; no kind holds a chart.",
+    reason: "noEntry",
   },
   "Combobox/Combobox.tsx": {
     note: "It keeps its selection in React state and, attached, hands it to its caller, with typed text beside it. The kinds table does not place it. Needs design.",
@@ -201,6 +220,11 @@ const exemptions: Readonly<Record<string, Exemption>> = {
   "DatePicker/DatePicker.tsx": {
     note: "Its value is a date, typed or picked from a calendar popover. The kinds table does not place it. Needs design.",
     reason: "unscheduled",
+  },
+  "Dialog/Dialog.tsx": {
+    note: "A `Dialog` entry: the kinds table lists it under `visibility`.",
+    phase: 8,
+    reason: "phase",
   },
   "DropRail/DropRail.tsx": {
     note: "Drop targets for a drag. An agent does not drag, and the design has no verb for a drop. Needs design.",
@@ -238,8 +262,8 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "MarkdownLine/MarkdownLine.tsx": {
-    note: "Links inside rendered markdown, drawn as the router's link or an `<a>`, not as TextLink. Content links are a follow-up.",
-    reason: "unscheduled",
+    note: "Phase 5 registers links. Links inside rendered markdown are drawn as the router's link or an `<a>`, not through TextLink; drawing them as UnstyledLink would register them, with a test that their markup is unchanged.",
+    reason: "overdue",
   },
   "MediaTile/MediaTile.tsx": {
     note: "The kinds table names its status, read only. Its retry `<button>` is a follow-up too.",
@@ -255,14 +279,19 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     phase: 8,
     reason: "phase",
   },
+  "Modal/Modal.tsx": {
+    note: "A `Modal` entry: the kinds table lists it under `visibility`.",
+    phase: 8,
+    reason: "phase",
+  },
   "Nav/Nav.tsx": {
     note: "Its `useVisibility` opens the overflow popover that holds the links that do not fit.",
     phase: 8,
     reason: "phase",
   },
   "Nav/NavLink.tsx": {
-    note: "Navigation links drawn as the router's link or an `<a>`, not as TextLink. A follow-up.",
-    reason: "unscheduled",
+    note: "Phase 5 registers links. Nav draws each link in its bar and again in its overflow popover when the bar folds, and measures the bar to decide, so registering needs a test that one destination is one entry in every layout.",
+    reason: "overdue",
   },
   "Overlay/OverlayPanel.tsx": {
     note: "The panel under Dialog, Modal, and Popover.",
@@ -275,8 +304,8 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "phase",
   },
   "PortraitTiles/PortraitTiles.tsx": {
-    note: "Each tile is a link or a button that the list draws itself, not through TextLink or Button. Registering each tile is a follow-up.",
-    reason: "unscheduled",
+    note: "Phase 5 registers links, and a tile with an `href` is a link the list draws itself, as the router's link or an `<a>`, not through TextLink; a tile with `onSelect` is a `<button>`. Each tile needs its own registration and a test that its name is the tile's label.",
+    reason: "overdue",
   },
   "RadioGroup/RadioGroupOption.tsx": {
     note: "An option. RadioGroup tracks its element.",
@@ -336,7 +365,7 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "phase",
   },
   "Tooltip/Tooltip.tsx": {
-    note: "Its visibility follows hover and focus on its trigger, and it holds no control. The kinds table gives it no entry.",
+    note: "Its visibility follows hover and focus on its trigger, and it holds no control: its text names or describes the trigger, which registers on its own. The kinds table does not list it.",
     reason: "noEntry",
   },
   "htmlEditor/HtmlEditor.tsx": {
@@ -458,6 +487,7 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
 
   expect(registering).toEqual([
     "Accordion/Accordion.tsx",
+    "BadgeButton/BadgeButton.tsx",
     "Button/Button.tsx",
     "ButtonLink/ButtonLink.tsx",
     "CatalogPicker/CatalogPicker.tsx",
@@ -581,9 +611,30 @@ test("each exemption's reason holds", async () => {
           )
         }
 
-        if (getStatus(exemption.of) === "neither") {
+        // The owner registers or contributes, or is itself a part of
+        // one that does.
+        const seen = new Set<string>()
+
+        let current = exemption.of
+
+        while (
+          getStatus(current) === "neither" &&
+          !seen.has(current)
+        ) {
+          seen.add(current)
+
+          const next = exemptions[current]
+
+          if (next?.reason !== "part") {
+            break
+          }
+
+          current = next.of
+        }
+
+        if (getStatus(current) === "neither") {
           problems.push(
-            `${exemption.of} neither registers nor contributes, so give this module the owner's reason`,
+            `${exemption.of} neither registers nor contributes, and is not a part of a module that does, so give this module the owner's reason`,
           )
         }
       }
