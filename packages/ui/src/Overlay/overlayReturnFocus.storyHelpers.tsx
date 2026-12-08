@@ -1157,13 +1157,16 @@ export const DetailsFromChartLink = (): ReactNode => {
  * Cancel removes it from the page rather than closing it.
  * `hasToastOpener` adds a toast whose "Edit from toast" also opens
  * the editor. `hasProvider` puts both modals on a stack after all.
+ * `hasChartLink` adds a link in a chart, an SVG element, to the list.
  */
 export const UnstackedModals = ({
+  hasChartLink = false,
   hasProvider = false,
   hasToastOpener = false,
   isNested = false,
   isRemoved = false,
 }: {
+  hasChartLink?: boolean
   hasProvider?: boolean
   hasToastOpener?: boolean
   isNested?: boolean
@@ -1245,6 +1248,22 @@ export const UnstackedModals = ({
         >
           Rename
         </button>
+
+        {hasChartLink ? (
+          <svg
+            aria-label="List chart"
+            height={20}
+            width={80}
+          >
+            <title>List chart</title>
+
+            <a href="#list-chart">
+              <text x={0} y={15}>
+                Chart
+              </text>
+            </a>
+          </svg>
+        ) : null}
 
         {isNested ? editor : null}
       </Modal>

@@ -1026,6 +1026,58 @@ test("on a stack, a modal opened from a toast returns focus into the modal left 
   expect(focusLog).toEqual(["First in list"])
 })
 
+test("on a stack, when the return into the modal left open fails, focus still does not go to the toast that opened the top one", async () => {
+  mount(
+    <UnstackedModals
+      hasChartLink
+      hasProvider
+      hasToastOpener
+    />,
+  )
+
+  await waitFor(() => {
+    expect(getButton("Open list")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open list"))
+
+  await waitFor(() => {
+    expect(getButton("First in list")).toHaveFocus()
+  })
+
+  const chartLink = document.querySelector(
+    'svg[aria-label="List chart"] a',
+  )
+
+  if (!(chartLink instanceof SVGAElement)) {
+    throw new Error("The chart link is missing.")
+  }
+
+  // The last control used in the list is an SVG link, which
+  // floating-ui does not return focus to.
+  chartLink.focus()
+
+  await userEvent.click(getButton("Edit from toast"))
+
+  await waitFor(() => {
+    expect(getButton("Cancel")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(chartLink).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(chartLink).toHaveFocus()
+
+  expect(focusLog).not.toContain("Edit from toast")
+})
+
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)
 

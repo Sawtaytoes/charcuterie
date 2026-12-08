@@ -375,8 +375,9 @@ export const findReturnFocusTarget = ({
     return container
   }
 
-  // Not an opener in a toast: a toast leaves on its own timer, and
-  // focus left there would fall out of the stack when it goes.
+  // Only an opener inside the stack, so never one in a toast: a toast
+  // leaves on its own timer, and focus left there would fall out of
+  // the stack when it goes.
   if (
     isReturnable(opener, panel) &&
     scope.contains(opener)
@@ -422,9 +423,12 @@ export const findReturnFocusTarget = ({
  * stack can be a commit behind the page.
  */
 export const restoreLostFocus = ({
+  isOnStack,
   opener,
   panel,
 }: {
+  /** Whether the panel is on an `OverlayStackProvider`'s stack. */
+  isOnStack: boolean
   opener: FocusTarget | null
   panel: HTMLElement | null
 }): void => {
@@ -471,13 +475,13 @@ export const restoreLostFocus = ({
         isAllowed(element),
     )
 
-  // An opener in a toast is where the user was. On a stack, the
-  // return target is chosen inside the stack instead
-  // (`findReturnFocusTarget`), so focus is not left there when the
-  // toast leaves on its own timer; this is reached when there is none.
+  // An opener in a toast is where the user was, but only off a stack.
+  // On a stack, focus goes into the panel left open instead, as
+  // `findReturnFocusTarget` chooses, so it is not left on the toast
+  // when the toast leaves on its own timer.
   focusFirstThatTakes(opener.ownerDocument, [
     isReturnable(opener, panel) &&
-    (isAllowed(opener) || isInToast(opener))
+    (isAllowed(opener) || (!isOnStack && isInToast(opener)))
       ? opener
       : null,
     ...recent,

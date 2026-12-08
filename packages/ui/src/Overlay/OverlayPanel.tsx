@@ -198,6 +198,10 @@ export const OverlayPanel = ({
     stack.findPanelsBelow,
   )
 
+  // Read by the checks below, one of which runs as this panel leaves
+  // the page, after its last render.
+  const isOnStackRef = useLatestRef(stack.isProvided)
+
   // The return to the page once this panel has closed, when no panel
   // is left open below it. It runs once React has finished the commit,
   // so a modal that opened in the same update is already in the page
@@ -217,9 +221,13 @@ export const OverlayPanel = ({
     const panel = panelElementRef.current
 
     queueMicrotask(() => {
-      restoreLostFocus({ opener, panel })
+      restoreLostFocus({
+        isOnStack: isOnStackRef.current,
+        opener,
+        panel,
+      })
     })
-  }, [isVisible])
+  }, [isOnStackRef, isVisible])
 
   // `isVisible` as of the last commit, for the cleanup below, which
   // runs after the last render and must not see a newer one.
@@ -261,11 +269,15 @@ export const OverlayPanel = ({
             return
           }
 
-          restoreLostFocus({ opener, panel })
+          restoreLostFocus({
+            isOnStack: isOnStackRef.current,
+            opener,
+            panel,
+          })
         })
       })
     }
-  }, [])
+  }, [isOnStackRef.current])
 
   // After the checks above, which read the opener in the commit that
   // closes the panel: with no exit motion, the panel leaves the page in
