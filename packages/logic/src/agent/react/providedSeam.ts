@@ -91,6 +91,9 @@ const AgentRow = (props: AgentRowScopeProps) => {
 
     return scope.registry.registerRow(
       {
+        get isLabelChecked() {
+          return latest.current.isLabelChecked
+        },
         rowKey,
         get rowLabel() {
           return latest.current.rowLabel

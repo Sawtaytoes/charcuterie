@@ -59,6 +59,7 @@ export const GroupedListRows = ({
         return hasAgentRegistry ? (
           <AgentRowScope
             key={key}
+            isLabelChecked
             rowKey={key}
             rowLabel={item.label}
           >

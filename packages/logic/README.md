@@ -416,11 +416,14 @@ const bridge = createAgentBridge(registry)
   says whether its place is shown. An entry keeps the places above the owner in `place`
   and says `isPlacePartlyWithheld: true`; with none above it, `place` is left out and it
   says `isPlaceWithheld: true`, as in 2.14.0. **`AgentRowScope`** binds
-  entries to a row's key, and names the row with `rowLabel`, author text like a `label`
-  prop. `@charcuterie/ui`'s `DataTable`, `GroupedList`, `Board`, and `ReorderList` render
-  one for each row inside a provider. Like `AgentOwnedPlaceScope`, it does no work outside
-  a provider, and the provider brings the row's registration code. **`AgentCompositeScope`** makes one control one entry, marked
-  by its own anchor element (`getElement`, required, such as the trigger's): inner
+  entries to a row's key, and names the row with `rowLabel`, author text like a
+  `label` prop. With `isLabelChecked`, a `rowLabel` that spells text the page keeps
+  private is withheld as a place's label is: the entry leaves out `row` and says
+  `isRowWithheld: true`. `@charcuterie/ui`'s `DataTable`, `GroupedList`, `Board`, and
+  `ReorderList` render one with `isLabelChecked` for each row inside a provider. Like
+  `AgentOwnedPlaceScope`, it does no work outside a provider, and the provider brings
+  the row's registration code. **`AgentCompositeScope`** makes one control one entry,
+  marked by its own anchor element (`getElement`, required, such as the trigger's): inner
   `useAgentEntry` calls in its own scope contribute to it instead of registering, in
   the order they first mounted. A part must pass `getElement`: a part under
   `data-agent-hidden`, or with no element, adds nothing, and a part under

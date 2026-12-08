@@ -1,17 +1,23 @@
 /**
  * A strict consumer of what phase 5d of the agent bridge adds:
  * `DataTable`'s optional top-level `getRowLabel`, at the root and at
- * its source path. `AgentRowScope` and `useAgentRegistry` keep the
- * exact types 3.0.0 published, though the row scope now brings its
- * work through the provider and `useAgentRegistry` has a module of its
- * own; `phase4Consumer.tsx` pins the row scope's return type against
- * the published packages and this head. The new prop exists only at
- * this head, so `publishedTypes.test.ts`
+ * its source path, and three optional fields that only add:
+ * `AgentRowScope`'s `isLabelChecked`, the row descriptor's
+ * `isLabelChecked`, and the snapshot entry's `isRowWithheld`.
+ * `useAgentRegistry` keeps the exact type 3.0.0 published, though it
+ * has a module of its own, and the row scope now brings its work
+ * through the provider; `phase4Consumer.tsx` pins the row scope's
+ * return type against the published packages and this head. The new
+ * fields exist only at this head, so `publishedTypes.test.ts`
  * compiles this file against the head alone. Each type is pinned
  * exactly, so a change to one is a decision, not an accident, once it
  * publishes.
  */
 
+import type {
+  AgentRowDescriptor,
+  AgentSnapshotEntry,
+} from "@charcuterie/logic/agent"
 import type { AgentRegistry } from "@charcuterie/logic/agent/react"
 import {
   AgentRowScope,
@@ -52,11 +58,20 @@ export const arePhase5dTypesExact: [
     AgentRowScopeProps,
     {
       children?: ReactNode
+      isLabelChecked?: boolean
       rowKey: string
       rowLabel?: string
     }
   >,
-] = [true, true, true, true]
+  IsExact<
+    AgentRowDescriptor["isLabelChecked"],
+    boolean | undefined
+  >,
+  IsExact<
+    AgentSnapshotEntry["isRowWithheld"],
+    true | undefined
+  >,
+] = [true, true, true, true, true, true]
 
 /** A members table that names its rows, as the benchmark's does. */
 export const MembersTable = ({

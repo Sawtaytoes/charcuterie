@@ -339,6 +339,7 @@ export const ReorderList = <TItem extends ReorderListItem>({
             return hasAgentRegistry ? (
               <AgentRowScope
                 key={key}
+                isLabelChecked
                 rowKey={key}
                 rowLabel={item.label}
               >

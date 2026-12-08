@@ -331,6 +331,7 @@ export const BoardLaneList = ({
                 return hasAgentRegistry ? (
                   <AgentRowScope
                     key={item.key}
+                    isLabelChecked
                     rowKey={item.key}
                     rowLabel={item.title}
                   >

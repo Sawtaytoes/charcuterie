@@ -2635,7 +2635,9 @@ decision.
    - **`ReorderList` is included** because it has the same shape as the three the design
      names: a required key, a required plain-text `label` that already names its row's
      controls, and controls the app draws in each row through `renderItem`. A row keeps
-     its scope and its refs when it moves.
+     its scope and its key when it moves, and its refs in a normal render. Under
+     `StrictMode` in development, a move can give its controls new refs; that behavior
+     predates phase 5d and is left as it is.
    - **Not included, and why.**
      - `VirtualizedGrid` falls back to the index as a key, and a key that follows a
        position binds entries to a slot, not to a row. Scrolling a virtualizer is also
@@ -2666,35 +2668,51 @@ decision.
    - A row name that cannot be read drops the entry, failing closed.
    - A secret entry keeps its row's name, as it keeps its place: the secret mark covers
      the value and the free text, not the author's names.
-   - **A known gap, left on purpose.** A place's label is also withheld when it spells
-     private text the same read kept (the echo check of phase 5b); a row's name is not.
-     Adding that check would make the bridge hide row names it shows in 3.0.0, and the
-     5c audit counted hiding more text as a breaking change. The echo check is a
-     backstop, and it would rarely fire for a list: it catches only private text that a
-     name or a part read kept, and a hidden table cell is read by neither. It is left for
-     the next `logic` major or phase 6.
+   - **The four lists check their row names, as a place's label is checked.** Review round
+     1 found the gap: a `GroupedList` row named "Sam Rivera", whose "Remove" button hid
+     "Sam Rivera" under `data-agent-secret`, next to an `AgentPlaceScope` labeled "Sam
+     Rivera". The place was withheld, but the button still gave `row: "Sam Rivera"`. A
+     place's label is withheld when it spells private text the read kept (the echo check
+     of phase 5b), or when the text guard finds the scrubbed path unsafe; a row's name had
+     only the scrub. The fix holds a row's name to the same two checks, but only for a row
+     that asks: `AgentRowScope` and `AgentRowDescriptor` take a new optional
+     `isLabelChecked`, and the four lists set it. A row whose name fails leaves out `row`
+     and says `isRowWithheld: true`, as a place says `isPlaceWithheld: true`, so an agent
+     can tell a withheld name from a row with no name. `canRead` still sees the page's own
+     name, as it does for a place. Both fields are optional and new, and a row that does
+     not set the flag reads as in 3.0.0, so this is a `logic` minor, not a major: the 5c
+     audit counted hiding more text from an existing caller as a breaking change, and no
+     existing caller sets the flag. A row checkbox in a `DataTable` with
+     `selection.getRowLabel` keeps its own name, "Sam Rivera" in the repro: it is an entry
+     named by its own visible `<label>`, which phase 5b treats as author text and does not
+     echo-check. That behavior predates phase 5d, and only its `row` is withheld.
+   - **The gap left, for the next `logic` major.** An app's own `AgentRowScope` without
+     `isLabelChecked` still shows its row's name as given. The next major turns the check
+     on for every row and removes the flag.
 3. **The row scope's work moved behind the provider.** `AgentRowScope` imported
    `useScopeNode` and the latest-ref, so a stock list importing it would have brought the
    node bookkeeping into every page that renders one, against phase 5a's rule that the
    provider brings its own work. It now works as `AgentOwnedPlaceScope` does: outside a
    provider it reads one context and renders its children, and inside one it renders the
-   row the provider installed, `Row` on `AgentProvidedSeam`. Its props, its return type,
-   and what it registers are unchanged, so this is a `logic` patch. `useAgentRegistry`
-   moved to its own module, so a list can ask whether a provider is there without the
-   provider's code; its type is unchanged. `providerOnlyCode.test.ts` adds both to what a
+   row the provider installed, `Row` on `AgentProvidedSeam`. Its return type and what it
+   registers are unchanged; its props gain only the optional `isLabelChecked` of item 2.
+   `useAgentRegistry` moved to its own module, so a list can ask whether a provider is
+   there without the provider's code; its type is unchanged. `providerOnlyCode.test.ts` adds both to what a
    component reaches, and `optOutEffects.browser.test.ts` checks that each reads one
    context and runs no effect outside a provider.
-4. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after `pnpm build`.
+4. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after
+   `pnpm build`, at `master` (`d13c6a1`, which has the same packages as `25db8ed`) and at
+   this branch.
    The benchmark's members table now passes `getRowLabel`.
 
-   | Screen | Phase 5c (`0f1ca01`) | Phase 5d | Over phase 5c |
+   | Screen | `master` (`d13c6a1`) | Phase 5d | Over `master` |
    | --- | --- | --- | --- |
-   | Settings (a `DataTable`) | 322,354 bytes, 101,706 gzip | 322,674 bytes, 101,760 gzip | +54 gzip |
+   | Settings (a `DataTable`) | 322,805 bytes, 101,867 gzip | 323,137 bytes, 101,899 gzip | +32 gzip |
    | Controls | 248,074 bytes, 77,385 gzip | 248,074 bytes, 77,385 gzip | 0 |
    | Pickers | 312,112 bytes, 99,578 gzip | 312,112 bytes, 99,578 gzip | 0 |
 
-   The first draft imported the phase 3 `AgentRowScope` as it was, and the settings
-   screen measured 101,919 gzip, +213. Item 3 is the difference.
+   The first draft imported the phase 3 `AgentRowScope` as it was, and cost +213 gzip
+   over its base. Item 3 is the difference. The row-name check of item 2 adds 5 gzip.
 5. **Tests.** Each list has a `*.agent.test.tsx` that runs in all four windows: rows named
    by the list's source, with `expectAgentNamesUnique` passing for two same-named controls
    in two rows; two rows with one name, which keep their own refs and fail
@@ -2708,10 +2726,16 @@ decision.
    outside a provider, the four lists render no row scope and never call `getRowLabel`,
    with a provider run as its positive control, and `agentServerRender.server.test.ts`
    checks that a server render inside a provider registers no row and no entry, with a
-   direct registration as its positive control. `phase5dConsumer.tsx` pins `getRowLabel`'s
-   type at the root and the source path, and the unchanged types of `AgentRowScopeProps`
-   and `useAgentRegistry`. Every new test of a list fails against `0f1ca01` except the
-   hidden-list check and the opt-out check, which guard behavior master already had.
+   direct registration as its positive control. `agentRowNames.test.tsx` runs the review's
+   repro, a place and a row named by the same hidden text, through each of the four lists,
+   and a `DataTable` named by `selection.getRowLabel`; it also checks that a name the page
+   does not hide is shown, and that an app's own `AgentRowScope` without the flag keeps
+   3.0.0's behavior. `rowLabelCheck.browser.test.ts` checks the flag in `logic` alone.
+   `phase5dConsumer.tsx` pins `getRowLabel`'s type at the root and the source path, the
+   new optional `isLabelChecked` and `isRowWithheld`, and the unchanged type of
+   `useAgentRegistry`. Every new test fails against `master` except those that guard
+   behavior `master` already had: the hidden-list check, the opt-out check, and the checks
+   of a row whose name is shown as given.
 
 ## Sources
 

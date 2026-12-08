@@ -207,7 +207,8 @@ Inside an `AgentRegistryProvider`, `DataTable`, `GroupedList`, `Board`, and `Reo
 make each row an agent row. Every control in a row then carries `row`, the row's name, so
 an agent can tell ten "Remove" buttons apart. `GroupedList` and `ReorderList` name a row
 by its item's `label`, and `Board` by its card's `title`. `DataTable` names a row only
-when you pass `getRowLabel`, or else `selection.getRowLabel`. Outside a provider, none of
+when you pass `getRowLabel`, or else `selection.getRowLabel`. A row name that spells text
+the page keeps private is withheld, as a place's label is. Outside a provider, none of
 them does any of this.
 
 ## Detect a new deployment

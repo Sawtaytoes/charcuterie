@@ -70,8 +70,9 @@ printed anyway.
 
 Inside an `AgentRegistryProvider`, each row is an agent row, keyed by the item's `key` and
 named by its `label`. The controls `renderItem` draws then tell the agent bridge which row
-they are in, and a row keeps them as it moves. Two rows with the same `label` are
-ambiguous.
+they are in, and a row that moves stays the same row, with the same key. Its controls keep
+their refs in a normal render; under React's `StrictMode` in development, a move can give
+them new refs. Two rows with the same `label` are ambiguous.
 
 ## The move is announced, with its position
 
