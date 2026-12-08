@@ -11,14 +11,29 @@ const makeShots = (count) =>
   }))
 
 /**
+ * @param {number} milliseconds
+ */
+const wait = (milliseconds) =>
+  new Promise((onDone) => {
+    setTimeout(onDone, milliseconds)
+  })
+
+/**
  * A stand-in for the browser: each page is a plain object, and every
  * open, close and shot is written to one log in the order it happened.
  *
- * @param {{ isCloseBroken?: boolean, openLimit?: number }} [options]
+ * @param {{
+ *   isCloseBroken?: boolean,
+ *   isCloseStalled?: boolean,
+ *   openLimit?: number,
+ *   openDelayMs?: (pageId: number, workerIndex: number) => number,
+ * }} [options]
  */
 const makeBrowser = ({
   isCloseBroken = false,
+  isCloseStalled = false,
   openLimit = Number.POSITIVE_INFINITY,
+  openDelayMs = () => 0,
 } = {}) => {
   /** @type {string[]} */
   const log = []
@@ -30,6 +45,12 @@ const makeBrowser = ({
    */
   const openPage = async (workerIndex) => {
     await Promise.resolve()
+
+    const delay = openDelayMs(pages.length, workerIndex)
+
+    if (delay > 0) {
+      await wait(delay)
+    }
 
     if (pages.length >= openLimit) {
       throw new Error("browser has been closed")
@@ -49,6 +70,11 @@ const makeBrowser = ({
     return {
       close: async () => {
         log.push(`close ${page.id}`)
+
+        if (isCloseStalled) {
+          return new Promise(() => {})
+        }
+
         page.isClosed = true
 
         if (isCloseBroken) {
@@ -299,8 +325,10 @@ describe("drainShots", () => {
     ])
   })
 
-  it("rejects the run when a fresh page cannot be opened", async () => {
-    const { openPage } = makeBrowser({ openLimit: 1 })
+  it("rejects the run when a fresh page cannot be opened, with no shot claimed and left unshot", async () => {
+    const { log, openPage, pages } = makeBrowser({
+      openLimit: 1,
+    })
 
     await expect(
       drainShots({
@@ -311,5 +339,108 @@ describe("drainShots", () => {
         workerCount: 1,
       }),
     ).rejects.toThrow(/browser has been closed/)
+    expect(pages.map((page) => page.shots)).toEqual([
+      ["story-00.png", "story-01.png"],
+    ])
+    // Closed once, before the replacement was tried, and never again.
+    expect(log).toEqual(["open 0", "close 0"])
+  })
+
+  it("starts shots in list order across workers, even while one waits for a fresh page", async () => {
+    // Every page after the first two is a replacement, and worker 0's
+    // replacements are slow to open. A worker that claimed its shot
+    // before replacing its page would let worker 1 start a later shot
+    // first.
+    const { openPage } = makeBrowser({
+      openDelayMs: (pageId, workerIndex) =>
+        pageId >= 2 && workerIndex === 0 ? 25 : 0,
+    })
+    /** @type {string[]} */
+    const started = []
+
+    const result = await drainShots({
+      capture: async (page, shot) => {
+        started.push(shot.fileName)
+        await wait(5)
+        await shoot(page, shot)
+      },
+      openPage,
+      shots: makeShots(8),
+      shotsPerPage: 1,
+      workerCount: 2,
+    })
+
+    expect(result.failures).toEqual([])
+    expect(started).toEqual(
+      makeShots(8).map((shot) => shot.fileName),
+    )
+  })
+
+  it("lets the other workers finish their shot and claim no more when a page cannot be opened", async () => {
+    // Pages 0 and 1 are the two workers' first pages; page 2 is the
+    // first replacement, and the one after it fails to open.
+    const { log, openPage, pages } = makeBrowser({
+      openLimit: 3,
+    })
+    /** @type {string[]} */
+    const events = []
+
+    await expect(
+      drainShots({
+        capture: async (page, shot) => {
+          events.push(`start ${shot.fileName}`)
+          await wait(10)
+          await shoot(page, shot)
+          events.push(`end ${shot.fileName}`)
+        },
+        openPage,
+        shots: makeShots(20),
+        shotsPerPage: 1,
+        workerCount: 2,
+      }).finally(() => {
+        events.push("settled")
+      }),
+    ).rejects.toThrow(/browser has been closed/)
+
+    const startCount = events.filter((event) =>
+      event.startsWith("start"),
+    ).length
+
+    // Every shot that started also finished, before the run settled.
+    expect(
+      events.filter((event) => event.startsWith("end")),
+    ).toHaveLength(startCount)
+    expect(events.at(-1)).toBe("settled")
+    expect(startCount).toBeLessThan(20)
+    expect(
+      pages.flatMap((page) => page.shots),
+    ).toHaveLength(startCount)
+    // Every page that opened was closed exactly once.
+    for (const page of pages) {
+      expect(
+        log.filter((entry) => entry === `close ${page.id}`),
+      ).toHaveLength(1)
+    }
+  })
+
+  it("stops waiting for a page that never finishes closing", async () => {
+    const shots = makeShots(3)
+    const { openPage, pages } = makeBrowser({
+      isCloseStalled: true,
+    })
+
+    const result = await drainShots({
+      capture: shoot,
+      closeTimeoutMs: 20,
+      openPage,
+      shots,
+      shotsPerPage: 1,
+      workerCount: 1,
+    })
+
+    expect(result).toEqual({ failures: [], pagesOpened: 3 })
+    expect(pages.flatMap((page) => page.shots)).toEqual(
+      shots.map((shot) => shot.fileName),
+    )
   })
 })

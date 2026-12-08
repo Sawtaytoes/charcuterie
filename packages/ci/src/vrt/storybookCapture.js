@@ -39,8 +39,9 @@
  *   --viewport <WxH>      page size             VRT_VIEWPORT (default 1280x800)
  *   --concurrency <n>     parallel pages        VRT_CONCURRENCY (default 4)
  *   --shots-per-page <n>  shots before a page   VRT_SHOTS_PER_PAGE (default 25;
- *                         is replaced by a      0 keeps one page all run)
- *                         fresh one
+ *                         is replaced by a      0 turns it off; a)
+ *                         fresh one             crashed page is still
+ *                                               replaced)
  *   --include <ids>       id substrings/globs   VRT_INCLUDE
  *   --exclude <ids>       id substrings/globs   VRT_EXCLUDE
  *   --limit <n>           stories per Storybook VRT_LIMIT (dry runs)
@@ -236,18 +237,6 @@ export const captureStorybooks = async (argv, env) => {
     )
   }
 
-  const servers = new Map(
-    await Promise.all(
-      options.sources.map(
-        async (source) =>
-          /** @type {const} */ ([
-            source.staticDir,
-            await serveStatic(source.staticDir),
-          ]),
-      ),
-    ),
-  )
-
   // Imported here rather than at the top so the pure modules and their
   // tests never need a browser installed.
   const { chromium } = await import("playwright")
@@ -267,10 +256,49 @@ export const captureStorybooks = async (argv, env) => {
 
   console.log(sharedMemory.message)
 
-  const browser = await chromium.launch({
-    chromiumSandbox: false,
-    ignoreDefaultArgs: sharedMemory.ignoreDefaultArgs,
-  })
+  // From here on, everything that is opened is closed again on every
+  // path. A listening server keeps Node alive, so one left open would stop
+  // a failed capture from exiting.
+  const servers = new Map(
+    await Promise.all(
+      options.sources.map(
+        async (source) =>
+          /** @type {const} */ ([
+            source.staticDir,
+            await serveStatic(source.staticDir),
+          ]),
+      ),
+    ),
+  )
+
+  const closeServers = () => {
+    for (const server of servers.values()) {
+      server.close()
+    }
+  }
+
+  const browser = await chromium
+    .launch({
+      chromiumSandbox: false,
+      ignoreDefaultArgs: sharedMemory.ignoreDefaultArgs,
+    })
+    .catch((error) => {
+      closeServers()
+
+      throw error
+    })
+
+  // A failure to close the browser is reported, never thrown: it would
+  // replace the error that brought the run here, and skip the servers.
+  const closeEverything = async () => {
+    await browser.close().catch((error) => {
+      console.warn(
+        `[vrt] closing the browser failed: ${String(error).split("\n")[0]}`,
+      )
+    })
+
+    closeServers()
+  }
 
   /**
    * @param {import("playwright").Page} page
@@ -370,7 +398,11 @@ export const captureStorybooks = async (argv, env) => {
         viewport: options.viewport,
       }),
     ),
-  )
+  ).catch(async (error) => {
+    await closeEverything()
+
+    throw error
+  })
 
   /**
    * @param {number} workerIndex
@@ -400,13 +432,7 @@ export const captureStorybooks = async (argv, env) => {
     shots,
     shotsPerPage: options.shotsPerPage,
     workerCount: contexts.length,
-  }).finally(async () => {
-    await browser.close()
-
-    for (const server of servers.values()) {
-      server.close()
-    }
-  })
+  }).finally(closeEverything)
 
   console.log(
     `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${actualDir} with ${pagesOpened} page(s)`,

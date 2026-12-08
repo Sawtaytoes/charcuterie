@@ -121,7 +121,8 @@ on:
         description: >-
           Shots a page takes before it is closed and a fresh one opened, so
           a reused renderer cannot grow past the runner's memory. Empty
-          uses the capture's default; `0` keeps one page for the whole run.
+          uses the capture's default (25); `"0"` turns the scheduled
+          replacement off. A page that crashed is replaced either way.
         type: string
         required: false
         default: ""

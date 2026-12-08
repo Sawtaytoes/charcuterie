@@ -187,9 +187,8 @@ export const parseConcurrency = (value) => {
 }
 
 /**
- * Shots per page before a fresh page. `0` keeps one page per worker for
- * the whole run, which is how the capture behaved before pages were
- * replaced.
+ * Shots per page before a fresh page. `0` turns the scheduled
+ * replacement off, so a worker keeps its page until that page crashes.
  *
  * @param {string | number | undefined | null} value
  * @returns {number}
