@@ -1155,11 +1155,15 @@ export const DetailsFromChartLink = (): ReactNode => {
  * `isNested` renders the editor inside the list's content rather than
  * beside it. `isRemoved` renders the editor only while it is open, so
  * Cancel removes it from the page rather than closing it.
+ * `hasToastOpener` adds a toast whose "Edit from toast" also opens
+ * the editor.
  */
 export const UnstackedModals = ({
+  hasToastOpener = false,
   isNested = false,
   isRemoved = false,
 }: {
+  hasToastOpener?: boolean
   isNested?: boolean
   isRemoved?: boolean
 }): ReactNode => {
@@ -1198,6 +1202,29 @@ export const UnstackedModals = ({
       >
         Open list
       </button>
+
+      {hasToastOpener ? (
+        <ToastRegion
+          onDismiss={() => {}}
+          toasts={[
+            {
+              description: (
+                <button
+                  onClick={() => {
+                    setIsEditorVisible(true)
+                  }}
+                  type="button"
+                >
+                  Edit from toast
+                </button>
+              ),
+              duration: 0,
+              key: "draft",
+              title: "Draft saved",
+            },
+          ]}
+        />
+      ) : null}
 
       <Modal
         aria-label="List"

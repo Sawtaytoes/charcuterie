@@ -926,6 +926,8 @@ for (const { isNested, isRemoved, name } of [
       expect(getButton("Cancel")).toHaveFocus()
     })
 
+    focusLog = []
+
     await userEvent.click(getButton("Cancel"))
 
     await waitFor(() => {
@@ -936,19 +938,59 @@ for (const { isNested, isRemoved, name } of [
 
     expect(getButton("Rename")).toHaveFocus()
 
+    expect(focusLog).toEqual(["Rename"])
+
     await userEvent.click(getButton("Rename"))
 
     await waitFor(() => {
       expect(getButton("Cancel")).toHaveFocus()
     })
 
+    focusLog = []
+
     await userEvent.keyboard("{Escape}")
 
     await waitFor(() => {
       expect(getButton("Rename")).toHaveFocus()
     })
+
+    await nextFrames()
+
+    expect(focusLog).toEqual(["Rename"])
   })
 }
+
+test("without a stack provider, a modal opened from a toast returns focus to the toast", async () => {
+  mount(<UnstackedModals hasToastOpener />)
+
+  await waitFor(() => {
+    expect(getButton("Open list")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open list"))
+
+  await waitFor(() => {
+    expect(getButton("First in list")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Edit from toast"))
+
+  await waitFor(() => {
+    expect(getButton("Cancel")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(getButton("Edit from toast")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(focusLog).toEqual(["Edit from toast"])
+})
 
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)

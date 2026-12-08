@@ -157,6 +157,14 @@ const isTextEntry = (element: FocusTarget): boolean =>
     !KEYLESS_INPUT_TYPES.has(element.type))
 
 /**
+ * Whether `element` is in a toast, which sits above the modals and
+ * takes focus while they are open.
+ */
+const isInToast = (element: Element): boolean =>
+  element.closest("[data-charcuterie-toast-region]") !==
+  null
+
+/**
  * Whether `element` is an overlay panel that is still open: in the
  * page, and not leaving.
  */
@@ -296,9 +304,7 @@ export const focusInsidePanel = ({
     !isFocusLost(ownerDocument) &&
     active !== null &&
     active !== panel &&
-    (scope.contains(active) ||
-      active.closest("[data-charcuterie-toast-region]") !==
-        null)
+    (scope.contains(active) || isInToast(active))
   ) {
     return
   }
@@ -369,9 +375,11 @@ export const findReturnFocusTarget = ({
     return container
   }
 
+  // An opener in a toast is where the user was, as an opener on the
+  // page behind the modals is not.
   if (
     isReturnable(opener, panel) &&
-    scope.contains(opener)
+    (scope.contains(opener) || isInToast(opener))
   ) {
     return opener
   }
@@ -464,7 +472,8 @@ export const restoreLostFocus = ({
     )
 
   focusFirstThatTakes(opener.ownerDocument, [
-    isReturnable(opener, panel) && isAllowed(opener)
+    isReturnable(opener, panel) &&
+    (isAllowed(opener) || isInToast(opener))
       ? opener
       : null,
     ...recent,
