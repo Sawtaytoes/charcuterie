@@ -1,5 +1,14 @@
 # @charcuterie/ci
 
+## 0.3.1
+
+### Patch Changes
+
+- db9d97a: `drainShots` takes an optional `isRunStoppingError(error)`. A capture error it accepts stops the run, like a page that cannot open, instead of failing one shot. By default, the other workers finish the shot they are on and claim no more, each worker attempts to close its page (waiting at most 10 s), and the run rejects with that error. Every other capture error is still one failed shot. It also takes an optional `onStop(error)`, called once the moment the run stops. A caller can use it to cancel shots still in flight, for example by closing the browser, when one of them may never settle. A shot cancelled that way is recorded as failed, and the run still rejects with the stopping error. Charcuterie's docs capture does this. Charcuterie's own docs capture now drains its shots through `drainShots`, so it opens a fresh page every 25 shots (`VRT_SHOTS_PER_PAGE`) and replaces a crashed page, and a screenshot over the budget still stops its run.
+- b080bad: Pin every action in the shared workflows to a full commit SHA, with its tag in a trailing comment, so a Forgejo runner never fetches a tag at job start. A test now fails on an unpinned `uses:` in any `shared-*.yml`.
+- 1cc8fe7: The shared Storybook capture now closes each worker's page and opens a fresh one every 25 shots, so a reused Chromium renderer no longer grows for the whole run (on one 922-shot Storybook at four pages, the peak fell from 5.8 GB to 2.9 GB). It also replaces a page that crashed, so one crash fails one shot instead of the rest of that worker's queue. Shot order, names, and failure reporting are unchanged. Set the count with `--shots-per-page`, `VRT_SHOTS_PER_PAGE`, or the shared workflow's `storybookShotsPerPage` input; `0` turns the scheduled replacement off, and a crashed page is still replaced. A page that cannot be opened now stops the other workers after their current shot, and the run fails only once every page is closed; a failure to close the browser no longer hides the error or leaves the static servers running. A live page not confirmed closed within 10 s, or a page that does not open within 30 s, stops the run while shots are still waiting, so pages cannot pile up and a stuck browser cannot hold the job to its timeout.
+- 5e29616: The shared VRT workflow no longer puts the private report host on a GitHub pull request or commit status. A new `reportLink` input (`auto`, `report`, or `run`; default `auto`) decides what the comment and the status link. On GitHub every value links the CI run and the comment names the snapshot key, because every fleet repository there is public; on Forgejo, `auto` and `report` keep the report link. An unknown value fails the job before the capture. The job also masks the report and S3 host names in its log in every spelling it may print, and the store-facing steps redact them in any letter case.
+
 ## 0.3.0
 
 ### Minor Changes
