@@ -33,10 +33,12 @@ shared workflow, but it imports the same rule, because Charcuterie is public too
 workflow refuses an unknown `reportLink` value before the capture, with the same exact
 values as the function.
 
-Both jobs also mask the bare host name of the report host and of the S3 endpoint in their
-logs (`maskReportHost.js` prints an `::add-mask::` for each), before any step that talks to
-the store. GitHub masks only a secret's exact value, and reg-suit, the S3 client, and a DNS
-error print a host with another scheme, with none, or without its port.
+Both jobs also mask the host of the report URL, the public report host, and the S3 endpoint
+in their logs (`maskReportHost.js` prints an `::add-mask::` for each spelling), before any
+step that talks to the store. GitHub masks only a secret's exact value, case-sensitively,
+and reg-suit, the S3 client, and a DNS error print a host with another scheme, with none,
+without its port, in lower case, or as an IPv6 literal without brackets. So the job masks the
+host as written, in lower case, and an IPv6 literal with and without its brackets.
 
 ## Context
 
@@ -46,7 +48,9 @@ repositories call the shared workflow (castkit, image-viewer, mux-magic, queuepi
 rip-deck), and Charcuterie's own job did the same. So each VRT run published the private host
 on a public page.
 
-Job logs were not affected. GitHub masked the report host secrets in public logs.
+The public job logs that were checked did not show the host: GitHub masked the report host
+secrets there (see Evidence). That held only because the secrets matched the printed form
+exactly, so the jobs now mask the host spellings themselves.
 
 ## Why
 
@@ -69,11 +73,13 @@ Job logs were not affected. GitHub masked the report host secrets in public logs
   the comment's public edit history. Only deleting the comment, or deleting each revision in
   the web UI, removes it.
 - Commit statuses cannot be edited or deleted. Old statuses keep their `target_url`.
-- **Re-running a run from before this change runs the old code.** GitHub re-runs a job at
-  its original commit, so a re-run of Charcuterie's own pre-fix `vrt` job uses the old
-  reporter and posts the report link again. A partial re-run of a shared caller keeps the old
-  workflow file, although its tools checkout follows the moved tag. After the rollout, start a
-  fresh run (a new push, or a new run of the workflow) instead of re-running an old one.
+- **Some re-runs of a run from before this change run old code.** GitHub re-runs a job at
+  its original commit, so any re-run of Charcuterie's own pre-fix `vrt` job uses the old
+  reporter and posts the report link again. For a shared caller, a full re-run resolves
+  `workflows-v1` again and gets the fix; a re-run of only the failed or selected jobs keeps
+  the old workflow file, although its tools checkout follows the moved tag. After the
+  rollout, start a fresh run (a new push, or a new run of the workflow) instead of re-running
+  an old one.
 - This record changes what new runs post. Older pull request text and commit messages that
   name the private domain are a separate cleanup.
 

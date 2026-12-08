@@ -3,9 +3,10 @@
  * Print an `::add-mask::` workflow command for each private host name the
  * VRT job knows, so no later step can print one in a public log.
  *
- * GitHub masks a secret's exact value. reg-suit, the S3 client, and a DNS
- * error print the host in other forms: with another scheme, with no scheme,
- * or without the port. So the bare host name of each URL is masked as well.
+ * GitHub masks a secret's exact value, case-sensitively. reg-suit, the S3
+ * client, and a DNS error print the host in other forms: with another
+ * scheme, with no scheme, without the port, in lower case, or an IPv6
+ * literal without brackets. So each of those spellings is masked as well.
  * GitHub and Forgejo do not print the `::add-mask::` line itself.
  *
  * Environment (from the job):
@@ -24,45 +25,70 @@ export const MASKED_VARIABLES = Object.freeze([
 ])
 
 /**
- * The bare host name of a URL or of a host written without a scheme, or
- * null when the value has none.
+ * Every spelling of a value's host that a log line may carry: as written
+ * (GitHub's masks are case-sensitive, and a client may print the host as
+ * configured), as a URL parser normalizes it (lower case), and an IPv6
+ * literal with and without its brackets. Empty when the value has no host.
  *
  * @param {string | undefined} value
- * @returns {string | null}
+ * @returns {string[]}
  */
-export const hostNameOf = (value) => {
+export const hostSpellingsOf = (value) => {
   const text = (value ?? "").trim()
 
   if (text === "") {
-    return null
+    return []
   }
+
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
+  const authority = (
+    hasScheme
+      ? text.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+      : text
+  )
+    .split(/[/?#]/, 1)[0]
+    .replace(/^.*@/, "")
+  const written = authority.startsWith("[")
+    ? authority.slice(0, authority.indexOf("]") + 1)
+    : authority.replace(/:\d*$/, "")
+
+  /** @type {string | null} */
+  let normalized = null
 
   try {
-    const { hostname } = new URL(
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
-        ? text
-        : `https://${text}`,
+    normalized =
+      new URL(hasScheme ? text : `https://${text}`)
+        .hostname || null
+  } catch {
+    normalized = null
+  }
+
+  const spellings = [written, normalized]
+    .filter(
+      /** @returns {host is string} */
+      (host) =>
+        host != null && host !== "" && host !== "[]",
+    )
+    .flatMap((host) =>
+      host.startsWith("[") && host.endsWith("]")
+        ? [host, host.slice(1, -1)]
+        : [host],
     )
 
-    return hostname === "" ? null : hostname
-  } catch {
-    return null
-  }
+  return [...new Set(spellings)]
 }
 
 /**
- * Each distinct host name to mask, in the order the variables are listed.
+ * Each distinct host spelling to mask, in the order the variables are
+ * listed.
  *
  * @param {Record<string, string | undefined>} env
  * @returns {string[]}
  */
 export const hostNamesToMask = (env) => [
   ...new Set(
-    MASKED_VARIABLES.map((name) =>
-      hostNameOf(env[name]),
-    ).filter(
-      /** @returns {host is string} */
-      (host) => host != null,
+    MASKED_VARIABLES.flatMap((name) =>
+      hostSpellingsOf(env[name]),
     ),
   ),
 ]
