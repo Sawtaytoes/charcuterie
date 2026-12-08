@@ -87,6 +87,7 @@
     "setLivePreviewRawMode",
     "toBarPlacement",
     "toClassName",
+    "toDisclosureMotionClass",
     "toFadeMotionClass",
     "toHtmlContent",
     "toInlineMarkdownRuns",

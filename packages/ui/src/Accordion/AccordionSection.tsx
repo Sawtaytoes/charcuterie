@@ -8,7 +8,10 @@ import { useEffect, useState } from "react"
 
 import { requireAgentPart } from "../agentNames.ts"
 import { FOCUS_RING_CLASS } from "../intentStyles.ts"
-import { usePresence } from "../Motion/usePresence.ts"
+import {
+  toDisclosureMotionClass,
+  usePresence,
+} from "../Motion/usePresence.ts"
 import { toClassName } from "../toClassName.ts"
 import type {
   AccordionHeadingLevel,
@@ -210,10 +213,8 @@ export const AccordionSection = ({
         className={toClassName(
           "text-content-secondary text-sm",
           hasToggled &&
-            (isCollapsing
-              ? "charcuterie-disclosure-exit"
-              : !isOpenSettled &&
-                "charcuterie-disclosure-enter"),
+            (isCollapsing || !isOpenSettled) &&
+            toDisclosureMotionClass(isCollapsing),
         )}
         // `hidden` rather than unmounting, matching `Tabs`. A panel
         // that unmounts loses a scroll position, a partially typed
