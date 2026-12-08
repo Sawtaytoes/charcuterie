@@ -119,7 +119,8 @@ jobs:
           # The release guard below reads each package's version in the parent
           # commit. Without the parent, every package would look new and pass,
           # so a missing parent stops the run instead.
-          if ! git rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null; then
+          # `HEAD^1`, the first parent: `HEAD^{commit}` would name HEAD itself.
+          if ! git rev-parse --verify --quiet 'HEAD^1^{commit}' >/dev/null; then
             echo "::error::The parent commit is missing, so the release guard cannot run. The checkout needs fetch-depth 2 or more."
             exit 1
           fi
@@ -131,13 +132,12 @@ jobs:
           # `storybook-config-v0.1.0` tag pushed, this loop skips it until a
           # changeset bumps the version, and by then OIDC must be set up.
           #
-          # `server` is LAST for the same reason, one step earlier in its life:
-          # it has not been seeded yet at all. `set -euo pipefail` aborts the
-          # loop on the first failure, so an unseeded package at the end costs
-          # only itself — at the front it would block every other release. See
-          # packages/server/SEEDING.md; seed 0.1.0 and configure its trusted
-          # publisher BEFORE the Version PR bumps it, or this step fails with
-          # npm's 404 mask for an unconfigured trusted publisher.
+          # `server` is LAST for the same reason: it was seeded by hand (see
+          # packages/server/SEEDING.md). `set -euo pipefail` aborts the loop on
+          # the first failure, so a package whose trusted publisher is missing
+          # costs only itself at the end — at the front it would block every
+          # other release, failing with npm's 404 mask for an unconfigured
+          # trusted publisher.
           for pkg in tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server; do
             dir="packages/$pkg"
             name="$(node -p "require('./$dir/package.json').name")"
@@ -158,8 +158,10 @@ jobs:
             # merge, which set the version, so it passes; a manual run on any
             # later commit skips the same way.
             # A package new in this commit has no parent version, so it publishes.
-            if git cat-file -e "HEAD^:${dir}/package.json" 2>/dev/null; then
-              parent_version="$(git show "HEAD^:${dir}/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            # The parent commit is known to exist (checked above), so a missing
+            # file here means the package is new, not that history is short.
+            if git cat-file -e "HEAD^1:${dir}/package.json" 2>/dev/null; then
+              parent_version="$(git show "HEAD^1:${dir}/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
             else
               parent_version=""
             fi
@@ -168,24 +170,53 @@ jobs:
               continue
             fi
 
-            # Release merges can deploy out of order now that each builds its
-            # own commit. npm refuses a plain publish of a version below
-            # `latest`, which would stop this loop and strand every package
-            # after it. An older version publishes under a `backport` tag, and
-            # `latest` stays on the newer one.
-            latest="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
-            publish_tag="latest"
-            if [ -n "$latest" ] && LATEST="$latest" VERSION="$version" node -e '
-              const parts = (value) => value.split("-")[0].split(".").map(Number)
-              const [latest, version] = [parts(process.env.LATEST), parts(process.env.VERSION)]
-              const index = latest.findIndex((part, at) => part !== version[at])
-              process.exit(index >= 0 && latest[index] > version[index] ? 0 : 1)
-            '; then
-              publish_tag="backport"
-              echo "::warning::${name}@${latest} is already latest, so ${version} publishes under the '${publish_tag}' tag."
+            # Ask npm what it already has. Only a 404 means "nothing yet"; any
+            # other failure stops the run, because guessing could move `latest`.
+            npm_view() {
+              local out
+              if out="$(npm view "$1" "$2" --json 2>/dev/null)"; then
+                VIEW="$out" node -p 'const value = JSON.parse(process.env.VIEW || "\"\""); typeof value === "string" ? value : ""'
+              elif printf '%s' "$out" | grep -q '"E404"'; then
+                echo ""
+              else
+                echo "::error::npm could not be read for $1 $2, so nothing more is published. Re-run this deploy." >&2
+                return 1
+              fi
+            }
+
+            # The version may be on npm already: a run that published it but
+            # failed to push the tag. Push the tag now, so retries skip it.
+            # Assigned first: a failure inside `[ "$(…)" ]` would not stop the run.
+            published="$(npm_view "${name}@${version}" version)"
+            if [ "$published" = "$version" ]; then
+              git tag "$tag"
+              git push origin "$tag"
+              echo "· ${name}@${version} was already on npm without its tag; tagged ${tag}."
+              continue
             fi
 
-            echo "→ publishing ${name}@${version} (tag ${publish_tag})"
+            # Release merges can deploy out of order now that each builds its
+            # own commit. npm refuses a plain publish of a version below the
+            # highest release, which would stop this loop and strand every
+            # package after it. Such a version publishes under a `backport`
+            # tag, and `latest` stays on the newer one. Every other publish
+            # passes no `--tag`, because an explicit tag turns off npm's own
+            # checks: a prerelease with no tag, and a version below `latest`.
+            publish_args=(--provenance --access public --ignore-scripts)
+            latest="$(npm_view "$name" dist-tags.latest)"
+            if [ -n "$latest" ] && LATEST="$latest" VERSION="$version" node -e '
+              const release = /^(\d+)\.(\d+)\.(\d+)$/
+              const [latest, version] = [process.env.LATEST, process.env.VERSION].map((value) => value.match(release))
+              // A prerelease, or a `latest` that is one, is left to npm.
+              if (!latest || !version) process.exit(1)
+              const index = [1, 2, 3].find((at) => Number(latest[at]) !== Number(version[at]))
+              process.exit(index && Number(latest[index]) > Number(version[index]) ? 0 : 1)
+            '; then
+              publish_args+=(--tag backport)
+              echo "::warning::${name}@${latest} is already latest, so ${version} publishes under the 'backport' tag."
+            fi
+
+            echo "→ publishing ${name}@${version}"
             tarball="$(mktemp -d)/${pkg}.tgz"
             pnpm --filter "$name" pack --out "$tarball"
 
@@ -216,7 +247,7 @@ jobs:
             # otherwise indistinguishable from a missing package, because npm
             # falls back to the placeholder `_authToken` and the PUT returns a
             # bare 404. Grep it for `verbose oidc`.
-            if ! ( cd "$staged/package" && npm publish --provenance --access public --ignore-scripts --tag "$publish_tag" ); then
+            if ! ( cd "$staged/package" && npm publish "${publish_args[@]}" ); then
               echo "::group::npm debug log"
               tail -n 300 "$(ls -t "${HOME}"/.npm/_logs/*-debug-0.log | head -1)" || true
               echo "::endgroup::"
