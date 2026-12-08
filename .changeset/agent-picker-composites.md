@@ -45,9 +45,11 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   descriptor label.
 - **A `<slot>`'s own `aria-label` and `title` no longer name anything.** An
   `aria-labelledby` that points at `<slot aria-label="Slot label">Draft</slot>` now reads
-  `Draft`, the text the slot renders, as Chromium does. A slot with only a `title`, such as
-  `<slot title="Title-only slot"></slot>`, read `Title-only slot` in 2.17 and reads `""`
-  now. To migrate, point `aria-labelledby` at a rendered HTML
+  `Draft`, the text the slot renders, as Chromium does. A slot that is itself the named
+  element, such as `<slot role="button" title="Title-only slot"></slot>`, or a slot a
+  descriptor's `getElement` returns, read `Title-only slot` from its `title` in 2.17 and
+  reads `""` now. A `title`-only slot reached through `aria-labelledby`, or nested in a
+  button, gave `""` in 2.17 too. To migrate, point `aria-labelledby` at a rendered HTML
   label that belongs to the control: a visible `<span>` beside a button, outside it, gives
   the button an empty name, and the same `<span>` inside the button names it.
 - **In a DOM with no layout engine, such as jsdom, names read from the DOM are empty.**
@@ -75,17 +77,29 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   While the panel searches, the button is a `button` entry, as in 4.33. Its portaled panel
   is not under the trigger in the DOM, so 4.33 ignored a plain mark around the trigger.
   What is new:
-  - Under a plain `data-agent-secret` around the trigger, the entry carries `isSecret`. A
-    private picker's entry also carries `isPlaceWithheld` in
-    `query({ within: "Clear search" })`, and a snapshot can show it, even where the label
-    is unique, for a picker under an agent place that is closed and has no name.
+  - Under a plain `data-agent-secret` around the trigger, the entry carries `isSecret`.
+  - Under a plain `data-agent-secret` around the trigger, or a secret `AgentRegion` around
+    the picker, the "Clear search" entry also carries `isPlaceWithheld: true` in
+    `query({ within: "Clear search" })`. Under an agent place that is closed and has no
+    name, a snapshot shows it too, even where the label is unique.
   - Under a plain `data-agent-hidden` around the trigger, or when a `canRead` policy
     denies the picker, the entry is left out.
-- **"Clear search" can blank another control's name.** While a picker's panel, or the whole
-  picker, is hidden, its "Clear search" label joins the hidden phrases. A visible control
+- **"Clear search" can blank another control's name under a plain hidden mark.** While a
+  picker is hidden, its "Clear search" label joins the hidden phrases. A visible control
   whose name contains those words, such as "Clear search" or "Clear search filters", is
-  then named `""`. 4.33 did this too when only the panel was hidden. To migrate, give that
-  other control a distinct `aria-label`.
+  then named `""`. 4.33 did this too when the panel was hidden, or when an
+  `<AgentRegion isHidden>` wrapped the whole picker. What is new: a plain
+  `data-agent-hidden` around the trigger does it too. To migrate, give that other control a
+  distinct `aria-label`.
+- **A composite that holds a private picker is now secret.** A picker's marks now reach
+  the composite it is part of, as every part's do, so a picker under `data-agent-secret`
+  makes the composite secret, whatever its kind. For example, a `link` composite that holds
+  `<div data-agent-secret><Picker value="amber" … /></div>` and then
+  `<TextLink href="#details">` published `value: "#details"` in 4.33; it now publishes
+  `value: "[redacted]"` and `isSecret: true`. The same is true of a `button` composite, a
+  composite with no kind of its own, and a composite nested in another. This is intended:
+  a part's private mark keeps its text out of the composite. To migrate, keep a picker
+  whose value is not private outside the secret mark, or outside the composite.
 
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, each picker is one `singlePicker`
   entry, owned by its caller, with component `Picker` or `CatalogPicker`. It is anchored on
@@ -102,9 +116,10 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   While `CatalogPicker`'s panel searches, its "Clear search" button registers as a `button`
   entry, as in 4.33.0, filed under the picker's entry and under the marks on the picker's
   trigger (see **Breaking changes**); inside a composite, it is one more of the
-  composite's parts, as in 4.33.0. Under a secret `AgentRegion`, or an agent place that
-  closes while the panel stays open, the entry carries `isSecret` or `isShown: false`, as
-  in 4.33.0. Inside an `AgentCompositeScope`, a picker gives its value, choices, label,
+  composite's parts, as in 4.33.0. Under a secret `AgentRegion`, the entry carries
+  `isSecret`, as in 4.33.0, and now `isPlaceWithheld` too (see **Breaking changes**).
+  Under an agent place that closes while the panel stays open, it carries
+  `isShown: false`, as in 4.33.0. Inside an `AgentCompositeScope`, a picker gives its value, choices, label,
   and other fields only where they reach a `singlePicker` entry: when its composite, and
   every composite that one is nested in, has its own kind `singlePicker`. Any other
   composite, such as a `button`, `link`, or `text` one, takes only its marks: a hidden or

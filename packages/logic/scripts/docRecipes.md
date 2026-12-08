@@ -331,9 +331,15 @@ const SectionTabs = ({ label }: { label: string }) => {
 
 ## useBuiltAgentEntryInComposite
 
-Register one control as `useBuiltAgentEntry` does, with a builder that is given the `AgentCompositeScope` the entry is part of, or `null`. Call `getKind()` on it from a descriptor callback or getter, to choose what the part gives the composite. `outer` is the composite that one is part of, or `null`. `useBuiltAgentEntry` calls its builder with no argument.
+Register one control as `useBuiltAgentEntry` does, with a builder that is given the `AgentCompositeScope` the entry is part of, or `null`. Call `getKind()` on it from a descriptor callback or getter, to choose what the part gives the composite. `outer` is the composite that one is part of, or `null`. Only the outermost composite registers an entry, and a nested one gives its fields to the one around it, so check every composite up to the entry, through `outer`. `useBuiltAgentEntry` calls its builder with no argument.
 
 ```tsx
+import type { AgentComposite } from "@charcuterie/logic/agent/react"
+
+// Every composite up to the entry takes a single value.
+const getIsValueTaken = (level: AgentComposite | null): boolean =>
+  level === null || (level.getKind() === "singlePicker" && getIsValueTaken(level.outer))
+
 const RegionPicker = ({ value }: { value: string }) => {
   useBuiltAgentEntryInComposite((composite) => ({
     component: "RegionPicker",
@@ -341,9 +347,7 @@ const RegionPicker = ({ value }: { value: string }) => {
     label: "Region",
     ownership: "caller",
     get read() {
-      return composite === null || composite.getKind() === "singlePicker"
-        ? () => value
-        : undefined
+      return getIsValueTaken(composite) ? () => value : undefined
     },
   }))
   return <button type="button">{value}</button>

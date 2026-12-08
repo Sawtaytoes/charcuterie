@@ -165,7 +165,8 @@ export const useBuiltAgentEntryNode = (
 /**
  * `useBuiltAgentEntry`, whose builder is given the composite its entry
  * contributes to, or `null`, so a part can choose what it gives:
- * `Picker` gives its value only to a composite whose kind takes it.
+ * `Picker` gives its value only when every composite up to the entry,
+ * through `outer`, has a kind that takes it.
  */
 export const useBuiltAgentEntryInComposite = (
   build: AgentEntryBuilder,

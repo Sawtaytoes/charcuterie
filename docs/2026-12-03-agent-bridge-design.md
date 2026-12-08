@@ -2343,9 +2343,9 @@ registers nothing.
 
    | Screen | Phase 5b (`4af15c5`) | Phase 5c | Over phase 5b |
    | --- | --- | --- | --- |
-   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,161 bytes, 100,701 gzip | +761 gzip |
-   | Controls | 247,923 bytes, 77,324 gzip | 248,018 bytes, 77,361 gzip | +37 gzip |
-   | Pickers | 308,585 bytes, 98,229 gzip | 311,661 bytes, 99,357 gzip | +1,128 gzip |
+   | Settings (two `Picker`s) | 317,193 bytes, 99,940 gzip | 319,575 bytes, 100,874 gzip | +934 gzip |
+   | Controls | 247,923 bytes, 77,324 gzip | 248,074 bytes, 77,385 gzip | +61 gzip |
+   | Pickers | 308,585 bytes, 98,229 gzip | 312,064 bytes, 99,565 gzip | +1,336 gzip |
 
    The cost is the pickers' builder and link, which ship with the component, and the name
    helpers they import. The first review's fixes added 116 gzip to settings, 18 to
@@ -2354,7 +2354,10 @@ registers nothing.
    order and the other fixes are the rest. The second review's fixes added 71 gzip to
    settings and 94 to pickers, and none to controls; the third review's took 4 from settings
    and 23 from pickers. The fourth review's, the engine's `excluding` option and the
-   tracked check mark, added 6 to settings, 11 to controls, and 35 to pickers. A one-off read of 500 closed pickers inside a provider took a median
+   tracked check mark, added 6 to settings, 11 to controls, and 35 to pickers. The phase 5c
+   column was measured again at the twenty-fourth review; the reviews after the fourth,
+   the composite rule, the clear button's place, and the builder hooks among them, added
+   173 gzip to settings, 24 to controls, and 208 to pickers. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
 6. **Tests.**
