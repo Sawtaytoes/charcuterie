@@ -29,6 +29,7 @@ import {
   SwappedModals,
   ThreeStackedModals,
   TwoLayersCloseTogether,
+  UnstackedModals,
 } from "./overlayReturnFocus.storyHelpers.tsx"
 
 /**
@@ -882,6 +883,72 @@ test("a modal opened from an SVG link in the modal under it returns focus to tha
 
   expect(detailsLink).toHaveFocus()
 })
+
+for (const { isNested, isRemoved, name } of [
+  {
+    isNested: false,
+    isRemoved: false,
+    name: "side by side",
+  },
+  { isNested: true, isRemoved: false, name: "nested" },
+  {
+    isNested: false,
+    isRemoved: true,
+    name: "side by side, removed on close",
+  },
+  {
+    isNested: true,
+    isRemoved: true,
+    name: "nested, removed on close",
+  },
+]) {
+  test(`without a stack provider, closing the second of two modals returns focus to its opener in the first (${name})`, async () => {
+    mount(
+      <UnstackedModals
+        isNested={isNested}
+        isRemoved={isRemoved}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Open list")).toBeDefined()
+    })
+
+    await userEvent.click(getButton("Open list"))
+
+    await waitFor(() => {
+      expect(getButton("First in list")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Rename"))
+
+    await waitFor(() => {
+      expect(getButton("Cancel")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Cancel"))
+
+    await waitFor(() => {
+      expect(getButton("Rename")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    expect(getButton("Rename")).toHaveFocus()
+
+    await userEvent.click(getButton("Rename"))
+
+    await waitFor(() => {
+      expect(getButton("Cancel")).toHaveFocus()
+    })
+
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() => {
+      expect(getButton("Rename")).toHaveFocus()
+    })
+  })
+}
 
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)

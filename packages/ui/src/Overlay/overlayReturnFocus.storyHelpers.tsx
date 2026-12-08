@@ -1148,6 +1148,84 @@ export const DetailsFromChartLink = (): ReactNode => {
 }
 
 /**
+ * Two modals open together with no `OverlayStackProvider`, as an app
+ * that never stacks on purpose renders them: a list whose "Rename"
+ * opens an editor. The editor's Cancel closes it.
+ *
+ * `isNested` renders the editor inside the list's content rather than
+ * beside it. `isRemoved` renders the editor only while it is open, so
+ * Cancel removes it from the page rather than closing it.
+ */
+export const UnstackedModals = ({
+  isNested = false,
+  isRemoved = false,
+}: {
+  isNested?: boolean
+  isRemoved?: boolean
+}): ReactNode => {
+  const [isListVisible, setIsListVisible] = useState(false)
+
+  const [isEditorVisible, setIsEditorVisible] =
+    useState(false)
+
+  const editor =
+    isRemoved && !isEditorVisible ? null : (
+      <Modal
+        aria-label="Editor"
+        isVisible={isEditorVisible}
+        onClose={() => {
+          setIsEditorVisible(false)
+        }}
+      >
+        <button
+          onClick={() => {
+            setIsEditorVisible(false)
+          }}
+          type="button"
+        >
+          Cancel
+        </button>
+      </Modal>
+    )
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          setIsListVisible(true)
+        }}
+        type="button"
+      >
+        Open list
+      </button>
+
+      <Modal
+        aria-label="List"
+        isVisible={isListVisible}
+        onClose={() => {
+          setIsListVisible(false)
+        }}
+      >
+        <button type="button">First in list</button>
+
+        <button
+          onClick={() => {
+            setIsEditorVisible(true)
+          }}
+          type="button"
+        >
+          Rename
+        </button>
+
+        {isNested ? editor : null}
+      </Modal>
+
+      {isNested ? null : editor}
+    </>
+  )
+}
+
+/**
  * A modal opened from a button in a popover that is open inside
  * another modal. The popover is portalled, so its button is outside
  * the outer modal's panel in the page, though the outer modal owns it.

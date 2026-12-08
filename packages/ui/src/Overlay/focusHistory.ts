@@ -397,17 +397,21 @@ export const findReturnFocusTarget = ({
 
 /**
  * The closing panel's own check, once React has finished the commit.
- * If focus is lost and no other overlay panel is open and shown, it
- * sends focus to the page:
- * the element that opened the panel, or else the most recently focused
- * element that is not a text field. Each is tried in turn until one
- * takes focus, so an opener that can no longer hold focus, such as a
- * link whose `href` was removed, does not end the search.
+ * If focus is lost, it sends focus back: to the element that opened
+ * the panel, or else to the most recently focused element that is not
+ * a text field. Each is tried in turn until one takes focus, so an
+ * opener that can no longer hold focus, such as a link whose `href`
+ * was removed, does not end the search.
  *
- * When another panel is open, it takes focus itself: a panel left on
- * the stack does (`focusInsidePanel`), and a panel that opened in the
- * same update moves focus to its initial focus. The document is read
- * rather than the stack, because the stack can be a commit behind it.
+ * When no other overlay panel is open and shown, those elements are on
+ * the page. When others are, only elements inside them, or inside a
+ * popover one of them opened, are tried: modals open together without
+ * an `OverlayStackProvider`, where the other panel never takes focus
+ * itself. Focus is otherwise left for the other panel to take: a panel
+ * left on a stack does (`focusInsidePanel`), and a panel that opened
+ * in the same update moves focus to its initial focus. The document is
+ * read rather than the stack, because there may be no stack, and a
+ * stack can be a commit behind the page.
  */
 export const restoreLostFocus = ({
   opener,
@@ -421,23 +425,32 @@ export const restoreLostFocus = ({
   if (
     opener === null ||
     opener === opener.ownerDocument.body ||
-    !isFocusLost(opener.ownerDocument) ||
-    [
-      ...opener.ownerDocument.querySelectorAll<HTMLElement>(
-        "[data-overlay-panel]",
-      ),
-    ].some(
-      (element) =>
-        element !== panel &&
-        isOpenPanel(element) &&
-        // A panel kept in the page but not shown, such as one under
-        // `display: none`, cannot take focus.
-        (typeof element.checkVisibility !== "function" ||
-          element.checkVisibility()),
-    )
+    !isFocusLost(opener.ownerDocument)
   ) {
     return
   }
+
+  const otherScopes = [
+    ...opener.ownerDocument.querySelectorAll<HTMLElement>(
+      "[data-overlay-panel]",
+    ),
+  ]
+    .filter(
+      (element) =>
+        element !== panel &&
+        isOpenPanel(element) &&
+        // A panel kept in the page but not shown, under
+        // `display: none` or `visibility: hidden`, cannot take focus.
+        (typeof element.checkVisibility !== "function" ||
+          element.checkVisibility({
+            visibilityProperty: true,
+          })),
+    )
+    .map(getPanelScope)
+
+  const isAllowed = (element: FocusTarget) =>
+    otherScopes.length === 0 ||
+    otherScopes.some((scope) => scope.contains(element))
 
   const recent = history
     .map((entry) => entry.deref())
@@ -446,11 +459,14 @@ export const restoreLostFocus = ({
       (element): element is FocusTarget =>
         element !== opener &&
         isReturnable(element, panel) &&
-        !isTextEntry(element),
+        !isTextEntry(element) &&
+        isAllowed(element),
     )
 
   focusFirstThatTakes(opener.ownerDocument, [
-    isReturnable(opener, panel) ? opener : null,
+    isReturnable(opener, panel) && isAllowed(opener)
+      ? opener
+      : null,
     ...recent,
   ])
 }
