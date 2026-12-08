@@ -19,8 +19,9 @@
  * `<story id>__<scheme>.png` at the top level, exactly as before.
  *
  * Determinism is the whole game for VRT flake: fixed viewport and scale,
- * reduced motion, animations, transitions and the caret frozen, the network
- * idle and `document.fonts.ready` awaited so the real face is painted.
+ * reduced motion, animations, transitions and the caret frozen, the story's
+ * play function finished, the network idle and `document.fonts.ready`
+ * awaited so the real face is painted.
  *
  * That last one bounds the PAINT, not its consequences. A face loaded with
  * `font-display: swap` lets a component lay out in the fallback, measure
@@ -72,6 +73,7 @@ import {
   readAvailableSharedMemory,
 } from "./sharedMemory.js"
 import { drainShots } from "./shotPool.js"
+import { waitForStoryRender } from "./storyRenderPhase.js"
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -364,6 +366,18 @@ export const captureStorybooks = async (argv, env) => {
       undefined,
       { timeout: 15_000 },
     )
+
+    // Storybook runs a story's play function after the root has children,
+    // and a play can wait seconds for data a mock answers inside the page,
+    // where the network wait below cannot see it. Shoot the state the play
+    // ends in, never one partway through it. See `storyRenderPhase.js`.
+    const storyRender = await waitForStoryRender({ page })
+
+    if (!storyRender.isSettled) {
+      console.warn(
+        `[vrt] ${shot.fileName}: the story was still "${storyRender.phase ?? "unknown"}" when the wait for its play function ended; shooting it as it is.`,
+      )
+    }
 
     await page.evaluate(() => document.fonts.ready)
 

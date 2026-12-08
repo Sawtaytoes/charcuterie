@@ -298,6 +298,16 @@ when the Storybook has one. With no prefix this is byte-for-byte the naming of
 `packages/docs/scripts/vrtCapture.mjs`. A `captureCommand` chooses its own names; keep them
 stable, since a renamed file is a deleted shot plus a new one.
 
+### When the shot is taken
+
+The capture shoots a story once its root has children, its play function is over, the network
+is idle, its fonts have loaded, and 400 ms have passed. "Over" is Storybook's own record of the
+story's lifecycle, `__STORYBOOK_PREVIEW__.currentRender.phase`, reaching `finished`, `errored`,
+or `aborted`. Without that wait a play that waits for data a mock answers inside the page was
+shot partway through: the network wait cannot see an in-page mock, and a busy runner outlasts
+the 400 ms. A play still running after 30 s is shot as it is, with a warning that names the
+story and the phase it was in (`src/vrt/storyRenderPhase.js`).
+
 ### Running it locally
 
 Newer revisions of a pull request cancel superseded shared VRT runs. Main and

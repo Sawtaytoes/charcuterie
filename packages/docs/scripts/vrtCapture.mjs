@@ -63,6 +63,7 @@ import {
   readAvailableSharedMemory,
 } from "@charcuterie/ci/vrt/sharedMemory.js"
 import { drainShots } from "@charcuterie/ci/vrt/shotPool.js"
+import { waitForStoryRender } from "@charcuterie/ci/vrt/storyRenderPhase.js"
 import { FREEZE_MOTION_CSS } from "@charcuterie/storybook-config/testing"
 
 import { chromium } from "playwright"
@@ -248,6 +249,18 @@ const capture = async (
     undefined,
     { timeout: 15_000 },
   )
+
+  // Shoot the state a story's play function ends in, never one partway
+  // through it: Storybook starts the play after the root has children.
+  // The shared capture waits the same way; see
+  // `@charcuterie/ci/vrt/storyRenderPhase.js`.
+  const storyRender = await waitForStoryRender({ page })
+
+  if (!storyRender.isSettled) {
+    console.warn(
+      `[vrt] ${fileName}: the story was still "${storyRender.phase ?? "unknown"}" when the wait for its play function ended; shooting it as it is.`,
+    )
+  }
 
   await page.evaluate(() => document.fonts.ready)
 
