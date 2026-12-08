@@ -199,9 +199,10 @@ export type FieldProps = ForwardedControlProps &
  * renders for them, and its `<label>` is the control's own label. A
  * password field, or a secret `autocomplete`, is secret, so it reports
  * that it has an error and never the error's text. Around any other
- * child, such as a `Picker`, a `Field` registers nothing, and a
- * `Picker` does not register itself yet either. Outside a provider,
- * none of this runs.
+ * child, a `Field` registers nothing. A child that registers its own
+ * entry, such as a `Picker` or a `CatalogPicker`, gets the field's
+ * description and error for it, by the element its ref reaches.
+ * Outside a provider, none of this runs.
  */
 export const Field = ({
   children,
@@ -255,6 +256,9 @@ export const Field = ({
     "Field",
     children,
     receivedSlotProps,
+    // A child that registers its own entry, such as a `Picker`, reads
+    // the description and the error, when there are any.
+    description !== undefined || error !== undefined,
   )
 
   const clonedControl = useClonedChild(

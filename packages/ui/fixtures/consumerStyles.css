@@ -1,0 +1,12 @@
+/*
+ * A consumer's stylesheet, as `BuildingAnApp.mdx` documents it, with
+ * Tailwind's own detection off, so it scans only this package's packed
+ * `dist`, as an app's `@source` line points it there. Outside `src`, so
+ * the package does not ship it. `ListboxOption.consumer.test.tsx`
+ * renders the packed build under it.
+ */
+@import "tailwindcss" source(none);
+@import "@charcuterie/tokens/theme.css";
+@import "../dist/styles.css";
+
+@source "../dist";

@@ -85,31 +85,45 @@ export const Button = (props: ButtonProps): ReactNode =>
  * The `<button>` `Button` renders, registered for the agent bridge
  * under `component`. `IconButton` calls it too, so an icon button is
  * one `IconButton` entry on one element, and no wrapper renders
- * between the two. A `null` `kind` registers nothing: `Picker`'s and
- * `CatalogPicker`'s triggers, whose names hold the chosen value, which
- * only their composite may report (phase 5c of the agent bridge).
+ * between the two. A `null` `kind` registers nothing.
  */
 export const useButtonElement = (
-  {
-    appearance = "solid",
-    children,
-    className,
-    iconEnd,
-    iconStart,
-    intent = "accent",
-    isDisabled = false,
-    isFullWidth = false,
-    isLoading = false,
-    loadingLabel = "Loading…",
-    ref,
-    size = "md",
-    sizing = "control",
-    type = "button",
-    ...buttonProps
-  }: ButtonProps,
+  props: ButtonProps,
   component: string,
   kind: "button" | null = "button",
-): ReactNode => (
+): ReactNode =>
+  renderButtonElement({
+    ...props,
+    ref: useAgentControl(props.ref, component, kind),
+  })
+
+/**
+ * **Internal** to `Picker` and `CatalogPicker`: not part of the public
+ * API, though the package ships every source file.
+ *
+ * The same `<button>`, with no hook and no registration: `ref` reaches
+ * it unchanged. For a trigger whose control registers as a whole, such
+ * as `Picker`'s and `CatalogPicker`'s, whose names hold the chosen
+ * value, which only the picker may report to an agent, under its choice
+ * policy. The picker calls the seam's hook itself, once a render, so a
+ * page with no provider does the same work as with the trigger's.
+ */
+export const renderButtonElement = ({
+  appearance = "solid",
+  children,
+  className,
+  iconEnd,
+  iconStart,
+  intent = "accent",
+  isDisabled = false,
+  isFullWidth = false,
+  isLoading = false,
+  loadingLabel = "Loading…",
+  size = "md",
+  sizing = "control",
+  type = "button",
+  ...buttonProps
+}: ButtonProps): ReactNode => (
   <button
     {...buttonProps}
     aria-busy={isLoading || undefined}
@@ -123,7 +137,6 @@ export const useButtonElement = (
       sizing,
     })}
     disabled={isDisabled || isLoading}
-    ref={useAgentControl(ref, component, kind)}
     type={type}
   >
     {isLoading ? (

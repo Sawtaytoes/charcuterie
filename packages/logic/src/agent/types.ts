@@ -148,6 +148,9 @@ export type AgentRegionDescriptor = {
    * the region. A stale list is worse than a throw. A root it leaves
    * out is read as if it were not there, so the nodes its slots hide
    * read as shown, and the entries under them can be read.
+   *
+   * A read cannot see a closed root that one of its own callbacks
+   * attaches; callbacks must not attach shadow roots.
    */
   getShadowRoots?: () => readonly ShadowRoot[]
 }

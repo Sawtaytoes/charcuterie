@@ -4,6 +4,7 @@ import type {
   AgentEntryDescriptor,
   AgentNode,
 } from "../types.ts"
+import type { AgentComposite } from "./AgentScopeContext.ts"
 import {
   AgentScopeContext,
   readProvidedSeam,
@@ -21,9 +22,11 @@ import {
  * kept by the provided seam: no hook of its own. Returns the node, or,
  * inside a composite, the node the composite gives its parts' places.
  *
- * With `isBuilt`, `input` is a function that builds the descriptor,
- * called once a render inside a provider and never outside one. A
- * descriptor is never called, even one that is a function.
+ * With `build`, `input` is a function that builds the descriptor,
+ * called once a render inside a provider and never outside one: with
+ * no argument for `"plain"`, and with the enclosing composite, or
+ * `null`, for `"composite"`. A descriptor is never called, even one
+ * that is a function.
  *
  * Outside a provider (`scope` is `null`), it calls a context read, a
  * ref, and two layout effects, and does nothing else: the work a
@@ -33,16 +36,23 @@ import {
 const useEntryRegistration = (
   input:
     | AgentEntryDescriptor
-    | (() => AgentEntryDescriptor),
+    | (() => AgentEntryDescriptor)
+    | AgentEntryBuilder,
   isNodeKept: boolean,
-  isBuilt: boolean,
+  build: "composite" | "none" | "plain",
 ): AgentNode | null => {
   const scope = useContext(AgentScopeContext)
 
+  // A plain builder is called with no argument, as in 2.17.0, so its
+  // `arguments` and its defaulted parameters see what they did.
   const descriptor = (
-    scope && isBuilt
+    scope && build === "plain"
       ? (input as () => AgentEntryDescriptor)()
-      : input
+      : scope && build === "composite"
+        ? (input as AgentEntryBuilder)(
+            scope.composite?.view ?? null,
+          )
+        : input
   ) as AgentEntryDescriptor
 
   // Also this component's identity as a composite's part, for its
@@ -99,7 +109,7 @@ const useEntryRegistration = (
 export const useAgentEntry = (
   descriptor: AgentEntryDescriptor,
 ): void => {
-  useEntryRegistration(descriptor, false, false)
+  useEntryRegistration(descriptor, false, "none")
 }
 
 /**
@@ -121,22 +131,54 @@ export const useAgentEntry = (
 export const useAgentEntryNode = (
   descriptor: AgentEntryDescriptor,
 ): AgentNode | null =>
-  useEntryRegistration(descriptor, true, false)
+  useEntryRegistration(descriptor, true, "none")
+
+/**
+ * A function that builds a descriptor, for
+ * `useBuiltAgentEntryInComposite`. It is given the
+ * `AgentCompositeScope` its entry contributes to, or `null` when the
+ * entry registers on its own.
+ */
+export type AgentEntryBuilder = (
+  composite: AgentComposite | null,
+) => AgentEntryDescriptor
 
 /**
  * `useAgentEntry`, with a function that builds the descriptor in
  * place of the descriptor. Inside a provider, it is called once a
- * render; outside one, never, so a component that renders outside a
- * provider builds no descriptor and none of its callbacks.
+ * render, with no argument; outside one, never, so a component that
+ * renders outside a provider builds no descriptor and none of its
+ * callbacks.
  */
 export const useBuiltAgentEntry = (
   build: () => AgentEntryDescriptor,
 ): void => {
-  useEntryRegistration(build, false, true)
+  useEntryRegistration(build, false, "plain")
 }
 
 /** `useAgentEntryNode`, with a builder: see `useBuiltAgentEntry`. */
 export const useBuiltAgentEntryNode = (
   build: () => AgentEntryDescriptor,
 ): AgentNode | null =>
-  useEntryRegistration(build, true, true)
+  useEntryRegistration(build, true, "plain")
+
+/**
+ * `useBuiltAgentEntry`, whose builder is given the composite its entry
+ * contributes to, or `null`, so a part can choose what it gives:
+ * `Picker` gives its value only when every composite up to the entry,
+ * through `outer`, has a kind that takes it.
+ */
+export const useBuiltAgentEntryInComposite = (
+  build: AgentEntryBuilder,
+): void => {
+  useEntryRegistration(build, false, "composite")
+}
+
+/**
+ * `useBuiltAgentEntryNode`, whose builder is given the composite: see
+ * `useBuiltAgentEntryInComposite`.
+ */
+export const useBuiltAgentEntryNodeInComposite = (
+  build: AgentEntryBuilder,
+): AgentNode | null =>
+  useEntryRegistration(build, true, "composite")
