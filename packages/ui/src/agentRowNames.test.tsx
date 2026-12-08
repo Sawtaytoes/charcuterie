@@ -1,9 +1,10 @@
 /**
  * A stock list's row name is held to a place label's rules. Each of
  * `DataTable`, `GroupedList`, `Board`, and `ReorderList` checks its
- * rows' names: a name that spells text the page keeps private is left
- * out of `row`, and the row's entries say `isRowWithheld: true`, as a
- * place with the same label says `isPlaceWithheld: true`. An app's own
+ * rows' names: a name that spells private text a control's name left
+ * out in the same read is left out of `row`, and the row's entries say
+ * `isRowWithheld: true`, as a place with the same label says
+ * `isPlaceWithheld: true`. An app's own
  * `AgentRowScope` without `isLabelChecked` keeps 3.0.0's behavior.
  */
 
@@ -117,7 +118,7 @@ const LISTS: readonly {
 ]
 
 test.each(LISTS)(
-  "$name withholds a row name that spells text the page keeps private, as a place label is withheld",
+  "$name withholds a row name that spells text a control's name left out as private, as a place label is withheld",
   async ({ list }) => {
     const page = await renderForAgent(
       <AgentPlaceScope label="Sam Rivera">

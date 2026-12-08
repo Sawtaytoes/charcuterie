@@ -2698,11 +2698,12 @@ decision.
    registers are unchanged; its props gain only the optional `isLabelChecked` of item 2.
    As with `AgentOwnedPlaceScope`, adding or removing a provider above a mounted row now
    remounts the row's children, which follows the rule that the provider is present from
-   the first render.
+   the first render. The four lists wrap each row in one inside a provider, so the same
+   change above a mounted list remounts every row, with its focus and cell state.
    `useAgentRegistry` moved to its own module, so a list can ask whether a provider is
-   there without the provider's code; its type is unchanged. `providerOnlyCode.test.ts` adds both to what a
-   component reaches, and `optOutEffects.browser.test.ts` checks that each reads one
-   context and runs no effect outside a provider.
+   there without the provider's code; its type is unchanged. `providerOnlyCode.test.ts`
+   adds both to what a component reaches, and `optOutEffects.browser.test.ts` checks that
+   each reads one context and runs no effect outside a provider.
 4. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after
    `pnpm build`, at `master` (`d13c6a1`, which has the same packages as `25db8ed`) and at
    this branch.

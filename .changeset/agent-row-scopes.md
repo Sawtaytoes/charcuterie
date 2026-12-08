@@ -29,9 +29,8 @@ The agent bridge reads the rows of `DataTable`, `GroupedList`, `Board`, and `Reo
 - `@charcuterie/logic`: `AgentRowScope` and `AgentRowDescriptor` take a new optional
   `isLabelChecked`. With it, a row name that spells private text a control's name left
   out in the same read is withheld as a place's label is, and the snapshot entry gets a
-  new optional `isRowWithheld: true`. `canRead` still sees the
-  page's own name. A row without the flag reads as in 3.0.0; the next major checks every
-  row.
+  new optional `isRowWithheld: true`. `canRead` still sees the page's own name. A row
+  without the flag reads as in 3.0.0; the next major checks every row.
 - `@charcuterie/logic`: `AgentRowScope` now brings its work through the provider, as
   `AgentOwnedPlaceScope` does. Outside a provider, it reads one context and renders its
   children. Inside one, it registers the row as before. A page with no provider therefore
@@ -39,4 +38,6 @@ The agent bridge reads the rows of `DataTable`, `GroupedList`, `Board`, and `Reo
   own, so a component can ask whether a provider is there without loading the provider.
   Its type and `AgentRowScope`'s return type are unchanged. As with
   `AgentOwnedPlaceScope`, adding or removing a provider above a mounted `AgentRowScope`
-  now remounts its children, so mount the provider from the first render.
+  now remounts its children. The four lists wrap each row in one inside a provider, so
+  adding or removing a provider above a mounted list remounts every row, with its focus
+  and cell state. Render the provider from the first render.

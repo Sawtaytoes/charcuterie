@@ -292,8 +292,10 @@ export type AgentSnapshotEntry = {
   isReadOnly?: true
   /**
    * The row's name spelled private text that a control's name left out
-   * in the same read, so `row` is left out. Only for a row that checks its name: see
-   * `AgentRowDescriptor.isLabelChecked`. Never set together with `row`.
+   * in the same read, or text the read's guard holds back, such as a
+   * hidden entry's name, so `row` is left out. Only for a row that
+   * checks its name: see `AgentRowDescriptor.isLabelChecked`. Never set
+   * together with `row`.
    */
   isRowWithheld?: true
   isSecret?: true

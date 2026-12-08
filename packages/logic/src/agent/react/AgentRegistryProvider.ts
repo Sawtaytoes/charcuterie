@@ -51,7 +51,8 @@ export type AgentRegistryProviderProps = {
  * Render it from the first render. Adding or removing it above a
  * component that is already mounted remounts the content that
  * component's agent places own, such as a `Tabs` panel or an
- * `Accordion` section.
+ * `Accordion` section, and each row an `AgentRowScope` wraps, such as
+ * every row of a `DataTable`, with its focus and cell state.
  */
 export const AgentRegistryProvider = ({
   children,

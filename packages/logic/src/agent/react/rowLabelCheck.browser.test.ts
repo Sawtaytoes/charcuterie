@@ -1,10 +1,10 @@
 /**
  * A row that checks its name: `AgentRowScope`'s `isLabelChecked`
- * holds `rowLabel` to a place label's rules. A name that spells text
- * the page keeps private is left out of `row` in every output, and
- * the entry says `isRowWithheld: true`. `canRead` still sees the
- * page's own name, as it sees a withheld place's. A row that does not
- * check its name keeps 3.0.0's behavior.
+ * holds `rowLabel` to a place label's rules. A name that spells
+ * private text a control's name left out in the same read is left out
+ * of `row` in every output, and the entry says `isRowWithheld: true`.
+ * `canRead` still sees the page's own name, as it sees a withheld
+ * place's. A row that does not check its name keeps 3.0.0's behavior.
  */
 
 import type { ReactNode } from "react"
@@ -115,7 +115,7 @@ const readRemove = (registry: AgentRegistry) => {
   }
 }
 
-test("a row that checks its name withholds a name the page keeps private, and says so", async () => {
+test("a row that checks its name withholds a name a control's name left out as private, and says so", async () => {
   const page = await mount(row("Sam Rivera", true))
 
   const { context, entry, json } = readRemove(page.registry)
