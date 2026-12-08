@@ -165,11 +165,11 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "phase",
   },
   "ColorPicker/ColorPicker.tsx": {
-    note: "Its value is a colour, which no kind holds, and its panel is a popover (phase 8). Needs design.",
+    note: "Its value is a color, which no kind holds, and its panel is a popover (phase 8). Needs design.",
     reason: "unscheduled",
   },
   "ColorPicker/ColorPickerCustomPanel.tsx": {
-    note: "The custom-colour inputs inside ColorPicker's panel, which registers nothing yet.",
+    note: "The custom-color inputs inside ColorPicker's panel, which registers nothing yet.",
     reason: "unscheduled",
   },
   "Combobox/Combobox.tsx": {

@@ -639,11 +639,21 @@ export const readSourceRule = ({
 
     const file = declaration.node.getSourceFile()
 
+    /** Where a node starts, for a message. */
     const describe = (node: ts.Node) =>
-      `${node.getText(file).split("\n")[0]?.slice(0, 60)} (line ${
+      `(${declaration.module}:${
         file.getLineAndCharacterOfPosition(node.getStart())
           .line + 1
       })`
+
+    /** A tag's own text, such as `LinkElement`, for a message. */
+    const describeTag = (at: ts.Node) =>
+      ts.isJsxOpeningElement(at) ||
+      ts.isJsxSelfClosingElement(at)
+        ? `<${at.tagName.getText(file)}>`
+        : ts.isCallExpression(at)
+          ? `createElement(${at.arguments[0]?.getText(file) ?? ""})`
+          : at.getText(file)
 
     /** A tag or `createElement` argument whose value is a tag name, or a component. */
     const readTag = (tag: ts.Node, at: ts.Node) => {
@@ -765,7 +775,7 @@ export const readSourceRule = ({
           facts.edges.push({ isRender: true, target: key })
         } else {
           facts.controls.add(
-            `an unknown tag ${describe(at)}, typed ${checker.typeToString(member)}`,
+            `an unknown tag ${describeTag(at)} ${describe(at)}, typed ${checker.typeToString(member)}`,
           )
         }
       }
@@ -807,7 +817,7 @@ export const readSourceRule = ({
         !externalNonControls.has(`${from}#${name}`)
       ) {
         facts.controls.add(
-          `<${name}> from ${from}, which the check cannot read (${describe(identifier)})`,
+          `<${name}> from ${from}, which the check cannot read ${describe(identifier)}`,
         )
       }
     }
