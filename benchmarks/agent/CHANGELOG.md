@@ -1,5 +1,13 @@
 # @charcuterie/agent-benchmark
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [95125c1]
+- Updated dependencies [5ac021f]
+  - @charcuterie/ui@5.0.1
+
 ## 0.0.6
 
 ### Patch Changes
