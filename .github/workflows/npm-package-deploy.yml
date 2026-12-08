@@ -52,9 +52,14 @@ jobs:
       # not enough, because npm's provenance records the run's `GITHUB_SHA`
       # and nothing can change that: the package would be signed as built from
       # the later commit. So the run builds `GITHUB_SHA` and refuses when that
-      # is not the commit to publish. Depth 2 gives the guard below the
+      # is not the commit to publish. Depth 2 gives the guards below the
       # parent commit.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
       - name: Confirm the run's commit is the one to publish
+        id: guard
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SHA: ${{ inputs.sha }}
@@ -68,20 +73,49 @@ jobs:
               echo "::error::sha must be a full 40-character lowercase commit SHA; the input had ${#INPUT_SHA} characters."
               exit 1
             fi
-            target="$INPUT_SHA"
-          else
-            target="$TESTED_SHA"
+            if [ "$INPUT_SHA" != "$GITHUB_SHA" ]; then
+              echo "::error::This run was started on a ref at ${GITHUB_SHA}, not at sha=${INPUT_SHA}. Start it on a branch that points at ${INPUT_SHA} (AGENTS.md, release section)."
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          if [ "$target" != "$GITHUB_SHA" ]; then
-            echo "::error::This run is on ${GITHUB_SHA}, but the commit to publish is ${target}. Master moved while CI ran, and npm's provenance can name only the run's own commit, so nothing is published. If ${target} is a release merge, publish it by hand: point a branch at it, start this workflow on that branch with sha=${target}, then delete the branch (AGENTS.md, release section)."
-            exit 1
+
+          if [ "$TESTED_SHA" = "$GITHUB_SHA" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
+
+          # Master moved while CI ran, so this run is on a later commit than
+          # the one CI tested, and it cannot publish the tested one. That is
+          # routine for a commit that sets no version, which then has nothing
+          # to publish; only a release merge that lost the race fails, so it
+          # stands out.
+          git fetch --quiet --depth=2 origin "$TESTED_SHA"
+          set_versions=""
+          for dir in packages/*/; do
+            file="${dir}package.json"
+            git cat-file -e "${TESTED_SHA}:${file}" 2>/dev/null || continue
+            version="$(git show "${TESTED_SHA}:${file}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            if git cat-file -e "${TESTED_SHA}^1:${file}" 2>/dev/null; then
+              parent="$(git show "${TESTED_SHA}^1:${file}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            else
+              parent=""
+            fi
+            if [ -n "$version" ] && [ "$version" != "$parent" ]; then
+              set_versions="${set_versions} ${file}@${version}"
+            fi
+          done
+          if [ -z "$set_versions" ]; then
+            echo "::notice::CI tested ${TESTED_SHA}, which sets no package version, and master has moved on to ${GITHUB_SHA}. Nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::CI tested ${TESTED_SHA}, which sets${set_versions}, but master moved on to ${GITHUB_SHA} while CI ran. npm's provenance can name only this run's commit, so nothing is published. Publish ${TESTED_SHA} by hand from a branch that points at it (AGENTS.md, release section)."
+          exit 1
       # Nothing that is not on master is built here, whichever path chose it.
       - name: Confirm the commit is on master
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,11 +128,13 @@ jobs:
             *) echo "::error::${sha} is not on master (compare status: ${status}). Refusing to publish."; exit 1 ;;
           esac
       - uses: actions/setup-node@v6
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         with:
           node-version: 26
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false # never cache in release builds
       - name: Install the pinned native pnpm CLI
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         run: |
           npm install --global --force --allow-scripts=pnpm pnpm@12.9.1
           pnpm_bin="$(npm prefix --global)/bin"
@@ -107,9 +143,11 @@ jobs:
           hash -r
           test "$(pnpm --version)" = 12.9.1
       - run: pnpm install --frozen-lockfile --store-dir "$HOME/.cache/pnpm/store"
+        if: ${{ steps.guard.outputs.publish == 'true' }}
       # dist is generated, not committed — build the whole graph topologically
       # so every package's dist and its siblings' dist exist before publish.
       - run: pnpm build
+        if: ${{ steps.guard.outputs.publish == 'true' }}
 
       # Publish each public package only when its version was bumped this push —
       # i.e. when no `<pkg>-v<version>` tag exists yet. Bumping is done by merging
@@ -123,6 +161,7 @@ jobs:
       # OIDC trusted publishing + provenance. Verified: npm pack leaves
       # `workspace:*` verbatim; pnpm pack rewrites it to the sibling's version.
       - name: Publish bumped packages
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -160,7 +199,7 @@ jobs:
                 const value = JSON.parse(process.env.VIEW || "\"\"")
                 const single = Array.isArray(value) && value.length === 1 ? value[0] : value
                 if (typeof single !== "string") {
-                  console.error("::error::npm answered with an unexpected value: " + process.env.VIEW)
+                  console.error("::error::npm answered with an unexpected value: " + JSON.stringify(value))
                   process.exit(1)
                 }
                 console.log(single)

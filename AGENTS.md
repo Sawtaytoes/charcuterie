@@ -144,10 +144,12 @@ pull request is what ships the library**; a merged feature pull request publishe
 **After CI, only the release merge itself publishes, from a run on that commit.**
 `npm-package-deploy.yml` builds its run's own commit, because npm's provenance names that
 commit and nothing can change it. It publishes when that commit is the one CI tested, and
-a version only from the commit that set it. So when another merge lands while the release
-merge's CI runs, the release merge's deploy fails red and publishes nothing, and the later
-commit's deploy skips with a warning. Its code never ships under the earlier changelog.
-To publish a release merge by hand (after that race, or after a failed deploy):
+a version only from the commit that set it. When another merge lands while a commit's CI
+runs, that commit's deploy cannot publish it: a commit that sets no version passes with a
+notice, and a release merge fails red and publishes nothing. The later commit's deploy
+skips the unreleased version, so its code never ships under the earlier changelog. A
+deploy that failed for another reason (an npm error, say) is retried by re-running that
+deploy run, which keeps its commit. To publish a release merge that lost the race:
 
 ```sh
 sha=<the release merge's full 40-character SHA>
@@ -158,8 +160,10 @@ gh api -X DELETE "repos/Sawtaytoes/charcuterie/git/refs/heads/npm-deploy/$sha"
 ```
 
 The run checks that `sha` is its own commit and is on `master`, so a run started on
-`master` after it moved refuses. Re-running the failed jobs of the release merge's CI also
-works, but only while `master` is still at the release merge. Only a green **push** to
+`master` after it moved refuses. It runs the copy of `npm-package-deploy.yml` at the release
+merge, so a later fix to the workflow does not apply, and a release merge from before the
+`sha` input existed cannot be published this way. Re-running all jobs of the release
+merge's CI also works, but only while `master` is still at the release merge. Only a green **push** to
 this repository's `master` deploys automatically; a fork's pull request never does.
 
 ## House rules that bite
