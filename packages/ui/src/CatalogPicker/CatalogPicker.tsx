@@ -193,8 +193,10 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * shows. The panel's search field and rail are parts of the picker and
  * never entries of their own. Its clear button, while the panel
  * searches, is a `button` entry, `Clear search`, as in 4.33.0, owned by
- * the picker's entry: a picker that is hidden or read-denied takes it
- * along.
+ * the picker's entry, or its composite's, and following the marks on
+ * the picker's trigger: a trigger that is hidden, or a picker or
+ * composite that is hidden or read-denied, takes it along, and a
+ * private trigger makes it secret.
  * Inside a `Field`, the field's description and error are the entry's.
  * Outside a provider, none of this runs.
  */

@@ -6,30 +6,61 @@
 The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet.
 
 **Breaking changes**, for an app upgrading from `@charcuterie/logic` 2.17 and
-`@charcuterie/ui` 4.33. Each one makes the agent bridge hide more text, to keep private
-text out of what an agent reads. `@charcuterie/ui` takes them through `@charcuterie/logic`.
+`@charcuterie/ui` 4.33. Most make the agent bridge hide more text, to keep private text out
+of what an agent reads. `@charcuterie/ui` takes the naming changes through
+`@charcuterie/logic`.
 
 - **Text alone in a `content-visibility: auto` region is hidden, onscreen too.** In 2.17,
   `<div role="button" style="content-visibility:auto">Alpha</div>` is named `Alpha`; now
   its name is `""`, with `hasHiddenText: true`. The bridge asks an element with a box in
   the region whether the browser draws it, and text alone has none. To migrate, **put the
   label inside an element, for example
-  `<li style="content-visibility:auto"><span>Label</span></li>`.** A wrapped label is named
-  while the browser draws the region, and hidden while it skips it offscreen.
+  `<li style="content-visibility:auto"><span>Label</span></li>`.**
+- **A label in a skipped `content-visibility: auto` region disappears, wrapped or not.**
+  While the browser skips a region offscreen, every name in it is `""`, with
+  `hasHiddenText: true`, until the browser draws the region again. There is no migration
+  inside the region: an entry that must keep its name there needs an explicit descriptor
+  label.
 - **Under a closed panel, some labels are hidden that 2.17 kept.** A panel closed with
   `hidden`, `display: none`, or `content-visibility: hidden` still hides the control, not
   its name. But nothing in it is laid out, so the bridge decides from the DOM, and hides
   what it cannot be sure the browser would draw: SVG content, such as an SVG `<text>`
-  label; anything in a closed `<details>` but its summary; an element no slot renders; and
-  text in a custom element, such as `<x-label>`, or in an element with a child named for a
-  slot, which may render in no slot. To migrate, give such a control an `aria-label`, or
-  put its label in plain HTML text.
+  label, and an SVG control's own `aria-label`; anything in a closed `<details>` but its
+  summary; and text in a custom element, such as `<x-label>`, or in an element with a
+  child named for a slot, which may render in no slot. To migrate, use an HTML control,
+  such as a `<button>` with an `aria-label`, or an HTML label.
+- **A `<slot>`'s own `aria-label` no longer names anything.** An `aria-labelledby` that
+  points at `<slot aria-label="Slot label">Draft</slot>` now reads `Draft`, the text the
+  slot renders, as Chromium does. To migrate, point `aria-labelledby` at a rendered HTML
+  label.
 - **In a DOM with no layout engine, such as jsdom, names read from the DOM are empty.**
   The bridge cannot tell what is drawn there, so every name it reads from the DOM is `""`,
   in a closed panel or an open one. `hasHiddenText` is `true` wherever the element has
   text; an element with no text, such as an empty `<button>`, gives `false`. An explicit
   descriptor label, such as `label: "Alpha"`, is still published. To migrate, test agent
   names in a real browser, as with Vitest's browser mode.
+- **`useNativeAgentControl` has an optional fifth parameter, `hasParts`.** A call with four
+  arguments behaves as before. But a TypeScript wrapper that forwards
+  `Parameters<typeof useNativeAgentControl>` into a four-argument adapter now fails with
+  TS2554, and so does assigning the hook to a callback type that receives a fifth argument.
+  To migrate, forward the fifth argument, or type the adapter with five parameters.
+- **A `Field` with a `description` or an `error` gives a custom child a callback ref.**
+  Inside an `AgentRegistryProvider`, around a child that is not a native control, such as
+  a `Picker` or your own component, the child gets a ref callback in place of the object
+  ref its caller gave it, so the child's entry can read the field's description and error.
+  The callback passes the element on to the caller's ref. To migrate, the custom child must accept callback refs, for example through
+  `forwardRef`, or by passing the `ref` it receives on to its element, never reading
+  `.current` from it.
+- **`CatalogPicker`'s "Clear search" entry changes with the picker.** While the panel
+  searches, the button is a `button` entry, as in 4.33. When the picker's trigger is
+  private, under `data-agent-secret`, the entry now carries `isSecret`, and, for a picker
+  on its own, `isPlaceWithheld`. When the trigger is hidden, or the picker, or the
+  composite it is part of, is hidden or read-denied, the entry is left out.
+- **"Clear search" can blank another control's name.** While a picker's panel, or the whole
+  picker, is hidden, its "Clear search" label joins the hidden phrases. A visible control
+  whose name contains those words, such as "Clear search" or "Clear search filters", is
+  then named `""`. 4.33 did this too when only the panel was hidden. To migrate, give that
+  other control a distinct `aria-label`.
 
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, each picker is one `singlePicker`
   entry, owned by its caller, with component `Picker` or `CatalogPicker`. It is anchored on
@@ -44,9 +75,8 @@ text out of what an agent reads. `@charcuterie/ui` takes them through `@charcute
   gives no choices, and its secret mark is ignored; under `data-agent-secret` alone it makes
   the whole entry secret. Inside a `Field`, the entry has the field's description and error.
   While `CatalogPicker`'s panel searches, its "Clear search" button registers as a `button`
-  entry, as in 4.33.0, owned by the picker's entry: a picker that is hidden or read-denied
-  takes it along. While a hidden picker searches, its hidden button's name joins the hidden
-  phrases, so another visible button named "Clear search" is named with no text. Outside a provider, a picker calls one seam hook and builds nothing; its
+  entry, as in 4.33.0, filed under the picker's entry, or its composite's, and under the
+  marks on the picker's trigger (see **Breaking changes**). Outside a provider, a picker calls one seam hook and builds nothing; its
   trigger keeps the ref it had before, and a standalone `Listbox` does exactly what it did.
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s

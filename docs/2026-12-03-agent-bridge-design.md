@@ -2519,7 +2519,19 @@ registers nothing.
      text. `useAgentControl.browser.test.ts` checks that the hook returns the caller's
      object ref, callback ref, or `undefined` around a child with no parts, inside a
      provider; `CatalogPicker.agent.test.tsx` checks the button's entry while the picker
-     searches. Both fail against `f5b6c7b`. The test of a window with no layout fails against `ab71d62`; the test of a
+     searches. Both fail against `f5b6c7b`. The next review found that inside an
+     `AgentCompositeScope`, the owned place followed the composite's entry and missed a
+     `data-agent-hidden` on the picker's trigger, so a hidden picker's "Clear search" was
+     published. The place's element is now the picker's trigger, so the place takes the
+     trigger's DOM marks, an `AgentRegion`'s attributes included, as well as its owner's,
+     and a trigger that cannot be found throws and withholds the button.
+     `CatalogPicker.agent.test.tsx` checks a hidden and a private trigger in a visible
+     composite: the hidden one leaves only the composite, and the private one makes the
+     button's entry secret. Both fail against `7e2d9c7`. The changeset's breaking changes
+     now also list `useNativeAgentControl`'s fifth parameter, the callback ref a `Field`
+     with parts gives a custom child, the clear entry's `isSecret` and `isPlaceWithheld`,
+     the hidden phrase "Clear search", a wrapped label in a skipped region, and a slot's
+     own `aria-label`. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

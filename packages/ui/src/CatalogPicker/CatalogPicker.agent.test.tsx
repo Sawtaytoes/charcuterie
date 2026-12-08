@@ -10,6 +10,7 @@
  * `CatalogPicker.test.tsx`; this file covers only the bridge.
  */
 
+import { AgentCompositeScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { act, useState } from "react"
 import { userEvent, waitFor, within } from "storybook/test"
@@ -518,6 +519,71 @@ test("while the picker searches, its clear button is a button entry, as in 4.33.
 
   await page.unmount()
 })
+
+test.each([
+  {
+    case: "hidden",
+    // Only the composite, as in 4.33.0.
+    expected: [{ label: "Composite" }],
+    mark: { "data-agent-hidden": "" },
+  },
+  {
+    case: "private",
+    expected: [
+      { label: "Composite" },
+      {
+        component: "IconButton",
+        isSecret: true,
+        label: "Clear search",
+      },
+    ],
+    mark: { "data-agent-secret": "" },
+  },
+])(
+  "inside a visible composite, a picker whose trigger is $case takes its clear button's entry along while it searches",
+  async ({ expected, mark }) => {
+    // The composite's visible anchor, outside the picker.
+    const anchor = document.body.appendChild(
+      document.createElement("button"),
+    )
+
+    anchor.textContent = "Composite"
+
+    const page = await renderForAgent(
+      <AgentCompositeScope
+        descriptor={{
+          component: "Composite",
+          getElement: () => anchor,
+          kind: "button",
+          label: "Composite",
+          ownership: "dom",
+        }}
+      >
+        <div {...mark}>
+          <Model clearIcon="x" />
+        </div>
+      </AgentCompositeScope>,
+    )
+
+    try {
+      const bridge = page.bridge()
+
+      await openPanel(findTrigger(page.canvas))
+
+      await searchFor("be")
+
+      expect(readEntries(bridge)).toMatchObject(expected)
+
+      expect(readEntries(bridge)).toHaveLength(
+        expected.length,
+      )
+    } finally {
+      await page.unmount()
+
+      anchor.remove()
+    }
+  },
+)
 
 test.each([
   {
