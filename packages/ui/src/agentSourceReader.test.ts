@@ -18,7 +18,10 @@ import { dirname, join, resolve } from "node:path"
 import ts from "typescript"
 import { afterAll, expect, test } from "vitest"
 
-import { readSourceRule } from "../scripts/agentSourceRule.ts"
+import {
+  readExemptionProblems,
+  readSourceRule,
+} from "../scripts/agentSourceRule.ts"
 
 const files: Record<string, string> = {
   "Plain/Plain.tsx": `
@@ -246,6 +249,115 @@ const files: Record<string, string> = {
   `,
   "ScrollRegion/ScrollRegion.tsx": `
     export const ScrollRegion = () => <div tabIndex={0}>Long text</div>
+  `,
+  "Requires/Requires.tsx": `
+    import { requireAgentElement } from "@charcuterie/logic/agent/react"
+    const read = () => { try { return requireAgentElement(null, "x", "y") } catch { return null } }
+    export const Requires = () => <button type="button">{String(read())}</button>
+  `,
+  "Composite/Composite.tsx": `
+    import { AgentCompositeScope } from "@charcuterie/logic/agent/react"
+    export const Composite = () => <AgentCompositeScope descriptor={{ getElement: () => null }}><button type="button">Go</button></AgentCompositeScope>
+  `,
+  "Attaches/Attaches.tsx": `
+    import { attachAgentElement } from "@charcuterie/logic/agent/react"
+    export const Attaches = () => <button ref={attachAgentElement as never} type="button">Go</button>
+  `,
+  "namedDefault.ts": `
+    import { useVisibility } from "@charcuterie/logic/react"
+    export default function useHelper() { return useVisibility() }
+  `,
+  "unnamedDefault.ts": `
+    import { useStatus } from "@charcuterie/logic/react"
+    export default function () { return useStatus() }
+  `,
+  "DefaultHooks/DefaultHooks.tsx": `
+    import useHelper from "../namedDefault.ts"
+    import useOther from "../unnamedDefault.ts"
+    export const DefaultHooks = () => <div>{String([useHelper(), useOther()])}</div>
+  `,
+  "logicAll.ts": `
+    export * as logic from "@charcuterie/logic/react"
+  `,
+  "NamespaceReExport/NamespaceReExport.tsx": `
+    import { logic } from "../logicAll.ts"
+    export const NamespaceReExport = () => <div>{String(logic.useVisibility())}</div>
+  `,
+  "Destructured/Destructured.tsx": `
+    import * as L from "@charcuterie/logic/react"
+    const { useVisibility } = L
+    export const Destructured = () => <div>{String(useVisibility())}</div>
+  `,
+  "LocalDestructured/LocalDestructured.tsx": `
+    import * as L from "@charcuterie/logic/react"
+    export const LocalDestructured = () => { const { useStatus: read } = L; return <div>{String(read())}</div> }
+  `,
+  "KeyedHook/KeyedHook.tsx": `
+    import * as L from "@charcuterie/logic/react"
+    export const KeyedHook = () => <div>{String(L["useVisibility"]())}</div>
+  `,
+  "ComputedHook/ComputedHook.tsx": `
+    import * as L from "@charcuterie/logic/react"
+    export const ComputedHook = ({ name }: { name: string }) => <div>{String(L[name as "useVisibility"]())}</div>
+  `,
+  "PassedLogic/PassedLogic.tsx": `
+    import * as L from "@charcuterie/logic/react"
+    const run = (hooks: unknown) => hooks
+    export const PassedLogic = () => <div>{String(run(L))}</div>
+  `,
+  "UiNamespace/UiNamespace.tsx": `
+    import * as cycle from "../cycleA.ts"
+    export const UiNamespace = () => <div>{String(cycle.first())}</div>
+  `,
+  "AliasedFactory/AliasedFactory.tsx": `
+    import * as React from "react"
+    const h = React.createElement
+    export const AliasedFactory = () => h("button", null, "Go")
+  `,
+  "LocalFactory/LocalFactory.tsx": `
+    import React from "react"
+    export const LocalFactory = () => { const make = React.createElement; return make("select") }
+  `,
+  "DestructuredFactory/DestructuredFactory.tsx": `
+    import * as React from "react"
+    const { createElement } = React
+    export const DestructuredFactory = () => createElement("input")
+  `,
+  "FactoryValue/FactoryValue.tsx": `
+    import { createElement } from "react"
+    export const FactoryValue = ({ tags }: { tags: string[] }) => tags.map(createElement as never)
+  `,
+  "SwitchDefault/SwitchDefault.tsx": `
+    export default function SwitchDefault() { return <button role="switch" type="button">On</button> }
+  `,
+  "LazyDefault/LazyDefault.tsx": `
+    import { lazy } from "react"
+    // Typed as \`lazy\` would type it with React's types installed.
+    const Inner: (props: object) => null = lazy(() => import("../SwitchDefault/SwitchDefault.tsx"))
+    export const LazyDefault = () => <Inner />
+  `,
+  "Owner/Owner.tsx": `
+    import { useAgentControl } from "@charcuterie/logic/agent/react"
+    import { Member } from "../Member/Member.tsx"
+    import { Stateful } from "../Stateful/Stateful.tsx"
+    export const Owner = () => <div ref={useAgentControl(undefined, "Owner", "button")}><Member /><Stateful /></div>
+  `,
+  "Member/Member.tsx": `
+    export const Member = () => <button type="button">One</button>
+  `,
+  "Stateful/Stateful.tsx": `
+    import { useSinglePicker } from "@charcuterie/logic/react"
+    export const Stateful = () => <button type="button">{String(useSinglePicker())}</button>
+  `,
+  "Listed/Listed.tsx": `
+    export const Listed = () => <button type="button">Go</button>
+  `,
+  "ListedWrapper/ListedWrapper.tsx": `
+    import { Registered } from "../Registered/Registered.tsx"
+    export const ListedWrapper = () => <div><Registered /><input /></div>
+  `,
+  "Scheduled/Scheduled.tsx": `
+    export const Scheduled = () => <button type="button">Go</button>
   `,
   "LazyPanel/LazyPanel.tsx": `
     import { lazy } from "react"
@@ -530,15 +642,19 @@ test("a native dialog and a focusable element with a press handler are controls,
   ).toBe(false)
 })
 
-test("the reader does not follow a dynamic import, so a lazy component's module answers in its own row", () => {
-  const lazyPanel = readFacts("LazyPanel/LazyPanel.tsx")
+test("a lazy component's module is composed when the loader names its export, and not when `import()` returns its default", () => {
+  expect([
+    ...readFacts("LazyPanel/LazyPanel.tsx").composes,
+  ]).toEqual(["SwitchLike/SwitchLike.tsx"])
 
-  expect([...lazyPanel.composes]).not.toContain(
-    "SwitchLike/SwitchLike.tsx",
+  const lazyDefault = readFacts(
+    "LazyDefault/LazyDefault.tsx",
   )
-  expect([...lazyPanel.controls]).toEqual([])
+
+  expect([...lazyDefault.composes]).toEqual([])
+  expect([...lazyDefault.controls]).toEqual([])
   expect(
-    report.flagged.has("SwitchLike/SwitchLike.tsx"),
+    report.flagged.has("SwitchDefault/SwitchDefault.tsx"),
   ).toBe(true)
 })
 
@@ -546,4 +662,266 @@ test("a seam hook read as a value, and never called, still counts as registering
   expect([
     ...readFacts("UncalledHook/UncalledHook.tsx").registers,
   ]).toEqual(["useAgentControl"])
+})
+
+test("only a seam export that keeps an element or a part for an entry contributes: a lookup and a composite scope do not", () => {
+  expect([
+    ...readFacts("Attaches/Attaches.tsx").contributes,
+  ]).toEqual(["attachAgentElement"])
+
+  expect([
+    ...readFacts("Requires/Requires.tsx").contributes,
+  ]).toEqual([])
+
+  const composite = readFacts("Composite/Composite.tsx")
+
+  expect([...composite.contributes]).toEqual([])
+  expect([...composite.registers]).toEqual([])
+  expect([...composite.scopes]).toEqual([
+    "AgentCompositeScope",
+  ])
+})
+
+test("a state-kind hook counts through a default export, named or not", () => {
+  expect(
+    [
+      ...readFacts("DefaultHooks/DefaultHooks.tsx")
+        .stateHooks,
+    ].sort(),
+  ).toEqual(["useStatus", "useVisibility"])
+})
+
+test("a state-kind hook counts through a namespace re-export, a destructured namespace, and a keyed member", () => {
+  for (const [module, hook] of [
+    [
+      "NamespaceReExport/NamespaceReExport.tsx",
+      "useVisibility",
+    ],
+    ["Destructured/Destructured.tsx", "useVisibility"],
+    [
+      "LocalDestructured/LocalDestructured.tsx",
+      "useStatus",
+    ],
+    ["KeyedHook/KeyedHook.tsx", "useVisibility"],
+  ] as const) {
+    expect(
+      [...readFacts(module).stateHooks],
+      module,
+    ).toEqual([hook])
+  }
+})
+
+test("a logic namespace read with a computed key, or passed on whole, counts as a state-kind hook", () => {
+  expect([
+    ...readFacts("ComputedHook/ComputedHook.tsx")
+      .stateHooks,
+  ]).toEqual([expect.stringContaining("a computed member")])
+
+  expect([
+    ...readFacts("PassedLogic/PassedLogic.tsx").stateHooks,
+  ]).toEqual([expect.stringContaining("passed on whole")])
+})
+
+test("a helper called through a ui module's namespace brings its facts", () => {
+  expect([
+    ...readFacts("UiNamespace/UiNamespace.tsx").stateHooks,
+  ]).toEqual(["useVisibility"])
+})
+
+test("React's createElement counts through a const, a destructuring, and a default import, and counts as a control when used as a value", () => {
+  for (const [module, tag] of [
+    ["AliasedFactory/AliasedFactory.tsx", "<button>"],
+    ["LocalFactory/LocalFactory.tsx", "<select>"],
+    [
+      "DestructuredFactory/DestructuredFactory.tsx",
+      "<input>",
+    ],
+  ] as const) {
+    expect([...readFacts(module).controls], module).toEqual(
+      [expect.stringContaining(tag)],
+    )
+  }
+
+  expect([
+    ...readFacts("FactoryValue/FactoryValue.tsx").controls,
+  ]).toEqual([expect.stringContaining("used as a value")])
+})
+
+/** A design with a kinds table and a delivery list, as the real one has. */
+const design = [
+  "# A design",
+  "",
+  "### The kinds and their value types",
+  "",
+  "| Kind | Components | `value` | Verbs |",
+  "| --- | --- | --- | --- |",
+  "| `button` | `Registered`, `Listed`, `ListedWrapper` | none | `press` |",
+  "| `link` | `TextLink` | `href` | `press` |",
+  "",
+  "## Delivery: small pull requests",
+  "",
+  "5. **Controls register**: `Registered`, and links.",
+  "8. **Overlays**: `Scheduled` entries.",
+  "",
+  "## Sources",
+].join("\n")
+
+const readProblems = (
+  exemptions: Parameters<
+    typeof readExemptionProblems
+  >[0]["exemptions"],
+) =>
+  readExemptionProblems({
+    builtPhase: 5,
+    design,
+    exemptions,
+    report,
+  })
+
+const NOTE = "A note long enough to be a reason."
+
+test("a part's owner must render it and register, and a part holds no state of its own", () => {
+  expect(
+    readProblems({
+      "Member/Member.tsx": {
+        note: NOTE,
+        of: "Owner/Owner.tsx",
+        reason: "part",
+      },
+    }),
+  ).toEqual([])
+
+  expect(
+    readProblems({
+      "Native/Native.tsx": {
+        note: NOTE,
+        of: "Owner/Owner.tsx",
+        reason: "part",
+      },
+      "Stateful/Stateful.tsx": {
+        note: NOTE,
+        of: "Owner/Owner.tsx",
+        reason: "part",
+      },
+    }),
+  ).toEqual([
+    "Native/Native.tsx: Owner/Owner.tsx does not render it",
+    expect.stringMatching(
+      /^Stateful\/Stateful\.tsx: it calls useSinglePicker itself/,
+    ),
+  ])
+})
+
+test("an overdue row names a built phase whose delivery item names a kind the kinds table lists", () => {
+  expect(
+    readProblems({
+      "Native/Native.tsx": {
+        kind: "link",
+        note: NOTE,
+        phase: 5,
+        reason: "overdue",
+      },
+    }),
+  ).toEqual([])
+
+  expect(
+    readProblems({
+      "AnchorHref/AnchorHref.tsx": {
+        kind: "link",
+        note: NOTE,
+        phase: 8,
+        reason: "overdue",
+      },
+      "Listed/Listed.tsx": {
+        kind: "checkbox",
+        note: NOTE,
+        phase: 5,
+        reason: "overdue",
+      },
+      "Native/Native.tsx": {
+        kind: "button",
+        note: NOTE,
+        phase: 5,
+        reason: "overdue",
+      },
+    }),
+  ).toEqual([
+    'AnchorHref/AnchorHref.tsx: phase 8 is not built yet, so give it reason "phase"',
+    "AnchorHref/AnchorHref.tsx: phase 8's delivery item does not name link",
+    "Listed/Listed.tsx: phase 5's delivery item does not name checkbox",
+    "Listed/Listed.tsx: the kinds table has no kind checkbox",
+    "Native/Native.tsx: phase 5's delivery item does not name button",
+  ])
+})
+
+test("a noEntry row is not a component the kinds table lists, unless it renders the module that registers", () => {
+  expect(
+    readProblems({
+      "ListedWrapper/ListedWrapper.tsx": {
+        note: NOTE,
+        reason: "noEntry",
+      },
+      "Native/Native.tsx": {
+        note: NOTE,
+        reason: "noEntry",
+      },
+    }),
+  ).toEqual([])
+
+  expect(
+    readProblems({
+      "Listed/Listed.tsx": {
+        note: NOTE,
+        reason: "noEntry",
+      },
+    }),
+  ).toEqual([
+    expect.stringMatching(
+      /^Listed\/Listed\.tsx: the kinds table lists `Listed`/,
+    ),
+  ])
+})
+
+test("an unscheduled row is not a component the delivery list names, and a phase row names a later phase the list has", () => {
+  expect(
+    readProblems({
+      "Native/Native.tsx": {
+        note: NOTE,
+        reason: "unscheduled",
+      },
+      "Scheduled/Scheduled.tsx": {
+        note: NOTE,
+        phase: 8,
+        reason: "phase",
+      },
+    }),
+  ).toEqual([])
+
+  expect(
+    readProblems({
+      "Listed/Listed.tsx": {
+        note: NOTE,
+        phase: 9,
+        reason: "phase",
+      },
+      "Native/Native.tsx": {
+        note: "Soon.",
+        reason: "noEntry",
+      },
+      "Registered/Registered.tsx": {
+        note: NOTE,
+        phase: 5,
+        reason: "phase",
+      },
+      "Scheduled/Scheduled.tsx": {
+        note: NOTE,
+        reason: "unscheduled",
+      },
+    }),
+  ).toEqual([
+    "Listed/Listed.tsx: the design's delivery list has no phase 9",
+    "Native/Native.tsx: its note is too short to be a reason",
+    "Registered/Registered.tsx: phase 5 is built, so the entry is due now",
+    "Scheduled/Scheduled.tsx: the design's delivery list names `Scheduled`, so give it that phase",
+  ])
 })

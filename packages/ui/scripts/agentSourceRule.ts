@@ -24,23 +24,62 @@
  * A reference inside one module is always a call: the module is the
  * unit, so its helpers' facts are its own.
  *
- * Where the reader cannot tell, it counts a control: a tag or a role
- * whose type is not a known string, and a component from another
- * package that is not listed as safe. Its known limits:
+ * A name is resolved through the checker's aliases: imports,
+ * re-exports, default exports, `export * as`, and namespace imports,
+ * of `ui` modules and of packages. A package member is followed
+ * through a namespace (`logic.useVisibility`), a key (`L["useStatus"]`),
+ * a destructuring (`const { useVisibility } = L`), and a `const` that
+ * holds it (`const h = React.createElement`).
  *
- * - It does not follow a dynamic `import()`, so a module that renders
- *   a `lazy(() => import(...))` component loses only the "composes"
- *   link. The imported module still has its own row.
- * - A seam hook read as a value counts as registering, even if
- *   nothing calls it, as `const register = useAgentControl` does.
+ * Where the reader cannot tell, it counts what the code could be:
+ *
+ * - a tag or a role whose type is not a known string, and a component
+ *   from another package that is not listed as safe, count as
+ *   controls;
+ * - a `logic` member read with a computed key, or a `logic` namespace
+ *   passed on whole, counts as a state-kind hook;
+ * - React's element calls used as a value and not called, a React
+ *   member read with a computed key, and a React namespace passed on
+ *   whole, count as controls.
+ *
+ * Its known limits, each a way a control can pass unseen or a module
+ * can pass as registering when it does not:
+ *
+ * - It does not follow a dynamic `import()`. A `lazy` component whose
+ *   loader names its module's export, as in
+ *   `.then((module) => ({ default: module.Panel }))`, is composed. One
+ *   whose loader returns the module's default export is not, so the
+ *   module that renders it loses only the "composes" link. The
+ *   imported module still has its own row.
+ * - It reads no branch. A seam hook read as a value counts as
+ *   registering even if nothing calls it, as in
+ *   `const register = useAgentControl`, and so does a helper that
+ *   reaches the seam only on a branch that never runs.
  * - A role in a spread counts only when its type is a set of string
- *   literals. A component that passes on an open `string` role from
- *   its caller is not a control for that, since the caller's literal
- *   role is read where the caller writes it.
+ *   literals. A component that passes on an open `string` role from its
+ *   caller is not a control for that, since the caller's literal role
+ *   is read where the caller writes it. A `tabIndex` in a spread is not
+ *   read, so a spread focusable element with a press handler is missed.
+ * - It reads only what the source writes as a tag, an attribute, or a
+ *   props object. A role set with `setAttribute`, and markup set with
+ *   `dangerouslySetInnerHTML`, are not read.
+ * - `<video controls>`, `<audio controls>`, `<iframe>`, and a
+ *   `<details>` with no `<summary>` are not counted as controls. Each
+ *   holds controls that the browser draws, and the kinds table has no
+ *   kind for any of them.
+ * - "Contributes" means the module hands an element or a part to an
+ *   entry. The reader does not check that what it hands is the control
+ *   it renders.
  */
 
 import { existsSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
+import {
+  basename,
+  dirname,
+  join,
+  relative,
+  resolve,
+} from "node:path"
 
 import ts from "typescript"
 
@@ -60,20 +99,26 @@ export const registeringHooks: ReadonlySet<string> =
 
 /**
  * The seam's exports that hand an element or a part to an entry
- * another component registers. A scope (a row, a place, a region)
- * adds structure, not an entry, so it is not here.
+ * another component registers: each keeps an element, or a part of a
+ * control, under that entry. Not here:
+ *
+ * - `requireAgentElement`, `findAgentElement`, and the readers: they
+ *   look up what another call kept, and hand nothing to an entry.
+ * - `AgentCompositeScope`: it merges the entries registered inside it
+ *   into one. Rendering it registers none of the module's own
+ *   controls, so a module that renders it still registers each through
+ *   a hook, or hands it to an entry. It is a scope here.
  */
 export const contributingExports: ReadonlySet<string> =
   new Set([
-    "AgentCompositeScope",
     "attachAgentElement",
-    "requireAgentElement",
     "trackAgentControlPart",
     "trackAgentElement",
   ])
 
 /** The seam's scopes: structure around entries, reported but never enough alone. */
 export const scopeExports: ReadonlySet<string> = new Set([
+  "AgentCompositeScope",
   "AgentOwnedPlaceScope",
   "AgentPlaceScope",
   "AgentRegion",
@@ -100,6 +145,13 @@ const JSX_FACTORIES: ReadonlySet<string> = new Set([
   "jsxDEV",
   "jsxs",
 ])
+
+/**
+ * The name of a package member read with a key the check cannot read,
+ * as in `logic[name]`. It counts as whatever that package could give:
+ * a state-kind hook from `logic`, and an element call from React.
+ */
+const UNKNOWN_MEMBER = "<a computed member>"
 
 /**
  * Handlers that make a focusable element a control with no role, as
@@ -468,6 +520,13 @@ export const readSourceRule = ({
               declaration,
               declaration,
             )
+          } else {
+            // A destructuring: its names resolve through the value.
+            add(
+              `<top ${declaration.pos}>`,
+              declaration,
+              declaration,
+            )
           }
         }
       } else if (
@@ -548,6 +607,22 @@ export const readSourceRule = ({
       return { declaration: own, type: "ui" }
     }
 
+    if (name === "default") {
+      const exported = file.statements.find(
+        (statement) =>
+          (ts.isFunctionDeclaration(statement) ||
+            ts.isClassDeclaration(statement)) &&
+          ts.getCombinedModifierFlags(statement).valueOf() &
+            ts.ModifierFlags.Default,
+      )
+
+      const key = exported && declarationKeys.get(exported)
+
+      if (key) {
+        return { declaration: key, type: "ui" }
+      }
+    }
+
     /** What a local name that the module imported resolves to. */
     const resolveLocalImport = (local: string) => {
       for (const statement of file.statements) {
@@ -610,6 +685,16 @@ export const readSourceRule = ({
 
       if (
         statement.exportClause &&
+        ts.isNamespaceExport(statement.exportClause)
+      ) {
+        if (
+          statement.exportClause.name.text === name &&
+          from
+        ) {
+          return resolveImported(fileName, from, "*", seen)
+        }
+      } else if (
+        statement.exportClause &&
         ts.isNamedExports(statement.exportClause)
       ) {
         for (const element of statement.exportClause
@@ -660,68 +745,377 @@ export const readSourceRule = ({
     return fromStar
   }
 
-  /** What an identifier in code refers to. */
-  const resolveIdentifier = (
-    identifier: ts.Identifier,
+  type External = Extract<Resolved, { type: "external" }>
+
+  /** Whether a package value is the package itself, as a namespace or default import is. */
+  const getIsNamespace = (resolved: External) =>
+    resolved.name === "*" || resolved.name === "default"
+
+  /**
+   * The exports the rule looks for, by the symbol the checker resolves
+   * each to, so a name reached through any chain of re-exports, a
+   * package's `export *` among them, is found where it is declared.
+   * A package the program does not resolve is read by name below.
+   */
+  const targets = new Map<
+    ts.Symbol,
+    { from: string; name: string }
+  >()
+
+  const anyFile =
+    sourceFiles[0]?.fileName ??
+    join(sourceDirectory, "index.ts")
+
+  for (const from of [
+    SEAM,
+    ...LOGIC_ENTRIES,
+    "react",
+    ...JSX_RUNTIMES,
+  ]) {
+    const resolvedModule = ts.resolveModuleName(
+      from,
+      anyFile,
+      program.getCompilerOptions(),
+      ts.sys,
+    ).resolvedModule
+
+    const moduleFile =
+      resolvedModule &&
+      program.getSourceFile(resolvedModule.resolvedFileName)
+
+    const moduleSymbol =
+      moduleFile && checker.getSymbolAtLocation(moduleFile)
+
+    if (!moduleSymbol) {
+      continue
+    }
+
+    for (const exported of checker.getExportsOfModule(
+      moduleSymbol,
+    )) {
+      const final =
+        exported.flags & ts.SymbolFlags.Alias
+          ? checker.getAliasedSymbol(exported)
+          : exported
+
+      if (!targets.has(final)) {
+        targets.set(final, { from, name: exported.name })
+      }
+    }
+  }
+
+  /** The module and name an import or export step names, when a node is one. */
+  const readImportStep = (
+    node: ts.Node,
+  ):
+    | { imported: string; specifier: string | undefined }
+    | undefined => {
+    const specifierOf = (statement: {
+      moduleSpecifier?: ts.Expression
+    }) =>
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+        ? statement.moduleSpecifier.text
+        : undefined
+
+    if (ts.isImportSpecifier(node)) {
+      return {
+        imported: (node.propertyName ?? node.name).text,
+        specifier: specifierOf(node.parent.parent.parent),
+      }
+    }
+
+    if (ts.isImportClause(node)) {
+      return {
+        imported: "default",
+        specifier: specifierOf(node.parent),
+      }
+    }
+
+    if (ts.isNamespaceImport(node)) {
+      return {
+        imported: "*",
+        specifier: specifierOf(node.parent.parent),
+      }
+    }
+
+    if (ts.isExportSpecifier(node)) {
+      return {
+        imported: (node.propertyName ?? node.name).text,
+        specifier: specifierOf(node.parent.parent),
+      }
+    }
+
+    if (ts.isNamespaceExport(node)) {
+      return {
+        imported: "*",
+        specifier: specifierOf(node.parent),
+      }
+    }
+
+    return undefined
+  }
+
+  /**
+   * What a symbol names: a `ui` declaration, a package's export, or a
+   * local value. It follows the checker's aliases one step at a time,
+   * through imports, re-exports, default exports, and namespace
+   * re-exports, and keeps the first package step it passes. Where the
+   * checker cannot follow, as into a package the program does not
+   * resolve, it reads the exports by name.
+   */
+  const resolveSymbol = (
+    symbol: ts.Symbol | undefined,
   ): Resolved | undefined => {
-    const symbol = ts.isShorthandPropertyAssignment(
-      identifier.parent,
-    )
+    let candidate: External | undefined
+
+    let current = symbol
+
+    const seen = new Set<ts.Symbol>()
+
+    while (current && !seen.has(current)) {
+      seen.add(current)
+
+      const target = targets.get(current)
+
+      if (target) {
+        return { ...target, type: "external" }
+      }
+
+      const node = current.declarations?.[0]
+
+      if (!node) {
+        break
+      }
+
+      const key = declarationKeys.get(node)
+
+      if (key) {
+        return { declaration: key, type: "ui" }
+      }
+
+      const step = readImportStep(node)
+
+      if (!step) {
+        if (candidate) {
+          return candidate
+        }
+
+        return byFileName.has(node.getSourceFile().fileName)
+          ? (resolveBinding(node) ?? { type: "local" })
+          : undefined
+      }
+
+      if (
+        step.specifier !== undefined &&
+        !step.specifier.startsWith(".")
+      ) {
+        candidate ??= {
+          from: step.specifier,
+          name: step.imported,
+          type: "external",
+        }
+      }
+
+      const next =
+        checker.getImmediateAliasedSymbol(current)
+
+      if (!next?.declarations?.length) {
+        if (candidate) {
+          return candidate
+        }
+
+        return step.specifier === undefined
+          ? undefined
+          : resolveImported(
+              node.getSourceFile().fileName,
+              step.specifier,
+              step.imported,
+              new Set(),
+            )
+      }
+
+      current = next
+    }
+
+    return candidate
+  }
+
+  /** The symbol an identifier in code refers to. */
+  const getSymbol = (identifier: ts.Identifier) =>
+    ts.isShorthandPropertyAssignment(identifier.parent)
       ? checker.getShorthandAssignmentValueSymbol(
           identifier.parent,
         )
       : checker.getSymbolAtLocation(identifier)
 
-    const node = symbol?.declarations?.[0]
+  /** What an identifier in code refers to. */
+  const resolveIdentifier = (
+    identifier: ts.Identifier,
+  ): Resolved | undefined =>
+    resolveSymbol(getSymbol(identifier))
 
-    if (!node) {
+  /** An expression without the parentheses and type assertions around it. */
+  const skipOuter = (expression: ts.Expression) => {
+    let inner = expression
+
+    while (
+      ts.isParenthesizedExpression(inner) ||
+      ts.isAsExpression(inner) ||
+      ts.isSatisfiesExpression(inner) ||
+      ts.isNonNullExpression(inner) ||
+      ts.isTypeAssertionExpression(inner)
+    ) {
+      inner = inner.expression
+    }
+
+    return inner
+  }
+
+  /**
+   * What a value is, following a `const` to its value and a member to
+   * the package it is read from: `React.createElement`, a `const h`
+   * that holds it, `L["useVisibility"]`, and a name destructured from
+   * a namespace.
+   */
+  const resolveValue = (
+    expression: ts.Expression,
+    depth = 0,
+  ): Resolved | undefined => {
+    if (depth > 8) {
       return undefined
     }
 
-    const topLevel = declarationKeys.get(node)
+    const inner = skipOuter(expression)
 
-    if (topLevel) {
-      return { declaration: topLevel, type: "ui" }
+    if (ts.isIdentifier(inner)) {
+      const symbol = getSymbol(inner)
+
+      const node = symbol?.declarations?.[0]
+
+      if (
+        node &&
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer &&
+        ts.getCombinedNodeFlags(node) & ts.NodeFlags.Const
+      ) {
+        const followed = resolveValue(
+          node.initializer,
+          depth + 1,
+        )
+
+        if (followed?.type === "external") {
+          return followed
+        }
+      }
+
+      return resolveSymbol(symbol)
     }
 
-    const importDeclaration =
-      ts.isImportSpecifier(node) ||
-      ts.isImportClause(node) ||
-      ts.isNamespaceImport(node)
-        ? (() => {
-            let current: ts.Node = node
+    if (
+      ts.isPropertyAccessExpression(inner) ||
+      ts.isElementAccessExpression(inner)
+    ) {
+      const base = resolveValue(inner.expression, depth + 1)
 
-            while (!ts.isImportDeclaration(current)) {
-              current = current.parent
-            }
+      if (
+        base?.type === "external" &&
+        getIsNamespace(base)
+      ) {
+        return {
+          from: base.from,
+          name: ts.isPropertyAccessExpression(inner)
+            ? inner.name.text
+            : ts.isStringLiteralLike(
+                  inner.argumentExpression,
+                )
+              ? inner.argumentExpression.text
+              : UNKNOWN_MEMBER,
+          type: "external",
+        }
+      }
 
-            return current
-          })()
+      // A member of a `ui` module's namespace, or of an object.
+      return ts.isPropertyAccessExpression(inner)
+        ? resolveSymbol(
+            checker.getSymbolAtLocation(inner.name),
+          )
         : undefined
-
-    if (importDeclaration) {
-      const specifier = (
-        importDeclaration.moduleSpecifier as ts.StringLiteral
-      ).text
-
-      const imported = ts.isImportSpecifier(node)
-        ? (node.propertyName?.getText() ?? node.name.text)
-        : ts.isImportClause(node)
-          ? "default"
-          : "*"
-
-      return (
-        resolveImported(
-          importDeclaration.getSourceFile().fileName,
-          specifier,
-          imported,
-          new Set(),
-        ) ?? { type: "local" }
-      )
     }
 
-    return { type: "local" }
+    return undefined
   }
+
+  /** A name destructured from a package's namespace, as in `const { useVisibility } = L`. */
+  const resolveBinding = (
+    node: ts.Node,
+  ): Resolved | undefined => {
+    if (
+      !ts.isBindingElement(node) ||
+      !ts.isObjectBindingPattern(node.parent) ||
+      !ts.isVariableDeclaration(node.parent.parent) ||
+      !node.parent.parent.initializer
+    ) {
+      return undefined
+    }
+
+    const base = resolveValue(
+      node.parent.parent.initializer,
+    )
+
+    if (
+      base?.type !== "external" ||
+      !getIsNamespace(base)
+    ) {
+      return undefined
+    }
+
+    if (node.dotDotDotToken) {
+      return base
+    }
+
+    const key = node.propertyName ?? node.name
+
+    return {
+      from: base.from,
+      name:
+        ts.isIdentifier(key) || ts.isStringLiteralLike(key)
+          ? key.text
+          : UNKNOWN_MEMBER,
+      type: "external",
+    }
+  }
+
+  /** Which of React's element calls a package value is, if any. */
+  const readFactory = ({
+    from,
+    name,
+  }: External): "clone" | "create" | undefined => {
+    if (from === "react") {
+      return name === "createElement" ||
+        name === UNKNOWN_MEMBER
+        ? "create"
+        : name === "cloneElement"
+          ? "clone"
+          : undefined
+    }
+
+    return JSX_RUNTIMES.has(from) &&
+      (JSX_FACTORIES.has(name) || name === UNKNOWN_MEMBER)
+      ? "create"
+      : undefined
+  }
+
+  /** Whether an identifier is the name a declaration gives, not a use. */
+  const getIsDeclarationName = (node: ts.Node) =>
+    ((ts.isBindingElement(node.parent) ||
+      ts.isVariableDeclaration(node.parent) ||
+      ts.isParameter(node.parent) ||
+      ts.isFunctionDeclaration(node.parent)) &&
+      node.parent.name === node) ||
+    (ts.isBindingElement(node.parent) &&
+      node.parent.propertyName === node)
 
   const getIsTagName = (node: ts.Node) =>
     (ts.isJsxOpeningElement(node.parent) ||
@@ -758,48 +1152,16 @@ export const readSourceRule = ({
   /**
    * Which of React's element calls a call is: `createElement`,
    * `cloneElement`, or the JSX runtime's `jsx`, `jsxs`, and `jsxDEV`,
-   * by any local name or through a namespace.
+   * by any local name, through a namespace, a `const`, or a
+   * destructuring.
    */
   const readReactCall = (
     call: ts.CallExpression,
   ): "clone" | "create" | undefined => {
-    const callee = call.expression
+    const resolved = resolveValue(call.expression)
 
-    const resolved = ts.isIdentifier(callee)
-      ? resolveIdentifier(callee)
-      : ts.isPropertyAccessExpression(callee) &&
-          ts.isIdentifier(callee.expression)
-        ? (() => {
-            const base = resolveIdentifier(
-              callee.expression,
-            )
-
-            return base?.type === "external" &&
-              (base.name === "*" || base.name === "default")
-              ? {
-                  from: base.from,
-                  name: callee.name.text,
-                  type: "external" as const,
-                }
-              : undefined
-          })()
-        : undefined
-
-    if (resolved?.type !== "external") {
-      return undefined
-    }
-
-    if (resolved.from === "react") {
-      return resolved.name === "createElement"
-        ? "create"
-        : resolved.name === "cloneElement"
-          ? "clone"
-          : undefined
-    }
-
-    return JSX_RUNTIMES.has(resolved.from) &&
-      JSX_FACTORIES.has(resolved.name)
-      ? "create"
+    return resolved?.type === "external"
+      ? readFactory(resolved)
       : undefined
   }
 
@@ -1002,11 +1364,14 @@ export const readSourceRule = ({
         return
       }
 
-      if (
-        LOGIC_ENTRIES.has(from) &&
-        stateHookNames.has(name)
-      ) {
-        facts.stateHooks.add(name)
+      if (LOGIC_ENTRIES.has(from)) {
+        if (stateHookNames.has(name)) {
+          facts.stateHooks.add(name)
+        } else if (name === UNKNOWN_MEMBER) {
+          facts.stateHooks.add(
+            `${name} of ${from} ${describe(identifier)}`,
+          )
+        }
 
         return
       }
@@ -1186,6 +1551,67 @@ export const readSourceRule = ({
       }
     }
 
+    /**
+     * A package value used in code. A member is read as `readExternal`
+     * reads it. Where the check cannot follow a value, it counts what
+     * the value could be: a React or `logic` namespace passed on whole,
+     * and React's element calls used as a value, not called.
+     */
+    const readValue = (
+      resolved: External,
+      node: ts.Node,
+    ) => {
+      const isFollowed =
+        (ts.isVariableDeclaration(node.parent) &&
+          node.parent.initializer === node) ||
+        ((ts.isPropertyAccessExpression(node.parent) ||
+          ts.isElementAccessExpression(node.parent)) &&
+          node.parent.expression === node)
+
+      const isCalled =
+        ts.isCallExpression(node.parent) &&
+        node.parent.expression === node
+
+      const isReact =
+        resolved.from === "react" ||
+        JSX_RUNTIMES.has(resolved.from)
+
+      if (getIsNamespace(resolved)) {
+        if (isFollowed || getIsDeclarationName(node)) {
+          return
+        }
+
+        if (LOGIC_ENTRIES.has(resolved.from)) {
+          facts.stateHooks.add(
+            `${resolved.from} passed on whole ${describe(node)}`,
+          )
+        } else if (isReact) {
+          facts.renders.add(declaration.key)
+          facts.controls.add(
+            `${resolved.from} passed on whole ${describe(node)}`,
+          )
+        }
+
+        return
+      }
+
+      if (
+        readFactory(resolved) &&
+        !isCalled &&
+        !isFollowed &&
+        !getIsDeclarationName(node)
+      ) {
+        facts.renders.add(declaration.key)
+        facts.controls.add(
+          `${resolved.name} from ${resolved.from} used as a value ${describe(node)}`,
+        )
+
+        return
+      }
+
+      readExternal(resolved, node, false)
+    }
+
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node)) {
         return
@@ -1224,27 +1650,28 @@ export const readSourceRule = ({
         }
       }
 
-      // A member of a namespace import, such as `logic.useVisibility`.
+      // A member of a package's namespace, such as
+      // `logic.useVisibility` or `L["useVisibility"]`, or of a `ui`
+      // module's namespace.
       if (
-        ts.isPropertyAccessExpression(node) &&
-        ts.isIdentifier(node.expression) &&
+        (ts.isPropertyAccessExpression(node) ||
+          ts.isElementAccessExpression(node)) &&
         !getIsInTypePosition(node)
       ) {
-        const base = resolveIdentifier(node.expression)
+        const resolved = resolveValue(node)
 
-        if (
-          base?.type === "external" &&
-          (base.name === "*" || base.name === "default")
+        if (resolved?.type === "external") {
+          readValue(resolved, node)
+        } else if (
+          resolved?.type === "ui" &&
+          resolved.declaration !== declaration.key &&
+          ts.isPropertyAccessExpression(node) &&
+          !getIsTagName(node)
         ) {
-          readExternal(
-            {
-              from: base.from,
-              name: node.name.text,
-              type: "external",
-            },
-            node,
-            false,
-          )
+          facts.edges.push({
+            isRender: getIsComponentName(node.name.text),
+            target: resolved.declaration,
+          })
         }
       }
 
@@ -1252,6 +1679,7 @@ export const readSourceRule = ({
         ts.isIdentifier(node) &&
         !getIsInTypePosition(node) &&
         !getIsTagName(node) &&
+        !getIsDeclarationName(node) &&
         !(
           ts.isPropertyAccessExpression(node.parent) &&
           node.parent.name === node
@@ -1274,10 +1702,23 @@ export const readSourceRule = ({
               target: resolved.declaration,
             })
           }
-        } else if (resolved?.type === "external") {
-          // A value reference, not a render: a tag and an element
-          // call's first argument are read above.
-          readExternal(resolved, node, false)
+        } else {
+          const value = resolveValue(node)
+
+          if (value?.type === "external") {
+            readValue(value, node)
+          }
+        }
+      } else if (
+        ts.isIdentifier(node) &&
+        getIsDeclarationName(node) &&
+        ts.isBindingElement(node.parent)
+      ) {
+        // A name destructured from a package: `const { useVisibility } = L`.
+        const value = resolveBinding(node.parent)
+
+        if (value?.type === "external") {
+          readValue(value, node)
         }
       }
 
@@ -1435,4 +1876,272 @@ export const readSourceRule = ({
   }
 
   return { flagged, modules, stateHookNames }
+}
+
+/** Why a module that the rule covers neither registers nor contributes. */
+export type Exemption =
+  | {
+      note: string
+      /** The module that renders this one and registers or contributes for it. */
+      of: string
+      reason: "part"
+    }
+  | {
+      note: string
+      /** The delivery item in the design that adds its entry. */
+      phase: number
+      reason: "phase"
+    }
+  | {
+      note: string
+      /** It has no entry in the design. */
+      reason: "noEntry"
+    }
+  | {
+      /** The kind, from the design's kinds table, that the entry is. */
+      kind: string
+      note: string
+      /**
+       * A built phase whose delivery item names the kind, and which did
+       * not build this module's entry: work that is due, with what
+       * blocks it in the note.
+       */
+      phase: number
+      reason: "overdue"
+    }
+  | {
+      note: string
+      /** The design names no phase for it yet. */
+      reason: "unscheduled"
+    }
+
+export type ModuleStatus =
+  | "contributes"
+  | "missing"
+  | "neither"
+  | "registers"
+
+/** Whether a module registers, contributes, or neither. */
+export const readStatus = (
+  report: SourceRuleReport,
+  module: string,
+): ModuleStatus => {
+  const facts = report.modules.get(module)
+
+  if (!facts) {
+    return "missing"
+  }
+
+  if (facts.registers.size > 0) {
+    return "registers"
+  }
+
+  if (
+    facts.contributes.size > 0 &&
+    facts.stateHooks.size === 0
+  ) {
+    return "contributes"
+  }
+
+  return "neither"
+}
+
+/** A module's component: its file name without the extension. */
+const toComponentName = (module: string) =>
+  basename(module).replace(/\.tsx?$/, "")
+
+/**
+ * What is wrong with each exemption's reason, read against the report
+ * and the design's text. Each reason has a check:
+ *
+ * - `part`: the owner renders it, the owner registers or contributes
+ *   or is itself a part of a module that does, and the part calls no
+ *   state-kind hook of its own, since state is an entry's.
+ * - `phase`: a later phase that the delivery list names.
+ * - `overdue`: a built phase whose delivery item names the kind, and a
+ *   kind the kinds table lists.
+ * - `noEntry`: when the kinds table lists the component, it renders a
+ *   module that registers, which is its entry.
+ * - `unscheduled`: the delivery list does not name the component.
+ *
+ * And every note says something.
+ */
+export const readExemptionProblems = ({
+  builtPhase,
+  design,
+  exemptions,
+  report,
+}: {
+  /** The last phase the code has built. */
+  builtPhase: number
+  design: string
+  exemptions: Readonly<Record<string, Exemption>>
+  report: SourceRuleReport
+}): string[] => {
+  const delivery =
+    design
+      .split("\n## ")
+      .find((section) =>
+        section.startsWith("Delivery: "),
+      ) ?? ""
+
+  const deliveryItems = delivery.split(/\n(?=\d+\. \*\*)/)
+
+  const readDeliveryItem = (phase: number) =>
+    deliveryItems.find((item) =>
+      item.startsWith(`${phase}. **`),
+    )
+
+  const kindRows = (
+    design
+      .split("\n### ")
+      .find((section) =>
+        section.startsWith(
+          "The kinds and their value types",
+        ),
+      ) ?? ""
+  )
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+
+  const getIsInKindsTable = (name: string) =>
+    kindRows.some((row) =>
+      (row.split("|")[2] ?? "").includes(`\`${name}\``),
+    )
+
+  return Object.entries(exemptions).flatMap(
+    ([module, exemption]) => {
+      const problems: string[] = []
+
+      const name = toComponentName(module)
+
+      if (exemption.note.trim().length < 20) {
+        problems.push(
+          "its note is too short to be a reason",
+        )
+      }
+
+      if (exemption.reason === "part") {
+        const owner = report.modules.get(exemption.of)
+
+        if (!owner?.composes.has(module)) {
+          problems.push(
+            `${exemption.of} does not render it`,
+          )
+        }
+
+        const hooks = [
+          ...(report.modules.get(module)?.stateHooks ?? []),
+        ]
+
+        if (hooks.length > 0) {
+          problems.push(
+            `it calls ${hooks.join(", ")} itself, and a part holds no state of its own, so it needs its own entry or another reason`,
+          )
+        }
+
+        // The owner registers or contributes, or is itself a part of
+        // one that does.
+        const seen = new Set<string>()
+
+        let current = exemption.of
+
+        while (
+          readStatus(report, current) === "neither" &&
+          !seen.has(current)
+        ) {
+          seen.add(current)
+
+          const next = exemptions[current]
+
+          if (next?.reason !== "part") {
+            break
+          }
+
+          current = next.of
+        }
+
+        if (readStatus(report, current) === "neither") {
+          problems.push(
+            `${exemption.of} neither registers nor contributes, and is not a part of a module that does, so give this module the owner's reason`,
+          )
+        }
+      }
+
+      if (exemption.reason === "phase") {
+        if (exemption.phase <= builtPhase) {
+          problems.push(
+            `phase ${exemption.phase} is built, so the entry is due now`,
+          )
+        }
+
+        if (!readDeliveryItem(exemption.phase)) {
+          problems.push(
+            `the design's delivery list has no phase ${exemption.phase}`,
+          )
+        }
+      }
+
+      if (exemption.reason === "overdue") {
+        const item = readDeliveryItem(exemption.phase)
+
+        if (exemption.phase > builtPhase) {
+          problems.push(
+            `phase ${exemption.phase} is not built yet, so give it reason "phase"`,
+          )
+        }
+
+        if (!item) {
+          problems.push(
+            `the design's delivery list has no phase ${exemption.phase}`,
+          )
+        } else if (
+          !new RegExp(`\\b${exemption.kind}s?\\b`).test(
+            item,
+          )
+        ) {
+          problems.push(
+            `phase ${exemption.phase}'s delivery item does not name ${exemption.kind}`,
+          )
+        }
+
+        if (
+          !kindRows.some((row) =>
+            row.startsWith(`| \`${exemption.kind}\` |`),
+          )
+        ) {
+          problems.push(
+            `the kinds table has no kind ${exemption.kind}`,
+          )
+        }
+      }
+
+      if (
+        exemption.reason === "noEntry" &&
+        getIsInKindsTable(name) &&
+        ![
+          ...(report.modules.get(module)?.composes ?? []),
+        ].some(
+          (one) => readStatus(report, one) === "registers",
+        )
+      ) {
+        problems.push(
+          `the kinds table lists \`${name}\`, and it renders no module that registers, so it has an entry to build`,
+        )
+      }
+
+      if (
+        exemption.reason === "unscheduled" &&
+        delivery.includes(`\`${name}\``)
+      ) {
+        problems.push(
+          `the design's delivery list names \`${name}\`, so give it that phase`,
+        )
+      }
+
+      return problems.map(
+        (problem) => `${module}: ${problem}`,
+      )
+    },
+  )
 }

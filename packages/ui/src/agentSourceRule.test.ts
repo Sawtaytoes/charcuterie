@@ -14,10 +14,11 @@
  *   from `@charcuterie/logic` for each kind the engine's `AgentKind`
  *   names that has one;
  * - renders a native control (`<button>`, `<input>`, `<select>`,
- *   `<textarea>`, `<summary>`, or an `<a>` with an `href` or a
- *   spread), an element with a widget or window role, a tag whose type
- *   may be one of those, or a component from another package the
- *   check cannot read;
+ *   `<textarea>`, `<summary>`, `<dialog>`, or an `<a>` with an `href`
+ *   or a spread), an element with a widget or window role, a
+ *   focusable element with a press handler, a `contentEditable`
+ *   element, a tag whose type may be one of those, or a component from
+ *   another package the check cannot read;
  * - or renders a `ui` module that does.
  *
  * Each covered module then:
@@ -25,8 +26,10 @@
  * - **registers**: it reaches one of the seam's entry hooks, itself
  *   or through a function it calls;
  * - **contributes**: it calls no state-kind hook, and hands an element
- *   or a part to an entry another component registers, through the
- *   seam or a seam helper such as `pickerAgent.ts`;
+ *   or a part to an entry another component registers: it reaches
+ *   `trackAgentElement`, `attachAgentElement`, or
+ *   `trackAgentControlPart`, itself or through a helper. No module does
+ *   today;
  * - **composes**: it calls no state-kind hook and renders no control
  *   of its own, only other `ui` modules, each covered in its own row.
  *   These are listed in `composesOnly`, so a new one is a choice
@@ -50,7 +53,12 @@ import { join, resolve } from "node:path"
 import ts from "typescript"
 import { expect, test } from "vitest"
 
-import { readSourceRule } from "../scripts/agentSourceRule.ts"
+import {
+  type Exemption,
+  readExemptionProblems,
+  readSourceRule,
+  readStatus,
+} from "../scripts/agentSourceRule.ts"
 
 const sourceDirectory = resolve(import.meta.dirname)
 
@@ -66,38 +74,8 @@ const logicSourceDirectory = resolve(
   "../logic/src",
 )
 
-/** Why a module that the rule covers neither registers nor contributes. */
-type Exemption =
-  | {
-      note: string
-      /** The module that renders this one and registers or contributes for it. */
-      of: string
-      reason: "part"
-    }
-  | {
-      note: string
-      /** The delivery item in the design that adds its entry. */
-      phase: number
-      reason: "phase"
-    }
-  | {
-      note: string
-      /** It has no entry in the design. */
-      reason: "noEntry"
-    }
-  | {
-      note: string
-      /**
-       * Phase 5's delivery item names it, and phase 5 did not build it:
-       * work that is due, with what blocks it in the note.
-       */
-      reason: "overdue"
-    }
-  | {
-      note: string
-      /** The design names no phase for it yet. */
-      reason: "unscheduled"
-    }
+/** The last phase the code has built. */
+const BUILT_PHASE = 5
 
 /**
  * Modules that render other `ui` modules' controls and none of their
@@ -150,6 +128,8 @@ const exemptions: Readonly<Record<string, Exemption>> = {
   },
   "ActionTiles/ActionTiles.tsx": {
     note: "Phase 5 registers links, and a tile with an `href` is a link the list draws itself, as the router's link or an `<a>`, not through TextLink; a tile with `onSelect` is a `<button>`. Each tile needs its own registration and a test that its name is the tile's label.",
+    kind: "link",
+    phase: 5,
     reason: "overdue",
   },
   "Board/BoardCard.tsx": {
@@ -171,9 +151,8 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "part",
   },
   "CatalogPicker/CatalogPickerRail.tsx": {
-    note: "The open panel's group rail filters the members. Phase 5c leaves it out of the picker's entry, and an open panel's controls are `option` entries in phase 8.",
-    phase: 8,
-    reason: "phase",
+    note: "The open panel's group rail: a toolbar of pressed buttons, each a group tab that filters the members. Phase 5c leaves it out of the picker's entry, and no phase names a filter control, so it needs design.",
+    reason: "unscheduled",
   },
   "ColorPicker/ColorPicker.tsx": {
     note: "Its value is a color, which no kind holds, and its panel is a popover (phase 8). Needs design.",
@@ -243,7 +222,7 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "Lightbox/Lightbox.tsx": {
-    note: "An overlay with its own step buttons, rendered in a Dialog.",
+    note: "An overlay in a `Dialog`, which phase 8 registers. Its step buttons are `Button`s and register. Its own unregistered control is the thumbnail trigger `<button>` that opens it, a reveal edge, which phase 8 declares.",
     phase: 8,
     reason: "phase",
   },
@@ -262,7 +241,9 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "MarkdownLine/MarkdownLine.tsx": {
-    note: "Phase 5 registers links. Links inside rendered markdown are drawn as the router's link or an `<a>`, not through TextLink; drawing them as UnstyledLink would register them, with a test that their markup is unchanged.",
+    note: "Phase 5 registers links. Each link is drawn in a map over the parsed runs, as the router's link or an `<a>`, so registering needs a component for each. With an `href`, the plain runs on each side of a markdown link are separate anchors to that one `href`, so one destination can be two entries with different names, and that needs a naming rule.",
+    kind: "link",
+    phase: 5,
     reason: "overdue",
   },
   "MediaTile/MediaTile.tsx": {
@@ -289,10 +270,6 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     phase: 8,
     reason: "phase",
   },
-  "Nav/NavLink.tsx": {
-    note: "Phase 5 registers links. Nav draws each link in its bar and again in its overflow popover when the bar folds, and measures the bar to decide, so registering needs a test that one destination is one entry in every layout.",
-    reason: "overdue",
-  },
   "Overlay/OverlayPanel.tsx": {
     note: "The panel under Dialog, Modal, and Popover.",
     phase: 8,
@@ -305,6 +282,8 @@ const exemptions: Readonly<Record<string, Exemption>> = {
   },
   "PortraitTiles/PortraitTiles.tsx": {
     note: "Phase 5 registers links, and a tile with an `href` is a link the list draws itself, as the router's link or an `<a>`, not through TextLink; a tile with `onSelect` is a `<button>`. Each tile needs its own registration and a test that its name is the tile's label.",
+    kind: "link",
+    phase: 5,
     reason: "overdue",
   },
   "RadioGroup/RadioGroupOption.tsx": {
@@ -423,26 +402,8 @@ const report = readSourceRule({
   sourceDirectory,
 })
 
-const getStatus = (module: string) => {
-  const facts = report.modules.get(module)
-
-  if (!facts) {
-    return "missing"
-  }
-
-  if (facts.registers.size > 0) {
-    return "registers"
-  }
-
-  if (
-    facts.contributes.size > 0 &&
-    facts.stateHooks.size === 0
-  ) {
-    return "contributes"
-  }
-
-  return "neither"
-}
+const getStatus = (module: string) =>
+  readStatus(report, module)
 
 const describeFacts = (module: string) => {
   const facts = report.modules.get(module)
@@ -493,6 +454,7 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
     "CatalogPicker/CatalogPicker.tsx",
     "Checkbox/Checkbox.tsx",
     "IconButton/IconButton.tsx",
+    "Nav/NavLink.tsx",
     "Picker/Picker.tsx",
     "RadioGroup/RadioGroup.tsx",
     "RouterLink/UnstyledLink.tsx",
@@ -583,86 +545,12 @@ test("each composes-only module renders no control and calls no state-kind hook 
 })
 
 test("each exemption's reason holds", async () => {
-  const design = await readFile(designFile, "utf8")
-
-  const delivery =
-    design
-      .split("\n## ")
-      .find((section) =>
-        section.startsWith("Delivery: "),
-      ) ?? ""
-
-  const wrong = Object.entries(exemptions).flatMap(
-    ([module, exemption]) => {
-      const problems: string[] = []
-
-      if (exemption.note.trim().length < 20) {
-        problems.push(
-          "its note is too short to be a reason",
-        )
-      }
-
-      if (exemption.reason === "part") {
-        const owner = report.modules.get(exemption.of)
-
-        if (!owner?.composes.has(module)) {
-          problems.push(
-            `${exemption.of} does not render it`,
-          )
-        }
-
-        // The owner registers or contributes, or is itself a part of
-        // one that does.
-        const seen = new Set<string>()
-
-        let current = exemption.of
-
-        while (
-          getStatus(current) === "neither" &&
-          !seen.has(current)
-        ) {
-          seen.add(current)
-
-          const next = exemptions[current]
-
-          if (next?.reason !== "part") {
-            break
-          }
-
-          current = next.of
-        }
-
-        if (getStatus(current) === "neither") {
-          problems.push(
-            `${exemption.of} neither registers nor contributes, and is not a part of a module that does, so give this module the owner's reason`,
-          )
-        }
-      }
-
-      if (exemption.reason === "phase") {
-        if (exemption.phase <= 5) {
-          problems.push(
-            `phase ${exemption.phase} is built, so the entry is due now`,
-          )
-        }
-
-        if (
-          !new RegExp(
-            `^${exemption.phase}\\. \\*\\*`,
-            "m",
-          ).test(delivery)
-        ) {
-          problems.push(
-            `the design's delivery list has no phase ${exemption.phase}`,
-          )
-        }
-      }
-
-      return problems.map(
-        (problem) => `${module}: ${problem}`,
-      )
-    },
-  )
-
-  expect(wrong).toEqual([])
+  expect(
+    readExemptionProblems({
+      builtPhase: BUILT_PHASE,
+      design: await readFile(designFile, "utf8"),
+      exemptions,
+      report,
+    }),
+  ).toEqual([])
 })

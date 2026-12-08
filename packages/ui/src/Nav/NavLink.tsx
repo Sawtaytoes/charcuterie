@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { MouseEvent, ReactNode } from "react"
 
@@ -103,6 +104,13 @@ const RESTING_CLASS: Record<NavLinkPlacement, string> = {
  * The router seam is `ButtonLink`'s, unchanged: an external
  * destination or a fragment falls back to a plain anchor rather than
  * being pushed onto a history stack that has no route for it.
+ *
+ * Under an `AgentRegistryProvider`, each destination is one `link`
+ * entry, `NavLink`, named by its label, whose value is its `href`.
+ * `Nav` mounts a destination once, in the bar or in the folded panel,
+ * so it is one entry in every layout. Folding the bar remounts the
+ * link, which registers again. Outside a provider, the ref is the
+ * bar's measuring callback, as before.
  */
 export const NavLink = ({
   isCurrent,
@@ -113,6 +121,14 @@ export const NavLink = ({
   trackElement,
 }: NavLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
+
+  const linkRef = useAgentControl<HTMLAnchorElement>(
+    (element: HTMLAnchorElement | null) => {
+      trackElement?.(element)
+    },
+    "NavLink",
+    "link",
+  )
 
   const isExternal = item.isExternal === true
 
@@ -169,9 +185,7 @@ export const NavLink = ({
 
         onNavigate?.()
       }}
-      ref={(element: HTMLAnchorElement | null) => {
-        trackElement?.(element)
-      }}
+      ref={linkRef}
       // `noreferrer` beside `noopener` on purpose: one closes the
       // `window.opener` hole, the other stops this app's address
       // leaking as the referrer to a product it does not own.

@@ -2744,9 +2744,9 @@ decision.
 ## What changed when phase 5e was built
 
 Phase 5e adds the source rule from "The components and the stories" as an acceptance check,
-and measures the settings screen for the last time in phase 5. Its review found that
-`BadgeButton` was left out of phase 5, so phase 5e registers it. It changes no other
-published code. None of it changes a decision.
+and measures the settings screen for the last time in phase 5. Its reviews found that
+`BadgeButton` and `NavLink` were left out of phase 5, so phase 5e registers them. It changes
+no other published code. None of it changes a decision.
 
 1. **The rule is a test that reads the source.** `packages/ui/src/agentSourceRule.test.ts`
    holds the rule and its lists. `packages/ui/scripts/agentSourceRule.ts` reads `ui`'s
@@ -2773,61 +2773,102 @@ published code. None of it changes a decision.
      - **`<dialog>` counts**, since it is a window that the kinds table lists under
        `visibility`. A focusable element with no press handler, such as a scroll region,
        does not count: it holds focus, not an action.
-     - **A tag is read wherever it is written**: in JSX, in React's `createElement` by any
-       local name or through a namespace, in the JSX runtime's `jsx` and `jsxs`, and in a
-       `cloneElement`'s props. A tag held in a variable, a top-level constant, or a map,
+     - **A tag is read wherever it is written**: in JSX, in React's `createElement`, in
+       the JSX runtime's `jsx` and `jsxs`, and in a `cloneElement`'s props. An element call
+       is found by any import name, through a namespace or a default import, through a
+       `const` that holds it, and through a destructuring of React. A tag held in a variable, a top-level constant, or a map,
        such as a link that is the router's link or an `<a>`, is read from its type.
      - **A role is read wherever it is written**: as an attribute, in a spread object, in
        a typed spread whose role is a set of string literals, and on a `ui` component that
        passes its props to an element.
-     - **Where the reader cannot tell, it counts a control.** A tag or a role whose type is
-       not a known string counts, and so does a component from another package. Seven
-       components from other packages are listed as not controls, each with a reason, such
-       as `FloatingPortal`. The chart plots are not on that list: TanStack's plots take
-       focus for keyboard tooltips.
+     - **Where the reader cannot tell, it counts what the code could be.** A tag or a role
+       whose type is not a known string counts as a control, and so does a component from
+       another package. Seven components from other packages are listed as not controls,
+       each with a reason, such as `FloatingPortal`. The chart plots are not on that list:
+       TanStack's plots take focus for keyboard tooltips. React's element calls used as a
+       value and not called, a React member read with a computed key, and a React
+       namespace passed on whole count as controls. A `logic` member read with a computed
+       key, and a `logic` namespace passed on whole, count as state-kind hooks.
    - **Facts move along references.** A call, or a value reference to a lowercase name,
      brings the target's facts into the caller, so `Picker` renders the `<button>` that
      `renderButtonElement` draws. A JSX tag, or a value reference to a PascalCase name,
      only records that the module composes the target, which answers for its own controls
-     in its own row. A type reference is not a reference. Re-exports are followed, local
-     ones too, so a `ui` module that passes on a `logic` hook under another name passes on
-     the hook. A hook read through a namespace import, such as `logic.useVisibility()`,
-     counts. A cycle is safe.
-   - **Its known limits.** It does not follow a dynamic `import()`, so a module that
-     renders a `lazy(() => import(...))` component loses only the "composes" link; the
-     imported module still has its own row. A seam hook read as a value counts as
-     registering, even if nothing calls it. A role that a component passes on from its
-     caller as an open `string` does not make that component a control; the caller's
-     literal role is read where the caller writes it. `ui` has no `lazy` component and no
-     uncalled seam hook today.
+     in its own row. A type reference is not a reference. A cycle is safe.
+   - **Names are resolved through the checker's aliases**: imports, re-exports, default
+     exports, named or not, `export * as`, and namespace imports, of `ui` modules and of
+     packages. So a `ui` module that passes on a `logic` hook under another name passes on
+     the hook. A package member is followed through a namespace (`logic.useVisibility()`),
+     a key (`L["useStatus"]()`), a destructuring (`const { useVisibility } = L`), and a
+     `const` that holds it. Where the checker cannot follow, as into a package the program
+     does not resolve, the reader reads the exports by name.
+   - **Its known limits**, each a way a control can pass unseen or a module can pass as
+     registering when it does not:
+     - It does not follow a dynamic `import()`. A `lazy` component whose loader names its
+       module's export is composed. One whose loader returns the module's default export
+       is not, so the module that renders it loses only the "composes" link. The imported
+       module still has its own row.
+     - It reads no branch. A seam hook read as a value counts as registering even if
+       nothing calls it, and so does a helper that reaches the seam only on a branch that
+       never runs.
+     - A role in a spread counts only when its type is a set of string literals. A role
+       that a component passes on from its caller as an open `string` does not make that
+       component a control; the caller's literal role is read where the caller writes it.
+       A `tabIndex` in a spread is not read, so a spread focusable element with a press
+       handler is missed.
+     - It reads only what the source writes as a tag, an attribute, or a props object. A
+       role set with `setAttribute`, and markup set with `dangerouslySetInnerHTML`, are not
+       read.
+     - `<video controls>`, `<audio controls>`, `<iframe>`, and a `<details>` with no
+       `<summary>` are not controls to it. Each holds controls that the browser draws, and
+       the kinds table has no kind for any of them.
+     - It does not check that what a contributing module hands to an entry is the control
+       it renders.
+
+     In `ui` today, `Combobox` sets a role with `setAttribute`, and `Chart`'s portable
+     renderer sets its markup with `dangerouslySetInnerHTML`. Both are listed for other
+     reasons. `ui` has no `lazy` component, no uncalled seam hook, and none of those four
+     elements.
 2. **Each covered module has one status.** A module is covered when it calls a state-kind
    hook, renders a control, or renders a module that is covered. Of the 136 modules that
    render, 100 are covered:
 
    | Status | Modules | What the check asks |
    | --- | --- | --- |
-   | Registers | 16 | It reaches one of the seam's entry or control hooks, itself or through a call. |
-   | Contributes | 0 | It calls no state-kind hook, and reaches one of the seam's exports that hand an element or a part to another component's entry (`trackAgentControlPart`, `trackAgentElement`, `attachAgentElement`, `requireAgentElement`, or `AgentCompositeScope`), itself or through a helper. A helper that only reads the seam is not enough, and neither is a row, place, or region scope. |
+   | Registers | 17 | It reaches one of the seam's entry or control hooks, itself or through a call. |
+   | Contributes | 0 | It calls no state-kind hook, and reaches one of the seam's exports that keep an element or a part for another component's entry (`trackAgentElement`, `attachAgentElement`, or `trackAgentControlPart`), itself or through a helper. A helper that only reads the seam is not enough, and neither is a scope. |
    | Composes only | 28 | It calls no state-kind hook and renders no control of its own, only other `ui` modules. |
-   | Exempt | 56 | It is in `exemptions`, with a reason and a note. |
+   | Exempt | 55 | It is in `exemptions`, with a reason and a note. |
 
    `Field` registers too, but it renders its caller's control by cloning it, so it is not
    covered. No module contributes today. `AccordionSection` and `CatalogPickerPanel`
    counted as contributing in the first draft, because each calls a helper that reads the
    seam. Neither reaches an export that hands a part to an entry; each receives a callback
    from its owner. So each is now a `part` of its owner.
+
+   Two of the seam's exports do not count as contributing. `requireAgentElement` only
+   looks up an element that another call kept, and hands nothing to an entry.
+   `AgentCompositeScope` merges the entries registered inside it into one entry, but
+   rendering it registers none of the module's own controls, so it counts as a scope. A
+   module that renders it still registers each control through a hook, or hands it to an
+   entry.
 3. **The lists cannot go stale.** Both lists are typed, and the test checks every row:
    - A listed module that no longer exists, that now registers or contributes, or that is
      no longer covered fails, and so does a module listed twice.
    - A composes-only module must have no control and no state-kind hook of its own.
    - A `part` must be rendered by the module it names, and that module must register or
-     contribute, itself or as a `part` of a module that does.
+     contribute, itself or as a `part` of a module that does. A part must call no
+     state-kind hook of its own, since state is an entry's. The test cannot check that the
+     owner's entry covers the part: an owner may read its parts through refs it keeps
+     itself, as `RadioGroup` does, so the check accepts any owner that registers.
    - A `phase` must be a later phase that the delivery list above names.
-   - An `overdue` row names work that an earlier phase's delivery item covers and that
-     phase did not build.
+   - An `overdue` row names a built phase and a kind. The phase's delivery item must name
+     the kind, and the kinds table must list it.
+   - A `noEntry` component that the kinds table lists, such as `CopyButton`, must render a
+     module that registers, which is its entry.
+   - An `unscheduled` component must not be named in the delivery list.
    - Every note must say something.
    - The test also checks that the reader sees the whole package: more than 100 modules,
-     the ten hook and core names, and exactly the 16 modules that register.
+     the ten hook and core names, and exactly the 17 modules that register.
      `agentSourceReader.test.ts` runs the reader on a small package that it writes for
      each run, with one case for each way a control or a hook can reach a module, and the
      cases that must stay unseen. So a reader that went blind fails, not passes.
@@ -2836,10 +2877,10 @@ published code. None of it changes a decision.
    | Reason | Count | Modules |
    | --- | --- | --- |
    | `part` | 7 | A tab, a radio option, a segmented option, a catalog member, an accordion section, and a catalog panel, each tracked by the component that renders it, and `AnchorLink`, which the link that renders it registers. |
-   | `phase` 8 | 14 | `Dialog`, `Modal`, `OverlayPanel`, `Popover`, `Menu`, `MenuAction`, `Lightbox`, the command palette's panel and options, `Listbox` and its options, `CatalogPickerRail`, and the overflow menus of `Toolbar` and `Nav`. Phase 8 adds overlay entries, reveal edges, and `option` entries. |
+   | `phase` 8 | 13 | `Dialog`, `Modal`, `OverlayPanel`, `Popover`, `Menu`, `MenuAction`, `Lightbox`, the command palette's panel and options, `Listbox` and its options, and the overflow menus of `Toolbar` and `Nav`. Phase 8 adds overlay entries, reveal edges, and `option` entries. `Lightbox`'s step buttons are `Button`s and register; its own control is the thumbnail trigger, a reveal edge. |
    | `noEntry` | 9 | The deprecated `Select` (section 2), `Tooltip`, `Chart`, `ComparisonChart`, `CopyButton`'s off-screen copy fallback, `FileDropZone`'s file input, `Shell`'s skip link, `HtmlView`'s allowed tags, and `ReactRouterLink`, which the link that renders it registers. |
-   | `overdue` | 4 | Links that phase 5's delivery item names and phase 5 did not register. See item 5. |
-   | `unscheduled` | 22 | See item 5. |
+   | `overdue` | 3 | Links that phase 5's delivery item names and phase 5 did not register. See item 5. |
+   | `unscheduled` | 23 | See item 5. |
 
    - **`Tooltip`** holds no control. Its text names or describes its trigger, and the kinds
      table does not list it.
@@ -2852,17 +2893,26 @@ published code. None of it changes a decision.
    control that phase 8 does not cover, and that no earlier phase named, has no phase yet.
 5. **What phase 5 left undone, and what has no phase yet.** Delivery item 5 says links
    register in phase 5. Each of these is a follow-up:
-   - **Done in phase 5e:** `BadgeButton` (`button`) was in the kinds table and left out of
-     phase 5b. It now registers with one `useAgentControl` on its `<button>`, as `Button`
-     does, with its own agent test and rows in the opt-out and server render tests.
-   - **`overdue`, links that phase 5 names:** `NavLink`, `MarkdownLine`'s content links,
-     and the links in `ActionTiles` and `PortraitTiles`. None is a one-line change.
-     `Nav` draws each link in its bar and again in its overflow popover when the bar
-     folds, and measures the bar to decide, so registering `NavLink` needs a test that one
-     destination is one entry in every layout. `MarkdownLine` draws links from parsed
-     text, so it needs a name for each and a test with two links of the same text. A tile
-     draws a link or a `<button>` for each item, not through `TextLink`, so each needs its
-     own registration and a test that its name is the tile's label.
+   - **Done in phase 5e:**
+     - `BadgeButton` (`button`) was in the kinds table and left out of phase 5b. It now
+       registers with one `useAgentControl` on its `<button>`, as `Button` does, with its
+       own agent test and rows in the opt-out and server render tests.
+     - `NavLink` (`link`) now registers with one `useAgentControl`, which passes the bar's
+       measuring callback on. `Nav` mounts a destination once, in the bar or in the folded
+       panel, never both, so it is one entry in every layout. Folding the bar unmounts the
+       bar's links and mounts the panel's, which register again. `NavLink.agent.test.tsx`
+       checks the bar, a fold, the open panel, an unfold, a rail, and a bottom bar, and
+       that the bar still folds, which it cannot do unless its measuring callback gets
+       each link.
+   - **`overdue`, links that phase 5 names:** `MarkdownLine`'s content links, and the
+     links in `ActionTiles` and `PortraitTiles`. None is a one-line change, since each
+     draws its links in a map over its items, and a hook cannot run in a map: each needs a
+     component for each link.
+     - `MarkdownLine` has a second problem. With an `href`, the plain runs on each side of
+       a markdown link are separate anchors to that one `href`, so one destination can be
+       two entries with different names. That needs a naming rule.
+     - A tile draws a link or a `<button>` for each item, not through `TextLink`, so each
+       needs a test that its name is the tile's label.
    - **In the kinds table, still unscheduled:** `SearchInput`'s own `<input>` and
      `MarkdownEditor`'s `<textarea>` (`text`), `RangeSlider` (`number`, with two thumbs
      to design), and the read-only status of `Toast` and `MediaTile`.
@@ -2872,6 +2922,10 @@ published code. None of it changes a decision.
    - **A value no kind holds yet:** `ColorPicker` and its custom panel, `DatePicker` and
      its grid, `Combobox` and its options, `TimecodeInput`, `HtmlEditor`, and the two
      CodeMirror views.
+   - **A filter the design has no kind for:** `CatalogPickerRail`, a toolbar of pressed
+     buttons in the open catalog panel, each a group tab that filters the members. Phase
+     5c leaves it out of the picker's entry. It is not an `option` entry, so phase 8 does
+     not cover it.
    - **A gesture the design has no verb for:** `DropRail`, whose targets take a drop.
 6. **Not built: "no element is bound to two entries".** The same bullet in "The
    components and the stories" and section 3 asks for it. It is a check of a rendered page,
@@ -2880,7 +2934,7 @@ published code. None of it changes a decision.
    entry. A rendered check of every registering component is a follow-up.
 7. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after
    `pnpm build`, at `master` (`37dd897`). None of the three screens renders
-   `BadgeButton`, so the figures are phase 5d's.
+   `BadgeButton` or `Nav`, so the figures are phase 5d's.
 
    `measure.ts` takes a new flag, `--without-seam`. It builds the same screen with
    `@charcuterie/logic/agent/react` replaced by `size/noSeam.ts`, a module that does
@@ -2910,8 +2964,9 @@ published code. None of it changes a decision.
    gone, one that registers, and one that is not covered, a composes-only row for a module
    with a control, a part whose owner does not register, a short note, and a reader that
    did not follow a call. Each one failed, with a message that names the module and what
-   to do. Each reader case that the review asked for failed on the first draft's reader
-   and passes now. `packages/ui/README.md` adds the rule to "Adding a component".
+   to do. Each reader case that the two reviews asked for failed on the reader before its
+   fix and passes now, and so does each reason check, which the reader's tests run on a
+   small design of their own. `packages/ui/README.md` adds the rule to "Adding a component".
    - **The test files ship in `src`, and import `../scripts/`, which does not ship.** That
      is harmless: `ui`'s published entries never import a test file, so a consumer never
      resolves the missing path. Other tests in `src` already reach a folder that does not
