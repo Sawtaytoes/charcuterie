@@ -423,18 +423,23 @@ describe("drainShots", () => {
     }
   })
 
-  it("stops waiting for a page that never finishes closing", async () => {
+  it("lets go of a crashed page that never finishes closing", async () => {
     const shots = makeShots(3)
     const { openPage, pages } = makeBrowser({
       isCloseStalled: true,
     })
 
     const result = await drainShots({
-      capture: shoot,
+      capture: async (page, shot) => {
+        await shoot(page, shot)
+        // Every page crashes after its shot, so each stalled close is a
+        // renderer that is already gone.
+        page.hasCrashed = true
+      },
       closeTimeoutMs: 20,
       openPage,
       shots,
-      shotsPerPage: 1,
+      shotsPerPage: 0,
       workerCount: 1,
     })
 
@@ -442,5 +447,110 @@ describe("drainShots", () => {
     expect(pages.flatMap((page) => page.shots)).toEqual(
       shots.map((shot) => shot.fileName),
     )
+  })
+
+  it("stops the run when a live page never finishes closing, so pages cannot pile up", async () => {
+    const { openPage, pages } = makeBrowser({
+      isCloseStalled: true,
+    })
+
+    await expect(
+      drainShots({
+        capture: shoot,
+        closeTimeoutMs: 20,
+        openPage,
+        shots: makeShots(6),
+        shotsPerPage: 1,
+        workerCount: 1,
+      }),
+    ).rejects.toThrow(/did not close within 20 ms/)
+    expect(pages).toHaveLength(1)
+    expect(pages[0].shots).toEqual(["story-00.png"])
+  })
+
+  it("does not open, or fail on, a page nobody needs any more", async () => {
+    // Worker 0 is held inside close() until worker 1 has shot the last
+    // shot. Worker 0 can never open a second page.
+    /** @type {() => void} */
+    let releaseClose = () => {}
+    const heldClose = new Promise((onRelease) => {
+      releaseClose = () => onRelease(undefined)
+    })
+    /** @type {number[]} */
+    const openedBy = []
+    /** @type {string[]} */
+    const shot = []
+
+    const result = await drainShots({
+      capture: async (_page, { fileName }) => {
+        shot.push(fileName)
+        await wait(5)
+
+        if (fileName === "story-02.png") {
+          releaseClose()
+        }
+      },
+      openPage: async (workerIndex) => {
+        if (
+          workerIndex === 0 &&
+          openedBy.includes(workerIndex)
+        ) {
+          throw new Error("browser has been closed")
+        }
+
+        openedBy.push(workerIndex)
+
+        return {
+          close: () =>
+            workerIndex === 0
+              ? heldClose
+              : Promise.resolve(),
+          isUsable: () => true,
+          page: workerIndex,
+        }
+      },
+      shots: makeShots(3),
+      shotsPerPage: 1,
+      workerCount: 2,
+    })
+
+    expect(result.failures).toEqual([])
+    expect(shot).toEqual(
+      makeShots(3).map(({ fileName }) => fileName),
+    )
+    expect(openedBy).toEqual([0, 1, 1])
+  })
+
+  it("reports the error that stopped the run, not a later one", async () => {
+    let opened = 0
+
+    await expect(
+      drainShots({
+        capture: () => wait(5),
+        openPage: async (workerIndex) => {
+          opened += 1
+
+          if (opened <= 2) {
+            return {
+              close: async () => {},
+              isUsable: () => true,
+              page: workerIndex,
+            }
+          }
+
+          // Worker 1 fails first; worker 0 fails 20 ms later.
+          if (workerIndex === 0) {
+            await wait(20)
+
+            throw new Error("second failure")
+          }
+
+          throw new Error("first failure")
+        },
+        shots: makeShots(10),
+        shotsPerPage: 1,
+        workerCount: 2,
+      }),
+    ).rejects.toThrow("first failure")
   })
 })

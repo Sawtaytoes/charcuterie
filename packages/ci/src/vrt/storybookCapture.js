@@ -259,13 +259,19 @@ export const captureStorybooks = async (argv, env) => {
   // From here on, everything that is opened is closed again on every
   // path. A listening server keeps Node alive, so one left open would stop
   // a failed capture from exiting.
+  // One server per directory: two prefixes may name the same Storybook,
+  // and a second server under the same key would never be closed.
   const servers = new Map(
     await Promise.all(
-      options.sources.map(
-        async (source) =>
+      [
+        ...new Set(
+          options.sources.map((source) => source.staticDir),
+        ),
+      ].map(
+        async (staticDir) =>
           /** @type {const} */ ([
-            source.staticDir,
-            await serveStatic(source.staticDir),
+            staticDir,
+            await serveStatic(staticDir),
           ]),
       ),
     ),

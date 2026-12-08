@@ -51,7 +51,7 @@ export const isFreshPageDue = ({
  * it. Playwright's `page.close()` has no timeout of its own and waits for
  * the target to report that it closed. A renderer the kernel killed
  * normally reports at once, but a worker that waited forever would hold
- * up the whole run, so the wait is bounded and the page is left behind.
+ * up the whole run.
  */
 export const PAGE_CLOSE_TIMEOUT_MS = 10_000
 
@@ -61,19 +61,24 @@ export const PAGE_CLOSE_TIMEOUT_MS = 10_000
  *
  * @param {{ close: () => Promise<void> }} lease
  * @param {number} timeoutMs
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} whether the close settled in time
  */
 const closeWithin = (lease, timeoutMs) => {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer
 
   return Promise.race([
-    lease.close().catch(() => {}),
+    lease
+      .close()
+      .catch(() => {})
+      .then(() => true),
     new Promise((onTimeout) => {
-      timer = setTimeout(onTimeout, timeoutMs)
+      timer = setTimeout(() => onTimeout(false), timeoutMs)
     }),
-  ]).then(() => {
+  ]).then((isClosed) => {
     clearTimeout(timer)
+
+    return /** @type {boolean} */ (isClosed)
   })
 }
 
@@ -83,14 +88,23 @@ const closeWithin = (lease, timeoutMs) => {
  * A worker opens any fresh page it is due BEFORE it claims its next shot,
  * then claims and starts that shot with nothing awaited in between. So
  * shots start in list order across workers, exactly as they did when a
- * page lasted the whole run.
+ * page lasted the whole run. A worker that finds the queue empty after
+ * closing or opening a page stops there, so a page nobody needs can
+ * neither be opened nor fail the run.
  *
- * A failed shot is recorded and the run goes on. A page that cannot be
- * OPENED is not a shot failure: the browser is gone or broken. The other
- * workers finish the shot they are on and claim no more, every page is
- * closed, and then the run rejects with that error. No shot is claimed
- * and left unshot, and the caller never tears the browser down under a
- * worker that is still shooting.
+ * A failed shot is recorded and the run goes on. Two things stop the run
+ * instead, because they mean the browser is gone or wedged:
+ *
+ * - a page that cannot be OPENED while shots are still waiting for it;
+ * - a page that is still alive and does not close within
+ *   `closeTimeoutMs`. Opening the next page anyway would let live pages
+ *   pile up, which is the memory growth this pool exists to prevent. A
+ *   CRASHED page that will not close is let go: its renderer is gone.
+ *
+ * Then the other workers finish the shot they are on and claim no more,
+ * every page is closed, and the run rejects with the error that stopped
+ * it, not a later one. No shot is claimed and left unshot, and the caller
+ * never tears the browser down under a worker that is still shooting.
  *
  * @template {{ fileName: string }} Shot
  * @template Page
@@ -118,10 +132,11 @@ export const drainShots = async ({
   const failures = []
   let cursor = 0
   let pagesOpened = 0
-  let isStopped = false
+  /** @type {{ error: unknown } | null} */
+  let stopReason = null
 
   const hasShotsLeft = () =>
-    !isStopped && cursor < shots.length
+    stopReason == null && cursor < shots.length
 
   /**
    * @param {number} workerIndex
@@ -145,15 +160,39 @@ export const drainShots = async ({
             const stale = lease
 
             lease = null
-            await closeWithin(stale, closeTimeoutMs)
+
+            const isClosed = await closeWithin(
+              stale,
+              closeTimeoutMs,
+            )
+
+            if (!isClosed && stale.isUsable()) {
+              throw new Error(
+                `A capture page did not close within ${closeTimeoutMs} ms. Stopping, so live pages cannot pile up.`,
+              )
+            }
+
+            // Another worker may have taken the last shot, or stopped the
+            // run, while this one was closing its page.
+            if (!hasShotsLeft()) {
+              break
+            }
           }
 
-          lease = await openPage(workerIndex)
+          try {
+            lease = await openPage(workerIndex)
+          } catch (error) {
+            // No shot was waiting for this page after all.
+            if (!hasShotsLeft()) {
+              break
+            }
+
+            throw error
+          }
+
           pagesOpened += 1
           shotsOnPage = 0
 
-          // Another worker may have taken the last shot, or failed, while
-          // this one was replacing its page.
           if (!hasShotsLeft()) {
             break
           }
@@ -178,9 +217,10 @@ export const drainShots = async ({
         }
       }
     } catch (error) {
-      isStopped = true
-
-      throw error
+      // The first error stops the run and is the one reported.
+      if (stopReason == null) {
+        stopReason = { error }
+      }
     } finally {
       if (lease != null) {
         await closeWithin(lease, closeTimeoutMs)
@@ -188,18 +228,14 @@ export const drainShots = async ({
     }
   }
 
-  const outcomes = await Promise.allSettled(
+  await Promise.all(
     Array.from({ length: workerCount }, (_, workerIndex) =>
       worker(workerIndex),
     ),
   )
 
-  const rejection = outcomes.find(
-    (outcome) => outcome.status === "rejected",
-  )
-
-  if (rejection != null) {
-    throw rejection.reason
+  if (stopReason != null) {
+    throw stopReason.error
   }
 
   return { failures, pagesOpened }
