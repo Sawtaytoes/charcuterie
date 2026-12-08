@@ -22,7 +22,10 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   not, gives `hasHiddenText: true`; an empty `<button>` there gives `hasHiddenText: false`.
   A wrapping `<label>`, and a `<label for>` inside the region, give `""` too. To migrate,
   name the control with a `<label for>` outside the region, which the browser draws, or
-  pass an explicit descriptor label.
+  pass an explicit descriptor label. A `<label for>` names
+  only a labelable HTML element, such as an `input`, a `button`, a `select`, or a
+  `textarea`; a custom control, such as a `<div role="button">`, needs an explicit
+  descriptor label.
 - **Under a closed panel, some labels are hidden that 2.17 kept.** A panel closed with
   `hidden`, `display: none`, or `content-visibility: hidden` still hides the control, not
   its name. But nothing in it is laid out, so the bridge decides from the DOM, and hides
@@ -36,10 +39,15 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   `<button>`'s own `aria-label` and a wrapping `<label>` included. To migrate, name the
   control with a `<label for>` the browser draws, in the `<summary>` or outside the
   `<details>`, or pass an explicit descriptor label. An `aria-labelledby` that points at a
-  `<span>` in the summary still gives `""`.
-- **A `<slot>`'s own `aria-label` no longer names anything.** An `aria-labelledby` that
-  points at `<slot aria-label="Slot label">Draft</slot>` now reads `Draft`, the text the
-  slot renders, as Chromium does. To migrate, point `aria-labelledby` at a rendered HTML
+  `<span>` in the summary still gives `""`. A `<label for>` names
+  only a labelable HTML element, such as an `input`, a `button`, a `select`, or a
+  `textarea`; a custom control, such as a `<div role="button">`, needs an explicit
+  descriptor label.
+- **A `<slot>`'s own `aria-label` and `title` no longer name anything.** An
+  `aria-labelledby` that points at `<slot aria-label="Slot label">Draft</slot>` now reads
+  `Draft`, the text the slot renders, as Chromium does. A slot with only a `title`, such as
+  `<slot title="Title-only slot"></slot>`, read `Title-only slot` in 2.17 and reads `""`
+  now. To migrate, point `aria-labelledby` at a rendered HTML
   label that belongs to the control: a visible `<span>` beside a button, outside it, gives
   the button an empty name, and the same `<span>` inside the button names it.
 - **In a DOM with no layout engine, such as jsdom, names read from the DOM are empty.**
@@ -49,17 +57,13 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   descriptor label, such as `label: "Alpha"`, is still published. To migrate, test agent
   names in a real browser, as with Vitest's browser mode.
 - **`useNativeAgentControl` has an optional fifth parameter, `hasParts?: boolean`.** A call
-  with four arguments behaves as before. Two TypeScript patterns break: spreading
+  with four arguments behaves as before. Two TypeScript patterns break. Spreading
   `Parameters<typeof useNativeAgentControl>` into a four-argument adapter fails with
-  TS2554, and assigning the hook to a callback type whose fifth parameter is a type that
-  `boolean | undefined` does not fit, such as `string`, fails with TS2322. A fifth
-  parameter typed `boolean` or `undefined` compiles. To migrate, forward the fifth
+  TS2554. Assigning the hook to a callback type fails with TS2322 unless every type the
+  callback's fifth parameter accepts fits `boolean | undefined`: a fifth parameter typed
+  `string`, or `string | boolean | undefined`, fails, and one typed `boolean` or
+  `undefined` compiles. To migrate, forward the fifth
   argument, or type the adapter with five parameters, the fifth a `boolean`.
-- **`useBuiltAgentEntry` and `useBuiltAgentEntryNode` pass the builder an argument:** the
-  composite the entry is part of, or `null`. A builder that takes no parameters is
-  unchanged. A builder whose first parameter is a type that `AgentComposite | null` does
-  not fit fails with TS2345. To migrate, drop that parameter, or type it
-  `AgentComposite | null`.
 - **A `Field` with a `description` or an `error` gives a custom child a callback ref.**
   Inside an `AgentRegistryProvider`, around a child that is not a native control, such as
   a `Picker` or your own component, the child gets a ref callback in place of the object
@@ -67,18 +71,16 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   The callback passes the element on to the caller's ref. To migrate, the custom child must accept callback refs, for example through
   `forwardRef`, or by passing the `ref` it receives on to its element, never reading
   `.current` from it.
-- **A `CatalogPicker` on its own: its "Clear search" entry changes with the picker.** While
-  the panel searches, the button is a `button` entry, as in 4.33. Inside a composite, it is
-  one more of the composite's parts, as in 4.33, with no entry of its own.
-  - When the picker's trigger is private, under `data-agent-secret` or a secret
-    `AgentRegion`, the entry carries `isSecret`. It also carries `isPlaceWithheld` in
-    `query({ within: "Clear search" })`.
-  - When the trigger is under `data-agent-hidden` or a hidden `AgentRegion`, or the picker
-    is hidden or read-denied, the entry is left out.
-  - When an agent place around the picker closes while the portaled panel stays open, the
-    entry stays, with `isShown: false`.
-  - For a private picker under an agent place that is closed and has no name, a snapshot
-    can show both `isPlaceWithheld` and `isShown: false`, even where the label is unique.
+- **A `CatalogPicker` on its own: its "Clear search" entry follows the picker's trigger.**
+  While the panel searches, the button is a `button` entry, as in 4.33. Its portaled panel
+  is not under the trigger in the DOM, so 4.33 ignored a plain mark around the trigger.
+  What is new:
+  - Under a plain `data-agent-secret` around the trigger, the entry carries `isSecret`. A
+    private picker's entry also carries `isPlaceWithheld` in
+    `query({ within: "Clear search" })`, and a snapshot can show it, even where the label
+    is unique, for a picker under an agent place that is closed and has no name.
+  - Under a plain `data-agent-hidden` around the trigger, or when a `canRead` policy
+    denies the picker, the entry is left out.
 - **"Clear search" can blank another control's name.** While a picker's panel, or the whole
   picker, is hidden, its "Clear search" label joins the hidden phrases. A visible control
   whose name contains those words, such as "Clear search" or "Clear search filters", is
@@ -100,11 +102,17 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   While `CatalogPicker`'s panel searches, its "Clear search" button registers as a `button`
   entry, as in 4.33.0, filed under the picker's entry and under the marks on the picker's
   trigger (see **Breaking changes**); inside a composite, it is one more of the
-  composite's parts, as in 4.33.0. Inside an `AgentCompositeScope`, a picker gives its
-  value, choices, label, and other fields only to a composite whose own kind is
-  `singlePicker`. Any other composite, such as a `button`, `link`, or `text` one, takes
-  only its marks: a hidden or read-denied trigger drops it, and a private trigger or open
-  panel makes the composite private. Outside a provider, a picker calls one seam hook and builds nothing; its
+  composite's parts, as in 4.33.0. Under a secret `AgentRegion`, or an agent place that
+  closes while the panel stays open, the entry carries `isSecret` or `isShown: false`, as
+  in 4.33.0. Inside an `AgentCompositeScope`, a picker gives its value, choices, label,
+  and other fields only where they reach a `singlePicker` entry: when its composite, and
+  every composite that one is nested in, has its own kind `singlePicker`. Any other
+  composite, such as a `button`, `link`, or `text` one, takes only its marks: a hidden or
+  unreadable trigger drops it, and a private trigger or open panel makes the composite
+  private. A `canRead` policy is asked about the entry the bridge publishes, and inside a
+  composite that is the composite, not the picker: a policy that denies
+  `component === "Picker"` does not reach a picker inside one. To deny it there, match the
+  composite's `component` or `label`. Outside a provider, a picker calls one seam hook and builds nothing; its
   trigger keeps the ref it had before, and a standalone `Listbox` does exactly what it did.
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s
@@ -121,10 +129,15 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   prop. So when a parent ignores a choice, the reopened list no longer shows that choice as
   selected. A `value` that matches no option selects none, and the list opens on its first
   option, as before. A standalone `Listbox` keeps its behavior.
-- `@charcuterie/logic/agent/react`: `useBuiltAgentEntry` and `useBuiltAgentEntryNode` call
-  the builder with the `AgentCompositeScope` the entry is part of, or `null`, so a part can
-  choose what it gives. New type `AgentComposite`, with `getKind()`, which reads the
-  composite's own `kind` when it is called, or `undefined`; new type `AgentEntryBuilder`.
+- `@charcuterie/logic/agent/react`: new `useBuiltAgentEntryInComposite(build)` and
+  `useBuiltAgentEntryNodeInComposite(build)` are `useBuiltAgentEntry` and
+  `useBuiltAgentEntryNode` whose builder is given the `AgentCompositeScope` the entry is
+  part of, or `null`, so a part can choose what it gives. `useBuiltAgentEntry` and
+  `useBuiltAgentEntryNode` still call their builder with no argument. New type
+  `AgentComposite`: `getKind()` reads the composite's own `kind`, once a read pass, or
+  `undefined`, and `outer` is the composite it is nested in, or `null`. New type
+  `AgentEntryBuilder`. A composite's own `kind` is read once in each read, however many
+  parts ask for it.
 - `@charcuterie/logic/agent/react`: new `readAgentMark(element, selectors)` says whether an
   element renders under a selector in the composed tree, as the engine's own mark checks read.
   It is for a composite whose part sits outside its anchor, such as a portaled panel. Call it

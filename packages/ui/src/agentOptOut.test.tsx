@@ -107,12 +107,16 @@ const countBuilds = vi.hoisted(
         return input
       }
 
-      const build = input as unknown as () => unknown
+      const build = input as unknown as (
+        ...args: unknown[]
+      ) => unknown
 
-      return (() => {
+      // Passes on exactly the arguments it is given, so a builder
+      // sees the composite only where the hook gives it one.
+      return ((...args: unknown[]) => {
         descriptors.builds += 1
 
-        return build()
+        return build(...args)
       }) as Input
     },
 )
@@ -444,6 +448,20 @@ vi.mock(
             countBuilds(build),
           ),
         )) as typeof original.useBuiltAgentEntryNode,
+      useBuiltAgentEntryInComposite: ((build) =>
+        callLogicHook("useBuiltAgentEntryInComposite", () =>
+          original.useBuiltAgentEntryInComposite(
+            countBuilds(build),
+          ),
+        )) as typeof original.useBuiltAgentEntryInComposite,
+      useBuiltAgentEntryNodeInComposite: ((build) =>
+        callLogicHook(
+          "useBuiltAgentEntryNodeInComposite",
+          () =>
+            original.useBuiltAgentEntryNodeInComposite(
+              countBuilds(build),
+            ),
+        )) as typeof original.useBuiltAgentEntryNodeInComposite,
       AgentOwnedPlaceScope: (
         props: ComponentProps<
           typeof original.AgentOwnedPlaceScope
@@ -1622,7 +1640,7 @@ test("without a provider, a routed Tabs calls its pre-bridge hooks, passes its p
 
 const PICKERS = [
   {
-    entryHook: "useBuiltAgentEntry",
+    entryHook: "useBuiltAgentEntryInComposite",
     name: "Picker",
     render: (ref: CallerRef, count: number) => (
       <Picker
@@ -1639,7 +1657,7 @@ const PICKERS = [
   },
   {
     // Its node owns the search field's clear button.
-    entryHook: "useBuiltAgentEntryNode",
+    entryHook: "useBuiltAgentEntryNodeInComposite",
     name: "CatalogPicker",
     render: (ref: CallerRef, count: number) => (
       <CatalogPicker

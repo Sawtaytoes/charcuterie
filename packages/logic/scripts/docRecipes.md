@@ -329,6 +329,49 @@ const SectionTabs = ({ label }: { label: string }) => {
 }
 ```
 
+## useBuiltAgentEntryInComposite
+
+Register one control as `useBuiltAgentEntry` does, with a builder that is given the `AgentCompositeScope` the entry is part of, or `null`. Call `getKind()` on it from a descriptor callback or getter, to choose what the part gives the composite. `outer` is the composite that one is part of, or `null`. `useBuiltAgentEntry` calls its builder with no argument.
+
+```tsx
+const RegionPicker = ({ value }: { value: string }) => {
+  useBuiltAgentEntryInComposite((composite) => ({
+    component: "RegionPicker",
+    kind: "singlePicker",
+    label: "Region",
+    ownership: "caller",
+    get read() {
+      return composite === null || composite.getKind() === "singlePicker"
+        ? () => value
+        : undefined
+    },
+  }))
+  return <button type="button">{value}</button>
+}
+```
+
+## useBuiltAgentEntryNodeInComposite
+
+Register one control as `useBuiltAgentEntryNode` does, and get its node back, with a builder that is given the composite, as `useBuiltAgentEntryInComposite`'s is.
+
+```tsx
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
+
+const SectionTabs = ({ label }: { label: string }) => {
+  const owner = useBuiltAgentEntryNodeInComposite((composite) => ({
+    component: composite === null ? "Tabs" : "TabsPart",
+    kind: "singlePicker",
+    label,
+    ownership: "component",
+  }))
+  return (
+    <AgentOwnedPlaceScope getLabel={() => "Billing"} owner={owner}>
+      <p>Card number</p>
+    </AgentOwnedPlaceScope>
+  )
+}
+```
+
 ## useAgentControl
 
 Register a control whose value the DOM holds: a button, a link, a checkbox, a text field, or a number. Put the ref it returns on the control's element. Inside a provider, the ref is a callback that holds the element by its ref and passes it on to your own `ref`. The entry reads its name, value, disabled and read-only state, and a number's range from that element when an agent reads, with hidden text removed. A `null` kind registers nothing, for an element that another entry speaks for. Outside a provider, it returns your `ref` itself and builds nothing.

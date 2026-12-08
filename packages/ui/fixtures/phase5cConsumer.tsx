@@ -2,7 +2,10 @@
  * A strict consumer of what phase 5c of the agent bridge adds: the
  * seam's `readAgentMark`, `readAgentControlParts`, and
  * `readAgentNameExcluding`, beside `readAgentName`, whose 2.17.0
- * signature is unchanged,
+ * signature is unchanged; `useBuiltAgentEntryInComposite` and
+ * `useBuiltAgentEntryNodeInComposite`, with their `AgentComposite` and
+ * `AgentEntryBuilder`, beside `useBuiltAgentEntry` and
+ * `useBuiltAgentEntryNode`, whose 2.17.0 builder takes no argument;
  * `renderButtonElement` at `Button`'s source path, and the props that
  * `Listbox.tsx`'s `PickerListbox` and `CatalogPicker`'s panel and option
  * take for the picker's one agent entry. These exist only at this head,
@@ -15,14 +18,23 @@
  */
 
 import type {
+  AgentComposite,
   AgentControlParts,
+  AgentEntryBuilder,
+  AgentEntryDescriptor,
+  AgentKind,
   AgentName,
+  AgentNode,
 } from "@charcuterie/logic/agent/react"
 import {
   readAgentControlParts,
   readAgentMark,
   type readAgentName,
   type readAgentNameExcluding,
+  useBuiltAgentEntry,
+  type useBuiltAgentEntryInComposite,
+  type useBuiltAgentEntryNode,
+  type useBuiltAgentEntryNodeInComposite,
 } from "@charcuterie/logic/agent/react"
 import type {
   ButtonProps,
@@ -101,7 +113,42 @@ export const arePhase5cTypesExact: [
     typeof Listbox,
     (props: ListboxProps) => ReactNode
   >,
+  IsExact<
+    typeof useBuiltAgentEntry,
+    (build: () => AgentEntryDescriptor) => void
+  >,
+  IsExact<
+    typeof useBuiltAgentEntryNode,
+    (build: () => AgentEntryDescriptor) => AgentNode | null
+  >,
+  IsExact<
+    typeof useBuiltAgentEntryInComposite,
+    (build: AgentEntryBuilder) => void
+  >,
+  IsExact<
+    typeof useBuiltAgentEntryNodeInComposite,
+    (build: AgentEntryBuilder) => AgentNode | null
+  >,
+  IsExact<
+    AgentEntryBuilder,
+    (
+      composite: AgentComposite | null,
+    ) => AgentEntryDescriptor
+  >,
+  IsExact<
+    AgentComposite,
+    {
+      getKind: () => AgentKind | undefined
+      outer: AgentComposite | null
+    }
+  >,
 ] = [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
   true,
   true,
   true,
@@ -123,3 +170,19 @@ export const isMarked: boolean = readAgentMark(
 /** For an entry's `getElement`, which runs only inside a provider. */
 export const readParts = (trigger: Element): boolean =>
   readAgentControlParts(trigger).getHasError()
+
+/**
+ * A 2.17.0 builder that reads `arguments`, which still compiles, and
+ * which `useBuiltAgentEntry` still calls with none.
+ */
+export const useArgumentsBuilder = (label: string) => {
+  useBuiltAgentEntry(function build() {
+    return {
+      component: "Probe",
+      kind: "button",
+      // biome-ignore lint/complexity/noArguments: a 2.17.0 builder may read them.
+      label: `${label} ${arguments.length}`,
+      ownership: "dom",
+    }
+  })
+}

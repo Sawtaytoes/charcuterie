@@ -1,5 +1,5 @@
 import { useVisibility } from "@charcuterie/logic"
-import { useBuiltAgentEntryNode } from "@charcuterie/logic/agent/react"
+import { useBuiltAgentEntryNodeInComposite } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { Placement } from "@floating-ui/react"
 import {
@@ -307,24 +307,26 @@ export const CatalogPicker = ({
   let isAgentPart = false
 
   // The entry's node owns the search field's clear button.
-  const agentNode = useBuiltAgentEntryNode((composite) => {
-    agentLink = readPickerAgentLink(getState)
+  const agentNode = useBuiltAgentEntryNodeInComposite(
+    (composite) => {
+      agentLink = readPickerAgentLink(getState)
 
-    isAgentPart = composite !== null
+      isAgentPart = composite !== null
 
-    return toPickerPart(
-      describePicker({
-        chosen,
-        component: "CatalogPicker",
-        isOpen,
-        label,
-        link: agentLink,
-        members: items,
-        value,
-      }),
-      composite,
-    )
-  })
+      return toPickerPart(
+        describePicker({
+          chosen,
+          component: "CatalogPicker",
+          isOpen,
+          label,
+          link: agentLink,
+          members: items,
+          value,
+        }),
+        composite,
+      )
+    },
+  )
 
   const link = agentLink as PickerAgentLink | null
 

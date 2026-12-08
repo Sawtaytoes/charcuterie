@@ -369,6 +369,34 @@ export const describePicker = ({
 }
 
 /**
+ * Whether a picker's fields may reach the entry its composites
+ * register: only when `composite`, and every composite it is nested
+ * in, has its own kind `singlePicker`, the one kind a picker's value
+ * fits. A composite that leaves its kind to its parts does not count.
+ *
+ * Only the outermost composite registers an entry. A nested one gives
+ * its merged fields to the composite around it, so a check of the
+ * nearest composite alone would let a picker's value through a
+ * `singlePicker` composite into a `link` or `button` one around it.
+ * Every kind is read when the engine reads, once a pass.
+ */
+const getIsPickerComposite = (
+  composite: AgentComposite,
+) => {
+  for (
+    let level: AgentComposite | null = composite;
+    level !== null;
+    level = level.outer
+  ) {
+    if (level.getKind() !== "singlePicker") {
+      return false
+    }
+  }
+
+  return true
+}
+
+/**
  * What a picker gives the composite it is a part of, from the
  * descriptor `describePicker` builds. This is the one place that
  * decides it.
@@ -376,17 +404,15 @@ export const describePicker = ({
  * Before 5.0.0, a picker registered nothing, so it gave a composite
  * nothing: a `button`, `link`, or `text` composite around one took its
  * value, choices, and the rest from its other parts. To keep those
- * composites as they were, a picker gives its fields only to a
- * composite whose own kind is `singlePicker`, the one kind its value
- * fits. Inside any other composite, it gives only its marks: its
- * trigger, so a hidden, read-denied, or unreadable trigger drops it,
- * and a private one makes the composite private, and `isSecret`, for a
- * private open panel. A composite that leaves its kind to its parts
- * gets the marks only, too.
+ * composites as they were, a picker gives its fields only where
+ * `getIsPickerComposite` says they reach a `singlePicker` entry.
+ * Anywhere else, it gives only its marks: its trigger, so a hidden,
+ * read-denied, or unreadable trigger drops it, and a private one makes
+ * the composite private, and `isSecret`, for a private open panel. The
+ * merge itself is 2.17.0's, so every other part's fields merge as they
+ * did.
  *
- * The composite's kind is read when the engine reads, so a composite
- * whose kind changes is read with the kind it has then. Outside a
- * composite, the descriptor is the picker's own entry, whole.
+ * Outside a composite, the descriptor is the picker's own entry, whole.
  */
 export const toPickerPart = (
   descriptor: AgentEntryDescriptor,
@@ -403,7 +429,7 @@ export const toPickerPart = (
       enumerable: true,
       get: () =>
         MARK_FIELDS.has(key) ||
-        composite.getKind() === "singlePicker"
+        getIsPickerComposite(composite)
           ? descriptor[key as keyof AgentEntryDescriptor]
           : undefined,
     })

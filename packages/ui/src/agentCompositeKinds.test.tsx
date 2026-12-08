@@ -152,3 +152,107 @@ test("a text composite with a slider keeps the slider's min, max, and step", asy
     await cleanUp()
   }
 })
+
+/** A `Picker` whose value is `amber`. */
+const renderAmberPicker = () => (
+  <Picker
+    label="Color"
+    onChange={() => undefined}
+    options={[
+      { label: "Amber", value: "amber" },
+      { label: "Blue", value: "blue" },
+    ]}
+    value="amber"
+  />
+)
+
+test.each([
+  {
+    case: "a link composite publishes its link's destination, with no choices",
+    expected: { kind: "link", value: "#details" },
+    isChoiceExpected: false,
+    outerKind: "link" as const,
+  },
+  {
+    case: "a singlePicker composite takes the picker's value and choices",
+    expected: { kind: "singlePicker", value: "amber" },
+    isChoiceExpected: true,
+    outerKind: "singlePicker" as const,
+  },
+])(
+  "around a singlePicker composite that holds a picker, then a link, $case",
+  async ({ expected, isChoiceExpected, outerKind }) => {
+    const inner = mountAnchor()
+
+    const { cleanUp, page } = await renderInComposite(
+      { kind: outerKind },
+      <>
+        <AgentCompositeScope
+          descriptor={{
+            component: "Inner",
+            getElement: () => inner,
+            kind: "singlePicker",
+            label: "Inner",
+            ownership: "caller",
+          }}
+        >
+          {renderAmberPicker()}
+        </AgentCompositeScope>
+        <TextLink href="#details">Details</TextLink>
+      </>,
+    )
+
+    try {
+      const entry = findEntry(page.bridge(), "Composite")
+
+      expect(entry).toMatchObject(expected)
+
+      expect("choices" in entry).toBe(isChoiceExpected)
+    } finally {
+      await cleanUp()
+
+      inner.remove()
+    }
+  },
+)
+
+test("a composite's own kind is read once in a snapshot, however many fields a picker in it gives", async () => {
+  const anchor = mountAnchor()
+
+  const reads = { count: 0 }
+
+  const page = await renderForAgent(
+    <AgentCompositeScope
+      descriptor={{
+        component: "Composite",
+        getElement: () => anchor,
+        get kind() {
+          reads.count += 1
+
+          return "singlePicker" as const
+        },
+        label: "Composite",
+        ownership: "caller",
+      }}
+    >
+      {renderAmberPicker()}
+    </AgentCompositeScope>,
+  )
+
+  try {
+    const bridge = page.bridge()
+
+    reads.count = 0
+
+    // One snapshot.
+    expect(findEntry(bridge, "Composite")).toMatchObject({
+      value: "amber",
+    })
+
+    expect(reads.count).toBe(1)
+  } finally {
+    await page.unmount()
+
+    anchor.remove()
+  }
+})

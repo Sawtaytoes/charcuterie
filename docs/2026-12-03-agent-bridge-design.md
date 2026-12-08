@@ -2293,7 +2293,8 @@ registers nothing.
      held by ref: the trigger, the text on it that shows the chosen value, the panel, and each
      rendered member. A choice that spells a secret field's error is withheld, and so is the
      value it names.
-2. **Not `AgentCompositeScope`.** A picker builds its one entry with `useBuiltAgentEntry`
+2. **Not `AgentCompositeScope`.** A picker builds its one entry with
+   `useBuiltAgentEntryInComposite` (`CatalogPicker`: `useBuiltAgentEntryNodeInComposite`)
    and holds its elements in a small link of its own, `pickerAgent.ts`, which is internal.
    `@charcuterie/ui`'s `exports` refuses `./src/pickerAgent.ts`, with a `null` target
    carved out of `./src/*`, which the docs check and the source rules already read as an
@@ -2324,7 +2325,7 @@ registers nothing.
    behavior: its `selectedValue` seeds the selection. `CatalogPicker`
    already rendered from `value`; its accept and ignore tests pass on master too, and guard
    that behavior.
-4. **No provider, no new work.** Outside a provider, each picker calls `useBuiltAgentEntry`
+4. **No provider, no new work.** Outside a provider, each picker calls one builder hook
    once a render, with a builder the seam never calls. It calls no control hook for its
    trigger, makes no link, and sets no ref callback of its own. The trigger keeps the
    overlay's ref and passes the caller's `ref` through, the value text has no ref, and no
@@ -2543,8 +2544,8 @@ registers nothing.
      picker's, in one place, `toPickerPart` in `pickerAgent.ts`: a picker gives its fields
      only to a composite whose own kind is `singlePicker`, the one kind its value fits, and
      gives any other composite only its marks, through its trigger and `isSecret`. To know
-     the kind, `useBuiltAgentEntry` and `useBuiltAgentEntryNode` now pass the builder the
-     composite it is inside, or `null`, with `getKind`, read when the engine reads. Inside a
+     the kind, the builder is given the composite it is inside, or `null`, with `getKind`,
+     read when the engine reads. Inside a
      composite, `CatalogPicker`'s "Clear search" button is one more of the composite's
      parts, as in 4.33.0; on its own, the picker's node owns it, under the trigger's marks.
      `agentCompositeKinds.test.tsx` checks the three 2.17.0 composites, and
@@ -2554,7 +2555,27 @@ registers nothing.
      a `<label for>` the browser draws, outside it, or in the summary, while a wrapping
      `<label>`, a `<label for>` inside, and an `aria-labelledby` target in the summary give
      `""`. It also says when `isPlaceWithheld` and `isShown: false` appear in a snapshot,
-     and narrows the TypeScript note. The test of a window with no layout fails against `ab71d62`; the test of a
+     and narrows the TypeScript note. The review after that found that a picker inside a
+     `singlePicker` composite, inside a `link` composite, gave its value to the outer link:
+     only the outermost composite registers an entry, and a nested one hands up its merged
+     fields. `AgentComposite` now has `outer`, and `getIsPickerComposite` in
+     `pickerAgent.ts` asks every level, so a picker gives its fields only when every
+     composite up to the entry is a `singlePicker`. This is what dropping the picker's
+     fields at each level would give, except that it keeps 2.17.0's merge exactly: a nested
+     composite fills those fields from its other parts, as when a picker registered
+     nothing. The review also found the builder argument changed code that still compiles,
+     through `arguments.length` and defaulted parameters, so `useBuiltAgentEntry` and
+     `useBuiltAgentEntryNode` call their builder with no argument again, and the pickers
+     use new `useBuiltAgentEntryInComposite` and `useBuiltAgentEntryNodeInComposite`. A
+     composite's own `kind` is read through `createPassRead`, once a read, for the merge and
+     for every part that asks: a `get kind()` on a composite with one `Picker` ran 11 times
+     in one snapshot, and runs once now. `agentCompositeKinds.test.tsx` checks the nested
+     `link` case and the `kind` count, and `providerOnlyPaths.browser.test.ts` checks that a
+     `function` builder sees no argument; each fails against `8187d18`. A nested
+     `singlePicker` still passes the value through. The changeset says a `canRead` policy
+     inside a composite is asked about the composite, limits the `<label for>` migration to
+     labelable elements, adds a slot's own `title`, restates the TypeScript rule, and keeps
+     only what is new about "Clear search" under **Breaking changes**. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
@@ -2571,7 +2592,7 @@ registers nothing.
      withheld whole. In the one with a plain `Size` picker, that picker's own choice is no
      longer expected to be missing from every output, only from the fields' entries, since it
      is now the picker's own choice to show.
-   - `agentOptOut.test.tsx`'s picker test now expects exactly one `useBuiltAgentEntry` call
+   - `agentOptOut.test.tsx`'s picker test now expects exactly one builder hook call
      for each render it counts, and no `useAgentControl` call. A new test opens a standalone
      `Listbox` with no provider and expects master's own hooks: no seam hook, no context
      more, and writes only into the list's own map of its options. `agentOwnSources.test.tsx` and the server render test

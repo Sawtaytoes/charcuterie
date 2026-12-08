@@ -9,6 +9,7 @@ import {
 import type {
   AgentElement,
   AgentEntryDescriptor,
+  AgentKind,
   AgentNode,
   AgentRegistry,
 } from "../types.ts"
@@ -16,6 +17,7 @@ import type { AgentScope } from "./AgentScopeContext.ts"
 import { AgentScopeContext } from "./AgentScopeContext.ts"
 import {
   createCompositeDescriptor,
+  createLiveDescriptor,
   createPassRead,
 } from "./liveDescriptor.ts"
 import {
@@ -40,19 +42,43 @@ type CompositeParts = {
   active: Map<object, AgentEntryDescriptor>
   nextPosition: number
   node: AgentNode | null
+  /**
+   * The composite's own fields, read through its latest-ref, with
+   * `kind` read through `readOwnKind`.
+   */
+  own: AgentEntryDescriptor
   positions: WeakMap<object, number>
+  /**
+   * The composite's own `kind`, read once a pass, so a part that asks
+   * for it while the composite merges reads the same call the merge
+   * does.
+   */
+  readOwnKind: () => AgentKind | undefined
   registry: AgentRegistry | null
 }
 
 const createParts = (
   registry: AgentRegistry | null,
-): CompositeParts => ({
-  active: new Map(),
-  nextPosition: 0,
-  node: registry?.createNode() ?? null,
-  positions: new WeakMap(),
-  registry,
-})
+  latest: { current: AgentEntryDescriptor },
+): CompositeParts => {
+  const readOwnKind = createPassRead(
+    (): AgentKind | undefined => latest.current.kind,
+  )
+
+  return {
+    active: new Map(),
+    nextPosition: 0,
+    node: registry?.createNode() ?? null,
+    own: createLiveDescriptor(() => latest.current, {
+      get kind() {
+        return readOwnKind() as AgentKind
+      },
+    }),
+    positions: new WeakMap(),
+    readOwnKind,
+    registry,
+  }
+}
 
 /**
  * A nested composite's anchor, for the region that carries its marks
@@ -117,13 +143,13 @@ export const AgentCompositeScope = ({
   const registry = scope?.registry ?? null
 
   const [kept, setParts] = useState(() =>
-    createParts(registry),
+    createParts(registry, latest),
   )
 
   const parts =
     kept.registry === registry
       ? kept
-      : createParts(registry)
+      : createParts(registry, latest)
 
   if (parts !== kept) {
     setParts(parts)
@@ -152,7 +178,7 @@ export const AgentCompositeScope = ({
     )
 
     const live = createCompositeDescriptor(
-      () => latest.current,
+      () => parts.own,
       getOrderedParts,
       readAnchor,
     )
@@ -221,12 +247,13 @@ export const AgentCompositeScope = ({
               },
               owner: node,
               view: {
-                getKind: () => latest.current.kind,
+                getKind: parts.readOwnKind,
+                outer: scope.composite?.view ?? null,
               },
             },
           }
         : null,
-    [scope, parts, node, latest],
+    [scope, parts, node],
   )
 
   return createElement(

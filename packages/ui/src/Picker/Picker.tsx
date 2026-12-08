@@ -1,5 +1,5 @@
 import { useVisibility } from "@charcuterie/logic"
-import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
+import { useBuiltAgentEntryInComposite } from "@charcuterie/logic/agent/react"
 import type {
   ControlSize,
   IntentName,
@@ -228,7 +228,7 @@ export const Picker = ({
   // Made only inside a provider, where the seam calls the builder.
   let agentLink: PickerAgentLink | null = null
 
-  useBuiltAgentEntry((composite) => {
+  useBuiltAgentEntryInComposite((composite) => {
     agentLink = readPickerAgentLink(getState)
 
     return toPickerPart(

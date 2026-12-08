@@ -87,5 +87,7 @@ export {
   useAgentEntry,
   useAgentEntryNode,
   useBuiltAgentEntry,
+  useBuiltAgentEntryInComposite,
   useBuiltAgentEntryNode,
+  useBuiltAgentEntryNodeInComposite,
 } from "./useAgentEntry.ts"

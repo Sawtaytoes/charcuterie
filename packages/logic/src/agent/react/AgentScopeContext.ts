@@ -38,14 +38,19 @@ export type AgentCompositeSink = {
 }
 
 /**
- * The composite a part's builder is inside: see `useBuiltAgentEntry`.
- * `getKind` reads the composite's own `kind`, from its latest render,
- * when it is called: call it from a descriptor callback or getter, so
- * a read sees the kind the composite has then. It is `undefined` when
- * the composite leaves its kind to its parts.
+ * The composite a part's builder is inside: see
+ * `useBuiltAgentEntryInComposite`. `getKind` reads the composite's own
+ * `kind`, from its latest render, once a read pass: call it from a
+ * descriptor callback or getter, so a read sees the kind the composite
+ * has then. It is `undefined` when the composite leaves its kind to
+ * its parts. `outer` is the composite this one contributes to, when it
+ * is nested, or `null`: only the outermost composite registers an
+ * entry, so a part's field reaches it only through every composite on
+ * the way.
  */
 export type AgentComposite = {
   getKind: () => AgentKind | undefined
+  outer: AgentComposite | null
 }
 
 /** An entry's latest-ref: the descriptor its last commit rendered. */
