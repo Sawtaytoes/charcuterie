@@ -62,6 +62,12 @@ const SELECT_BUTTON_CLASS =
  * user has not asked the OS for less; the surface change on the button
  * carries the press without it. Keyed on the row's OWN button, so
  * holding an action does not press the row.
+ *
+ * It goes on the row's surface, never on the `<li>`: the `<li>` is
+ * `useListMotion`'s, which animates its `scale` while it enters and
+ * writes its `transition` while it slides. On the `<li>`, a row
+ * pressed while entering did not sink, and one pressed while sliding
+ * snapped instead of easing.
  */
 const SELECTABLE_ROW_CLASS =
   "relative transition-transform duration-(--duration-fast) ease-standard motion-safe:has-[>button:active]:scale-[0.99]"
@@ -88,6 +94,16 @@ const SELECTABLE_ROW_CLASS =
  * under the text instead of crushing the label to an ellipsis and
  * nothing. No container query: the wrap is decided by the content
  * itself.
+ *
+ * ### The `<li>` is the motion's; the surface inside it is the row's
+ *
+ * `motionProps` go on the `<li>`, and nothing else does: the enter and
+ * exit animate its `opacity` and `scale`, and a slide writes its
+ * `translate` and `transition` inline. Everything the row draws, the
+ * press included, is on the surface `div` inside it, so the press
+ * sinks a row that is still entering and eases on a row that is
+ * sliding. The divider between rows is the `<li>`'s border, so it
+ * stays put while the row is held.
  *
  * ### The layers of a selectable row
  *
@@ -128,123 +144,125 @@ export const GroupedListRow = ({
     : null
 
   return (
-    <li
-      {...motionProps}
-      className={toClassName(
-        "flex flex-wrap items-center gap-x-3 gap-y-2",
-        ROW_SIZE_CLASS[size],
-        isSelectable && SELECTABLE_ROW_CLASS,
-        isHighlighted && "relative",
-        isMuted && "bg-surface-sunken",
-        motionProps?.className,
-      )}
-    >
-      {isSelectable ? (
-        <button
-          aria-label={item.selectLabel ?? item.label}
-          className={SELECT_BUTTON_CLASS}
-          onClick={onSelect}
-          title={isTextTruncated ? clippedLabel : undefined}
-          type="button"
-        />
-      ) : null}
-
+    <li {...motionProps}>
       <div
         className={toClassName(
-          "flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5",
-          passThroughClass,
+          "flex flex-wrap items-center gap-x-3 gap-y-2",
+          ROW_SIZE_CLASS[size],
+          isSelectable && SELECTABLE_ROW_CLASS,
+          isHighlighted && "relative",
+          isMuted && "bg-surface-sunken",
         )}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            className={toClassName(
-              "min-w-0 max-w-full font-medium",
-              isMuted
-                ? "text-content-secondary"
-                : "text-content-primary",
-              size === "sm" ? "text-sm" : "text-md",
-              overflowClass,
-            )}
-            ref={labelRef}
+        {isSelectable ? (
+          <button
+            aria-label={item.selectLabel ?? item.label}
+            className={SELECT_BUTTON_CLASS}
+            onClick={onSelect}
             title={
-              isTextTruncated && !isSelectable
-                ? clippedLabel
-                : undefined
+              isTextTruncated ? clippedLabel : undefined
             }
-          >
-            {item.label}
-          </span>
-
-          {item.badges ? (
-            <span className="flex min-w-0 flex-wrap items-center gap-1">
-              {item.badges}
-            </span>
-          ) : null}
-        </div>
-
-        {item.description ? (
-          <span
-            className={toClassName(
-              "block min-w-0 text-content-secondary",
-              size === "sm" ? "text-xs" : "text-sm",
-              overflowClass,
-            )}
-            ref={descriptionRef}
-            title={
-              isTextTruncated
-                ? clippedDescription
-                : undefined
-            }
-          >
-            {item.description}
-          </span>
+            type="button"
+          />
         ) : null}
 
-        {item.content ? (
-          <div className="mt-1 min-w-0 wrap-anywhere text-content-secondary text-sm">
-            {item.content}
-          </div>
-        ) : null}
-      </div>
-
-      {item.aside ? (
         <div
           className={toClassName(
-            // An 11rem floor, so a short figure does not squeeze in
-            // beside a phone-width label: it sits beside the text only
-            // when there is room for a real column, and drops under
-            // it otherwise. `min(…, 100%)` keeps the floor from
-            // overflowing a list narrower than the floor itself.
-            "flex min-w-[min(11rem,100%)] max-w-full flex-[0_1_auto] wrap-anywhere",
+            "flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5",
             passThroughClass,
           )}
         >
-          {item.aside}
-        </div>
-      ) : null}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className={toClassName(
+                "min-w-0 max-w-full font-medium",
+                isMuted
+                  ? "text-content-secondary"
+                  : "text-content-primary",
+                size === "sm" ? "text-sm" : "text-md",
+                overflowClass,
+              )}
+              ref={labelRef}
+              title={
+                isTextTruncated && !isSelectable
+                  ? clippedLabel
+                  : undefined
+              }
+            >
+              {item.label}
+            </span>
 
-      {item.actions ? (
-        <div
-          className={toClassName(
-            "flex shrink-0 items-center gap-2",
-            isSelectable && "relative",
-          )}
-        >
-          {item.actions}
-        </div>
-      ) : null}
+            {item.badges ? (
+              <span className="flex min-w-0 flex-wrap items-center gap-1">
+                {item.badges}
+              </span>
+            ) : null}
+          </div>
 
-      {isHighlighted ? (
-        <span
-          aria-hidden
-          // A new key is a new ring, and a new ring pulses again.
-          key={item.highlightKey}
-          className={toClassName(
-            "charcuterie-highlight pointer-events-none absolute inset-0 inset-ring-2",
-            HIGHLIGHT_RING_CLASS[highlightIntent],
-          )}
-        />
-      ) : null}
+          {item.description ? (
+            <span
+              className={toClassName(
+                "block min-w-0 text-content-secondary",
+                size === "sm" ? "text-xs" : "text-sm",
+                overflowClass,
+              )}
+              ref={descriptionRef}
+              title={
+                isTextTruncated
+                  ? clippedDescription
+                  : undefined
+              }
+            >
+              {item.description}
+            </span>
+          ) : null}
+
+          {item.content ? (
+            <div className="mt-1 min-w-0 wrap-anywhere text-content-secondary text-sm">
+              {item.content}
+            </div>
+          ) : null}
+        </div>
+
+        {item.aside ? (
+          <div
+            className={toClassName(
+              // An 11rem floor, so a short figure does not squeeze in
+              // beside a phone-width label: it sits beside the text only
+              // when there is room for a real column, and drops under
+              // it otherwise. `min(…, 100%)` keeps the floor from
+              // overflowing a list narrower than the floor itself.
+              "flex min-w-[min(11rem,100%)] max-w-full flex-[0_1_auto] wrap-anywhere",
+              passThroughClass,
+            )}
+          >
+            {item.aside}
+          </div>
+        ) : null}
+
+        {item.actions ? (
+          <div
+            className={toClassName(
+              "flex shrink-0 items-center gap-2",
+              isSelectable && "relative",
+            )}
+          >
+            {item.actions}
+          </div>
+        ) : null}
+
+        {isHighlighted ? (
+          <span
+            aria-hidden
+            // A new key is a new ring, and a new ring pulses again.
+            key={item.highlightKey}
+            className={toClassName(
+              "charcuterie-highlight pointer-events-none absolute inset-0 inset-ring-2",
+              HIGHLIGHT_RING_CLASS[highlightIntent],
+            )}
+          />
+        ) : null}
+      </div>
     </li>
   )
 }
