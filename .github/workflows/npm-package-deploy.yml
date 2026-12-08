@@ -7,15 +7,14 @@ on:
     types: [completed]
   # Publishing is idempotent (a package publishes only when no `<pkg>-v<version>`
   # tag exists yet), so a manual re-run is safe and is how a half-failed release
-  # is retried without an empty commit. Give it the release merge's SHA: master's
+  # is retried without an empty commit. It needs the release merge's SHA: master's
   # head may already hold later commits, which would ship under the release's
-  # changelog.
+  # changelog, so a manual run never defaults to it.
   workflow_dispatch:
     inputs:
       sha:
-        description: "The release merge to publish (a commit on master). Empty means the run's branch head."
-        required: false
-        default: ""
+        description: "The release merge to publish: its full 40-character commit SHA on master."
+        required: true
 
 # Turborepo sends anonymous usage telemetry to Vercel unless one of these is set.
 # Keep both on every workflow that runs `pnpm build` (decision:
@@ -41,12 +40,24 @@ jobs:
       # the deploy starts, so a merge that lands during CI is published under
       # the version the earlier commit named: `ui-v5.0.1` was tagged on the
       # commit after the #485 version merge, and 5.0.1 shipped a change its
-      # CHANGELOG lists under 5.0.2. A manual run builds its `sha` input, or
-      # the head of the branch it was started on. Depth 2 gives the guard
-      # below the parent commit.
+      # CHANGELOG lists under 5.0.2. A manual run builds its `sha` input.
+      # Depth 2 gives the guard below the parent commit.
+      #
+      # `actions/checkout` reads only a full 40-character hex string as a
+      # commit; anything else is looked up as a branch or tag. So a manual
+      # run's input is checked first, with a message that says why.
+      - name: Check the manual run's SHA
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character lowercase commit SHA, not '${INPUT_SHA}'."
+            exit 1
+          fi
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
           fetch-depth: 2
       # Nothing that is not on master is built here, whichever path chose it.
       - name: Confirm the commit is on master
@@ -55,7 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
-          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${sha}...master" --jq .status)"
+          # `refs/heads/` so a tag named `master` cannot stand in for the branch.
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${sha}...refs/heads/master" --jq .status)"
           case "$status" in
             ahead|identical) echo "${sha} is on master." ;;
             *) echo "::error::${sha} is not on master (compare status: ${status}). Refusing to publish."; exit 1 ;;
@@ -120,21 +132,20 @@ jobs:
               continue
             fi
 
-            # After CI, publish a version only from the commit that set it,
-            # which is the Version Packages merge. CI runs finish out of
-            # order: if a later commit's CI finishes first, that commit still
-            # names the unreleased version, and publishing it would ship the
-            # later change under the earlier changelog. It skips, and the
-            # version merge's own deploy publishes. A manual run skips this
-            # check, because it is how a half-failed release is retried.
-            if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
-              # A package new in this commit has no parent version, so it publishes.
-              parent_json="$(git show "HEAD^:${dir}/package.json" 2>/dev/null || true)"
-              parent_version="$(PARENT_JSON="$parent_json" node -p 'try { JSON.parse(process.env.PARENT_JSON).version } catch { "" }')"
-              if [ "$parent_version" = "$version" ]; then
-                echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, re-run the release merge's CI, or run this workflow by hand with the release merge's SHA."
-                continue
-              fi
+            # Publish a version only from the commit that set it, which is
+            # the Version Packages merge. CI runs finish out of order: if a
+            # later commit's CI finishes first, that commit still names the
+            # unreleased version, and publishing it would ship the later
+            # change under the earlier changelog. It skips, and the version
+            # merge's own deploy publishes. A manual retry names the release
+            # merge, which set the version, so it passes; a manual run on any
+            # later commit skips the same way.
+            # A package new in this commit has no parent version, so it publishes.
+            parent_json="$(git show "HEAD^:${dir}/package.json" 2>/dev/null || true)"
+            parent_version="$(PARENT_JSON="$parent_json" node -p 'try { JSON.parse(process.env.PARENT_JSON).version } catch { "" }')"
+            if [ "$parent_version" = "$version" ]; then
+              echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, re-run the release merge's CI, or run this workflow by hand with the release merge's full SHA."
+              continue
             fi
 
             echo "→ publishing ${name}@${version}"

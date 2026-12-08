@@ -146,9 +146,10 @@ commit CI tested, and it publishes a version only from the commit that set it. A
 commit whose CI finishes first skips, so its code never ships under the earlier changelog.
 So if CI fails on the release merge, a later green commit does **not** publish it; its
 deploy prints a warning instead. Re-run that merge's CI, or start **NPM Package Deploy** by
-hand with the release merge's SHA as `sha`. A manual run with no `sha` builds master's
-head, which is right only while the head is still the release merge. Only a green
-**push** to this repository's `master` deploys; a fork's pull request never does.
+hand with the release merge's full 40-character SHA as `sha`, which is required. A
+manual run applies the same rule, so a SHA after the release merge publishes nothing.
+Only a green **push** to this repository's `master` deploys; a fork's pull request never
+does.
 
 ## House rules that bite
 
