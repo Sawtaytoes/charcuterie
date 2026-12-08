@@ -4,7 +4,7 @@
 **Date:** 2026-08-20
 **Type:** CI · Process
 **Supersedes:** —
-**Superseded by:** —
+**Superseded by:** in part, [A public repository links the VRT run, not the private report](2026-12-07-a-public-repository-links-the-vrt-run-not-the-private-report.md) (2026-12-07): on a public repository the push-build status links the CI run, not the report.
 
 ## Decision
 

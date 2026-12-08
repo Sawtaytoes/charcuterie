@@ -365,6 +365,11 @@ jobs:
       # re-attach to the source branch (PR) or the pushed branch (master).
       - name: Attach HEAD to its branch
         run: git checkout -B "${{ github.head_ref || github.ref_name }}"
+      # Mask each private host's bare name before any step can print it.
+      # GitHub masks only a secret's exact value, and reg-suit, the S3
+      # client, and a DNS error print the host in other forms.
+      - name: Mask the private hosts
+        run: node packages/ci/src/vrt/maskReportHost.js
       # The runner image pins Node/fonts for deterministic screenshots.
       # Install pnpm's native CLI into a writable prefix; older Corepack
       # releases cannot launch pnpm 12. Keep browsers in the runner-home cache.
@@ -406,7 +411,10 @@ jobs:
           set -euo pipefail
           export VRT_BASELINE_FILE="$RUNNER_TEMP/vrt-baseline-selection.json"
           echo "VRT_BASELINE_FILE=$VRT_BASELINE_FILE" >> "$GITHUB_ENV"
-          VRT_DEPENDENCY_ROOT="$PWD" node ../ci/src/vrt/selectPublishedBaseline.js
+          # Through the redactor: an error can name a private host in a
+          # letter case that no mask matches.
+          VRT_DEPENDENCY_ROOT="$PWD" node ../ci/src/vrt/selectPublishedBaseline.js 2>&1 \
+            | node ../ci/src/vrt/maskReportHost.js --redact
       - run: pnpm --filter @charcuterie/docs exec playwright install chromium
       - run: pnpm build:storybook
       - run: pnpm --filter @charcuterie/docs vrt:capture
@@ -422,7 +430,9 @@ jobs:
           AWS_REGION: ${{ secrets.VRT_S3_REGION }}
         run: |
           set -o pipefail
-          pnpm vrt:compare | tee reg-out.txt
+          # The raw output goes to reg-out.txt for the key and URL; the log
+          # gets it through the redactor.
+          pnpm vrt:compare 2>&1 | tee reg-out.txt | node ../ci/src/vrt/maskReportHost.js --redact
           echo "key=$(grep -oP "current snapshot key: '\K[0-9a-f]+" reg-out.txt | tail -1)" >> "$GITHUB_OUTPUT"
           echo "url=$(grep -oP 'Report URL: \K\S+' reg-out.txt | tail -1)" >> "$GITHUB_OUTPUT"
 
