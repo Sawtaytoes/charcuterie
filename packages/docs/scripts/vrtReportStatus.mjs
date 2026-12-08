@@ -42,7 +42,6 @@ import { readFile } from "node:fs/promises"
 import {
   buildRunUrl,
   describeReportLink,
-  detectHost,
   resolveReportLinkMode,
   selectTargetUrl,
 } from "../../ci/src/vrt/reportStatus.js"
@@ -112,7 +111,9 @@ const isRegression = changed > 0 && isPullRequest
 const state = isRegression ? "failure" : "success"
 const summary = `${changed} changed · ${added} new · ${deleted} deleted · ${passed} unchanged`
 
-const { kind } = detectHost(process.env)
+// This script always posts to api.github.com, so the link policy is
+// GitHub's, whatever else the environment says.
+const kind = "github"
 const linkMode = resolveReportLinkMode({
   kind,
   mode: VRT_REPORT_LINK,

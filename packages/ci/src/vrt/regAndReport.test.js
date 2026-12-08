@@ -769,6 +769,15 @@ describe("Charcuterie's own vrtReportStatus.mjs", () => {
     }
   }
 
+  it("links the run even when the environment names a Forgejo server", async () => {
+    const requests = await runScript({
+      FORGEJO_SERVER_URL: "https://forge.example.test",
+      GITHUB_API_URL: "https://forge.example.test/api/v1",
+    })
+
+    expect(requests).not.toContain(privateHost)
+  })
+
   it("links the run and names the key", async () => {
     const requests = await runScript({
       VRT_REPORT_LINK: "report",
