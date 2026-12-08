@@ -17,33 +17,41 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   label inside an element, for example
   `<li style="content-visibility:auto"><span>Label</span></li>`.**
 - **A label in a skipped `content-visibility: auto` region disappears, wrapped or not.**
-  While the browser skips a region offscreen, every name in it is `""`, with
-  `hasHiddenText: true`, until the browser draws the region again. There is no migration
-  inside the region: an entry that must keep its name there needs an explicit descriptor
-  label.
+  While the browser skips a region offscreen, every name read from the DOM in it is `""`
+  until the browser draws the region again. A control whose label was there, wrapped or
+  not, gives `hasHiddenText: true`; an empty `<button>` there gives `hasHiddenText: false`.
+  There is no migration inside the region: an entry that must keep its name there needs an
+  explicit descriptor label.
 - **Under a closed panel, some labels are hidden that 2.17 kept.** A panel closed with
   `hidden`, `display: none`, or `content-visibility: hidden` still hides the control, not
   its name. But nothing in it is laid out, so the bridge decides from the DOM, and hides
   what it cannot be sure the browser would draw: SVG content, such as an SVG `<text>`
-  label, and an SVG control's own `aria-label`; anything in a closed `<details>` but its
-  summary; and text in a custom element, such as `<x-label>`, or in an element with a
-  child named for a slot, which may render in no slot. To migrate, use an HTML control,
-  such as a `<button>` with an `aria-label`, or an HTML label.
+  label, and an SVG control's own `aria-label`; and text in a custom element, such as
+  `<x-label>`, or in an element with a child named for a slot, which may render in no
+  slot. To migrate, use an HTML control, such as a `<button>` with an `aria-label`, or an
+  HTML label.
+- **Below a closed `<details>` summary, labels disappear.** In a closed `<details>`, only
+  the `<summary>` is drawn, so every name read from the DOM below it is `""`, an HTML
+  `<button>`'s own `aria-label` included. To migrate, move the label into the `<summary>`,
+  or pass an explicit descriptor label.
 - **A `<slot>`'s own `aria-label` no longer names anything.** An `aria-labelledby` that
   points at `<slot aria-label="Slot label">Draft</slot>` now reads `Draft`, the text the
   slot renders, as Chromium does. To migrate, point `aria-labelledby` at a rendered HTML
-  label.
+  label that belongs to the control: a visible `<span>` beside a button, outside it, gives
+  the button an empty name, and the same `<span>` inside the button names it.
 - **In a DOM with no layout engine, such as jsdom, names read from the DOM are empty.**
   The bridge cannot tell what is drawn there, so every name it reads from the DOM is `""`,
   in a closed panel or an open one. `hasHiddenText` is `true` wherever the element has
   text; an element with no text, such as an empty `<button>`, gives `false`. An explicit
   descriptor label, such as `label: "Alpha"`, is still published. To migrate, test agent
   names in a real browser, as with Vitest's browser mode.
-- **`useNativeAgentControl` has an optional fifth parameter, `hasParts`.** A call with four
-  arguments behaves as before. But a TypeScript wrapper that forwards
-  `Parameters<typeof useNativeAgentControl>` into a four-argument adapter now fails with
-  TS2554, and so does assigning the hook to a callback type that receives a fifth argument.
-  To migrate, forward the fifth argument, or type the adapter with five parameters.
+- **`useNativeAgentControl` has an optional fifth parameter, `hasParts?: boolean`.** A call
+  with four arguments behaves as before. Two TypeScript patterns break. Spreading
+  `Parameters<typeof useNativeAgentControl>` into a four-argument adapter fails with
+  TS2554. Assigning the hook to a callback type whose fifth parameter is not a `boolean`
+  fails with TS2322; one whose fifth parameter is a `boolean` compiles. To migrate,
+  forward the fifth argument, or type the adapter with five parameters, the fifth a
+  `boolean`.
 - **A `Field` with a `description` or an `error` gives a custom child a callback ref.**
   Inside an `AgentRegistryProvider`, around a child that is not a native control, such as
   a `Picker` or your own component, the child gets a ref callback in place of the object
@@ -52,10 +60,15 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   `forwardRef`, or by passing the `ref` it receives on to its element, never reading
   `.current` from it.
 - **`CatalogPicker`'s "Clear search" entry changes with the picker.** While the panel
-  searches, the button is a `button` entry, as in 4.33. When the picker's trigger is
-  private, under `data-agent-secret`, the entry now carries `isSecret`, and, for a picker
-  on its own, `isPlaceWithheld`. When the trigger is hidden, or the picker, or the
-  composite it is part of, is hidden or read-denied, the entry is left out.
+  searches, the button is a `button` entry, as in 4.33.
+  - When the picker's trigger is private, under `data-agent-secret` or a secret
+    `AgentRegion`, the entry carries `isSecret`. It also carries `isPlaceWithheld` in
+    `query({ within: "Clear search" })`, for a picker on its own or inside a composite that
+    took on its private mark; a snapshot where the label is unique does not show it.
+  - When the trigger is under `data-agent-hidden` or a hidden `AgentRegion`, or the picker,
+    or the composite it is part of, is hidden or read-denied, the entry is left out.
+  - When an agent place around the picker closes while the portaled panel stays open, the
+    entry stays, with `isShown: false`.
 - **"Clear search" can blank another control's name.** While a picker's panel, or the whole
   picker, is hidden, its "Clear search" label joins the hidden phrases. A visible control
   whose name contains those words, such as "Clear search" or "Clear search filters", is
@@ -93,6 +106,13 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   prop. So when a parent ignores a choice, the reopened list no longer shows that choice as
   selected. A `value` that matches no option selects none, and the list opens on its first
   option, as before. A standalone `Listbox` keeps its behavior.
+- `@charcuterie/logic/agent/react`, a fix: an `AgentCompositeScope` takes a value field from
+  a part, `read`, `getChoices`, `getRange`, `getTransitions`, `isClearable`, `isMovable`,
+  or `hasOpener`, only when its own kind uses that field. A part's own kind does not
+  matter, as before. So a `button` composite that holds
+  a `Picker` or a `CatalogPicker` stays a button, with no value, no choices, and no read
+  failure, while a `singlePicker` composite still takes the picker's value. Before, it took
+  the picker's `read`, and the button's wire shape rejected the value.
 - `@charcuterie/logic/agent/react`: new `readAgentMark(element, selectors)` says whether an
   element renders under a selector in the composed tree, as the engine's own mark checks read.
   It is for a composite whose part sits outside its anchor, such as a portaled panel. Call it

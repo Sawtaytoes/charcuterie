@@ -520,6 +520,106 @@ test("while the picker searches, its clear button is a button entry, as in 4.33.
   await page.unmount()
 })
 
+/** A composite's anchor: a visible button, outside the picker. */
+const mountAnchor = () => {
+  const anchor = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  anchor.textContent = "Composite"
+
+  return anchor
+}
+
+/** A composite of `kind` around `children`, anchored on `anchor`. */
+const renderComposite = ({
+  anchor,
+  children,
+  kind,
+}: {
+  anchor: Element
+  children: ReactNode
+  kind: "button" | "singlePicker"
+}) => (
+  <AgentCompositeScope
+    descriptor={{
+      component: "Composite",
+      getElement: () => anchor,
+      kind,
+      label: "Composite",
+      ownership: kind === "button" ? "dom" : "caller",
+    }}
+  >
+    {children}
+  </AgentCompositeScope>
+)
+
+test("a button composite that holds a picker stays a button, with no value and no read failure, closed, open, and searching", async () => {
+  const anchor = mountAnchor()
+
+  const page = await renderForAgent(
+    renderComposite({
+      anchor,
+      children: <Model clearIcon="x" />,
+      kind: "button",
+    }),
+  )
+
+  try {
+    const bridge = page.bridge()
+
+    const expectButton = () => {
+      expect(findEntry(bridge, "Composite")).toEqual({
+        actions: ["press"],
+        component: "Composite",
+        kind: "button",
+        label: "Composite",
+        ref: expect.any(String),
+      })
+    }
+
+    expectButton()
+
+    await openPanel(findTrigger(page.canvas))
+
+    expectButton()
+
+    await searchFor("be")
+
+    expectButton()
+  } finally {
+    await page.unmount()
+
+    anchor.remove()
+  }
+})
+
+test("a single picker composite that holds a picker takes its value", async () => {
+  const anchor = mountAnchor()
+
+  const page = await renderForAgent(
+    renderComposite({
+      anchor,
+      children: <Model />,
+      kind: "singlePicker",
+    }),
+  )
+
+  try {
+    expect(
+      findEntry(page.bridge(), "Composite"),
+    ).toMatchObject({
+      choices: [CHOSEN],
+      kind: "singlePicker",
+      value: "atlas",
+    })
+  } finally {
+    await page.unmount()
+
+    anchor.remove()
+  }
+})
+
 test.each([
   {
     case: "hidden",

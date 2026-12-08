@@ -9,7 +9,10 @@
  * `Picker.test.tsx`; this file covers only the bridge.
  */
 
-import { readAgentName } from "@charcuterie/logic/agent/react"
+import {
+  AgentCompositeScope,
+  readAgentName,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { act, createElement, useState } from "react"
 import { userEvent, within } from "storybook/test"
@@ -964,5 +967,53 @@ test("an open option marked hidden is left out, read from its own element, wheth
     await closeList()
 
     await page.unmount()
+  }
+})
+
+test("a button composite that holds a picker stays a button, with no value and no read failure, closed and open", async () => {
+  const anchor = document.body.appendChild(
+    document.createElement("button"),
+  )
+
+  anchor.textContent = "Composite"
+
+  const page = await renderForAgent(
+    <AgentCompositeScope
+      descriptor={{
+        component: "Composite",
+        getElement: () => anchor,
+        kind: "button",
+        label: "Composite",
+        ownership: "dom",
+      }}
+    >
+      <Region />
+    </AgentCompositeScope>,
+  )
+
+  try {
+    const bridge = page.bridge()
+
+    const expectButton = () => {
+      expect(findEntry(bridge, "Composite")).toEqual({
+        actions: ["press"],
+        component: "Composite",
+        kind: "button",
+        label: "Composite",
+        ref: expect.any(String),
+      })
+    }
+
+    expectButton()
+
+    await openList(findTrigger(page.canvas))
+
+    expectButton()
+
+    await closeList()
+  } finally {
+    await page.unmount()
+
+    anchor.remove()
   }
 })

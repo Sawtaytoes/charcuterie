@@ -2531,7 +2531,23 @@ registers nothing.
      now also list `useNativeAgentControl`'s fifth parameter, the callback ref a `Field`
      with parts gives a custom child, the clear entry's `isSecret` and `isPlaceWithheld`,
      the hidden phrase "Clear search", a wrapped label in a skipped region, and a slot's
-     own `aria-label`. The test of a window with no layout fails against `ab71d62`; the test of a
+     own `aria-label`. The next review found that a `button` composite holding a picker
+     published `hasReadFailure`: a composite filled each field it left out from its first
+     part, whatever the kinds, so it took the picker's `read`, which the button's wire
+     shape rejects, and its `getChoices`. `mergeCaptures` in `liveDescriptor.ts` now holds
+     the one rule: a composite takes a value field, `read`, `getChoices`, `getRange`,
+     `getTransitions`, `isClearable`, `isMovable`, or `hasOpener`, only when its own kind
+     uses it. The part's own kind does not count: since 2.17.0, a part that registers as a
+     `button` gives a picker composite its read and its choices, as 5b's `Listbox` does,
+     and `reviewRound2.browser.test.ts` pins it, so a rule on the part's kind would break a
+     published behavior. `CatalogPicker.agent.test.tsx` and
+     `Picker.agent.test.tsx` check a `button` composite holding each picker, closed, open,
+     and, for `CatalogPicker`, searching, and both fail against `3107e56`; a
+     `singlePicker` composite holding a `CatalogPicker` still takes its value. The
+     changeset now gives the closed `<details>` its own migration, says an
+     `aria-labelledby` target must belong to the control, gives the fifth hook
+     parameter's two TypeScript errors, says when `isPlaceWithheld` appears, and gives an
+     empty button in a skipped region `hasHiddenText: false`. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
