@@ -1,3 +1,4 @@
+import { join } from "node:path"
 import {
   createCiTimeouts,
   createViewportInstances,
@@ -27,13 +28,25 @@ export default defineConfig({
     // factory's CI budget, which a hand-rolled config does not get.
     ...createCiTimeouts(),
     name: "logic-dom",
-    include: ["src/**/*.browser.test.ts"],
+    include: [
+      "src/**/*.browser.test.ts",
+      // Checks this config, so it sits beside it and out of the
+      // shipped `src/`.
+      "failureScreenshotDirectory.browser.test.ts",
+    ],
     browser: {
       enabled: true,
       provider: playwright(),
       headless: true,
+      // Each window saves its failure screenshots in its own
+      // directory, so a test that fails in all four cannot hang the
+      // run on one shared file; see `createViewportInstances`.
       instances: createViewportInstances({
         project: "logic-dom",
+        screenshotsDirectory: join(
+          import.meta.dirname,
+          "__screenshots__",
+        ),
       }),
     },
   },

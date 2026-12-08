@@ -11,6 +11,7 @@
  */
 
 import { createRequire } from "node:module"
+import { isAbsolute, join } from "node:path"
 
 import { defineConfig, mergeConfig } from "vitest/config"
 
@@ -135,8 +136,15 @@ const createBaseConfig = () =>
  * own config without installing a browser provider it never runs.
  * Four repos hit that on one afternoon.
  */
-/** @param {string} [project] the Vitest project name, when there is one */
-const createBrowserConfig = (project) =>
+/**
+ * @param {{ project?: string, screenshotsDirectory?: string }} options
+ *   the Vitest project name, when there is one, and the caller's
+ *   failure-screenshot root, when it gave one
+ */
+const createBrowserConfig = ({
+  project,
+  screenshotsDirectory,
+}) =>
   defineConfig({
     test: {
       browser: {
@@ -145,10 +153,88 @@ const createBrowserConfig = (project) =>
           "@vitest/browser-playwright",
         ).playwright(),
         headless: true,
-        instances: createViewportInstances({ project }),
+        instances: createViewportInstances({
+          project,
+          screenshotsDirectory,
+        }),
       },
     },
   })
+
+/**
+ * ⚠️ Every window needs its OWN failure-screenshot directory, or one
+ * failing test can hang the whole run.
+ *
+ * On Vitest 4 a failure screenshot is saved to
+ * `<test dir>/__screenshots__/<test file>/<test name>-1.png`. The path
+ * names no window, so a test that fails in all four windows writes ONE
+ * file four times at once, and the last write wins. Vitest then copies
+ * that file into `.vitest-attachments/`. If one window's write cuts the
+ * file short while another window's `fs.copyFile` is reading it,
+ * libuv's copy loop keeps asking for the length the file had when the
+ * copy began, reads zero bytes, and never returns: one worker thread
+ * sits at 100% CPU and `vitest run` never finishes (libuv/libuv#5429).
+ * mux-magic stalled on 2 of 8 runs of one failing test.
+ *
+ * A directory per window removes the shared file, and keeps each
+ * window's picture instead of the last one written.
+ *
+ * ⚠️ It must be ABSOLUTE, which is why the caller supplies it. Vitest
+ * resolves a top-level `browser.screenshotDirectory` against the
+ * project root, but uses an instance's value as given — so a relative
+ * one would land wherever the process happened to start.
+ *
+ * Vitest 5.1.2 puts the project name in the path itself
+ * (vitest-dev/vitest#11949, fixed by vitest-dev/vitest#12042), and this
+ * option can go once the fleet is on it. Skip 5.0 through 5.1.1: they
+ * save failure screenshots under `attachmentsDir`, ignore
+ * `screenshotDirectory`, and share one path again.
+ *
+ * An instance that already names its own `screenshotDirectory` keeps
+ * it.
+ *
+ * @template {{ name?: string, screenshotDirectory?: string }} Instance
+ * @param {readonly Instance[]} instances
+ * @param {string | undefined} screenshotsDirectory
+ * @returns {Instance[]}
+ */
+const withScreenshotDirectories = (
+  instances,
+  screenshotsDirectory,
+) => {
+  if (screenshotsDirectory === undefined) {
+    return [...instances]
+  }
+
+  if (
+    typeof screenshotsDirectory !== "string" ||
+    !isAbsolute(screenshotsDirectory)
+  ) {
+    throw new TypeError(
+      `screenshotsDirectory must be an absolute path, because Vitest uses a browser instance's screenshotDirectory as given and does not resolve it against the project root. Received ${JSON.stringify(screenshotsDirectory)}. Build it from the config file's own directory, for example join(import.meta.dirname, "__screenshots__").`,
+    )
+  }
+
+  return instances.map((instance) => {
+    if (instance.screenshotDirectory !== undefined) {
+      return instance
+    }
+
+    if (!instance.name) {
+      throw new TypeError(
+        "Every browser instance needs a name to get its own screenshot directory, and one here has none.",
+      )
+    }
+
+    return {
+      ...instance,
+      screenshotDirectory: join(
+        screenshotsDirectory,
+        instance.name,
+      ),
+    }
+  })
+}
 
 /**
  * One Chromium instance per viewport, so every browser test runs in
@@ -163,30 +249,49 @@ const createBrowserConfig = (project) =>
  * when it has one: `ui-dom-narrow`, `storybook-narrow`. One window
  * across every project is `vitest --project '*-narrow'`.
  *
+ * Pass `screenshotsDirectory`, an absolute path, and each instance saves
+ * its failure screenshots in its own `<screenshotsDirectory>/<instance
+ * name>/`. Leave it out and Vitest's default stands, which shares one
+ * path between the windows — see `withScreenshotDirectories` for why
+ * that can hang a run.
+ *
  * @param {{
  *   names?: readonly import("./viewports.js").ViewportName[],
  *   project?: string,
+ *   screenshotsDirectory?: string,
  * }} [options]
  */
 export const createViewportInstances = ({
   names = viewportNames,
   project = "chromium",
+  screenshotsDirectory,
 } = {}) =>
-  names.map((name) => ({
-    browser: "chromium",
-    name: `${project}-${name}`,
-    provide: { viewport: name },
-    viewport: {
-      height: viewports[name].height,
-      width: viewports[name].width,
-    },
-  }))
+  withScreenshotDirectories(
+    names.map((name) => ({
+      browser: "chromium",
+      name: `${project}-${name}`,
+      provide: { viewport: name },
+      viewport: {
+        height: viewports[name].height,
+        width: viewports[name].width,
+      },
+    })),
+    screenshotsDirectory,
+  )
 
 /**
  * @param {import("vitest/config").UserConfig} [overrides]
+ * @param {{ screenshotsDirectory?: string }} [options] factory options
+ *   that are not Vitest config. `screenshotsDirectory` is an absolute
+ *   path; each browser window saves its failure screenshots in its own
+ *   `<screenshotsDirectory>/<instance name>/`, including the windows of
+ *   an `instances` list the app passes itself.
  * @returns the merged Vitest config — deep-merged over the shared base.
  */
-export const createVitestConfig = (overrides = {}) => {
+export const createVitestConfig = (
+  overrides = {},
+  { screenshotsDirectory } = {},
+) => {
   // `browser: { enabled: false }` is read BEFORE the merge, so a node
   // suite never resolves the provider package. Reading it after would
   // defeat the laziness above: the value would already be needed to
@@ -199,7 +304,10 @@ export const createVitestConfig = (overrides = {}) => {
   const base = isBrowserEnabled
     ? mergeConfig(
         baseConfig,
-        createBrowserConfig(overrides?.test?.name),
+        createBrowserConfig({
+          project: overrides?.test?.name,
+          screenshotsDirectory,
+        }),
       )
     : baseConfig
 
@@ -214,7 +322,11 @@ export const createVitestConfig = (overrides = {}) => {
   const merged = mergeConfig(base, defineConfig(overrides))
 
   if (isBrowserEnabled && overrideInstances) {
-    merged.test.browser.instances = overrideInstances
+    merged.test.browser.instances =
+      withScreenshotDirectories(
+        overrideInstances,
+        screenshotsDirectory,
+      )
   }
 
   return merged

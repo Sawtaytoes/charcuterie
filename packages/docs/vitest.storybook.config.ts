@@ -32,8 +32,15 @@ export default defineConfig({
       enabled: true,
       provider: playwright(),
       headless: true,
+      // Each window saves its failure screenshots in its own
+      // directory, so a story that fails in all four cannot hang the
+      // run on one shared file; see `createViewportInstances`.
       instances: createViewportInstances({
         project: "storybook",
+        screenshotsDirectory: join(
+          import.meta.dirname,
+          "__screenshots__",
+        ),
       }),
     },
   },

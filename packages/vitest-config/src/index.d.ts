@@ -3,9 +3,20 @@ import type { UserConfig } from "vitest/config"
 /**
  * The shared Vitest config factory. Deep-merges `overrides` over the
  * Charcuterie base (globals, excludes, v8 coverage).
+ *
+ * `options` holds factory settings that are not Vitest config:
+ *
+ * - `screenshotsDirectory` — an ABSOLUTE path. Each browser window
+ *   saves its failure screenshots in its own
+ *   `<screenshotsDirectory>/<instance name>/`, including the windows of
+ *   an `instances` list the app passes itself. Without it, the four
+ *   windows share one failure-screenshot path on Vitest 4, and a test
+ *   that fails in several of them can hang the run. Build it from the
+ *   config file's directory: `join(import.meta.dirname, "__screenshots__")`.
  */
 export declare const createVitestConfig: (
   overrides?: UserConfig,
+  options?: { screenshotsDirectory?: string },
 ) => UserConfig
 
 /**
@@ -14,16 +25,23 @@ export declare const createVitestConfig: (
  * project has no name). Pass `names` when a suite genuinely needs
  * fewer windows, and `project` in a hand-rolled config whose project
  * has a name, or two browser projects in one run collide.
+ *
+ * Pass `screenshotsDirectory`, an ABSOLUTE path, so each instance
+ * saves its failure screenshots in its own
+ * `<screenshotsDirectory>/<instance name>/`. A relative path throws,
+ * because Vitest uses an instance's `screenshotDirectory` as given.
  */
 export declare const createViewportInstances: (options?: {
   names?: readonly import("./viewports.js").ViewportName[]
   project?: string
+  screenshotsDirectory?: string
 }) => {
   browser: "chromium"
   name: string
   provide: {
     viewport: import("./viewports.js").ViewportName
   }
+  screenshotDirectory?: string
   viewport: { height: number; width: number }
 }[]
 
