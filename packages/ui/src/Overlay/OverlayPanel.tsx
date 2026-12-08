@@ -277,7 +277,7 @@ export const OverlayPanel = ({
         })
       })
     }
-  }, [isOnStackRef.current])
+  }, [isOnStackRef])
 
   // After the checks above, which read the opener in the commit that
   // closes the panel: with no exit motion, the panel leaves the page in
