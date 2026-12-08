@@ -251,6 +251,7 @@ const meta = {
   args: {
     columns: COLUMNS,
     getRowKey: (task: Task) => task.id,
+    getRowLabel: (task: Task) => task.title,
     isLabelVisible: false,
     layout: "auto",
     reflowAt: "md",

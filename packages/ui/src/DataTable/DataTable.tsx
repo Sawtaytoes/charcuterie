@@ -1,5 +1,9 @@
 // biome-ignore-all lint/a11y/noRedundantRoles: the roles are redundant only while the table has `display: table`, and the narrow layout takes that away — `block` on the table, `flex` on a cell. Table semantics have historically travelled with `display`, and the engine that matters most here is the one this sandbox cannot run: the consumer is driven from a tablet, so WebKit is the narrow layout's primary browser. Measured in this sandbox's chromium via CDP `Accessibility.getFullAXTree`, these roles change nothing (see the `ROW_GROUP_ROLE` note); a dropped role, in the one layout where the column headers are no longer on screen, turns the table into a stack of unrelated text. Redundant costs nothing, absent costs everything.
 
+import {
+  AgentRowScope,
+  useAgentRegistry,
+} from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { useEffect, useRef } from "react"
 
@@ -76,6 +80,27 @@ export type DataTableProps<Row> = {
    */
   emptyState?: ReactNode
   getRowKey: (row: Row) => string
+  /**
+   * The row's name for the agent bridge, such as the member's name in
+   * a members table. Optional, and used only inside an
+   * `AgentRegistryProvider`: each control in the row then says which
+   * row it is in, so an agent can tell ten "Remove" buttons apart.
+   * Without it, the table uses `selection.getRowLabel`, and a table
+   * with neither gives its rows a key and no name.
+   *
+   * It is author text, like a `label` prop, and every control in the
+   * row repeats it to the agent. **Return text the row already shows,
+   * never a secret or text the page hides from agents.** Return the
+   * whole name: an agent names a row by all of it, and two rows with
+   * one name are ambiguous. A name that spells private text a control's
+   * name left out is withheld, and the row's controls say
+   * `isRowWithheld`. That check does not search the rest of the page.
+   *
+   * It runs while the table renders, and only inside a provider, so one
+   * that throws breaks the table there, as a throwing `renderCell`
+   * does.
+   */
+  getRowLabel?: (row: Row) => string
   /**
    * Shows the `<caption>`. Off by default: most tables sit under a
    * heading the page already renders, and printing the name twice is
@@ -303,6 +328,7 @@ export const DataTable = <Row,>({
   columns,
   emptyState,
   getRowKey,
+  getRowLabel,
   isLabelVisible = false,
   label,
   layout = "auto",
@@ -319,6 +345,11 @@ export const DataTable = <Row,>({
       ? undefined
       : WIDE_LAYOUT_CLASS[key][reflowAt]
   const tableRef = useRef<HTMLTableElement>(null)
+
+  // Rows are agent row scopes only inside a provider. Outside one the
+  // table reads this one context, and renders and calls what it did
+  // before the agent bridge.
+  const hasAgentRegistry = useAgentRegistry() !== null
 
   const selectedRowKeys = selection?.selectedRowKeys
 
@@ -543,7 +574,7 @@ export const DataTable = <Row,>({
 
               const isSelected = selectedKeys.has(rowKey)
 
-              return (
+              const rowElement = (
                 <tr
                   className={toClassName(
                     // Narrow: a card. Wide: a row with a hairline
@@ -664,6 +695,23 @@ export const DataTable = <Row,>({
                     </td>
                   ))}
                 </tr>
+              )
+
+              return hasAgentRegistry ? (
+                <AgentRowScope
+                  key={rowKey}
+                  isLabelChecked
+                  rowKey={rowKey}
+                  rowLabel={
+                    getRowLabel
+                      ? getRowLabel(row)
+                      : selection?.getRowLabel(row)
+                  }
+                >
+                  {rowElement}
+                </AgentRowScope>
+              ) : (
+                rowElement
               )
             })
           )}

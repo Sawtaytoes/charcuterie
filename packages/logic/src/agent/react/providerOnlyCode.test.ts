@@ -2,10 +2,11 @@
  * The seam's size, as a module graph. A `ui` component registers
  * through `useAgentEntry`, `useAgentEntryNode`, `AgentOwnedPlaceScope`,
  * `readAgentName`, the element tracking, and `useAgentControl` (phase
- * 5b), so an app that renders no
+ * 5b), and renders `AgentRowScope` after `useAgentRegistry` finds a
+ * provider (phase 5d), so an app that renders no
  * provider ships every module those reach. The work a provider needs,
- * such as the live descriptor, the node bookkeeping, the place scope,
- * and the element maps, is reached only from `AgentRegistryProvider`,
+ * such as the live descriptor, the node bookkeeping, the place and row
+ * scopes, and the element maps, is reached only from `AgentRegistryProvider`,
  * which brings it on the scope it makes, so a page with no provider
  * never loads it.
  *
@@ -104,6 +105,8 @@ const COMPONENT_ENTRIES = [
   "useAgentEntry.ts",
   "useAgentControl.ts",
   "AgentOwnedPlaceScope.ts",
+  "AgentRowScope.ts",
+  "useAgentRegistry.ts",
   "agentElements.ts",
   "../nameReader.ts",
 ]
@@ -114,15 +117,17 @@ test("a component's registration reaches only the lean modules, so a page with n
   ).toEqual([
     "nameReader.ts",
     "react/AgentOwnedPlaceScope.ts",
+    "react/AgentRowScope.ts",
     "react/AgentScopeContext.ts",
     "react/agentElements.ts",
     "react/useAgentControl.ts",
     "react/useAgentEntry.ts",
+    "react/useAgentRegistry.ts",
     "react/useSeamEffects.ts",
   ])
 })
 
-test("the provider brings the live descriptor, the node bookkeeping, the place scope, the element store, and the controls' DOM reads", async () => {
+test("the provider brings the live descriptor, the node bookkeeping, the place and row scopes, the element store, and the controls' DOM reads", async () => {
   const reached = await collectValueGraph([
     "AgentRegistryProvider.ts",
   ])
@@ -135,6 +140,7 @@ test("the provider brings the live descriptor, the node bookkeeping, the place s
     "react/liveDescriptor.ts",
     "react/providedSeam.ts",
     "react/usePlaceScope.ts",
+    "react/useScopeNode.ts",
   ]) {
     expect(reached).toContain(file)
   }

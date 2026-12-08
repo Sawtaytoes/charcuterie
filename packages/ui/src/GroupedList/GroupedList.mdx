@@ -131,6 +131,11 @@ wide list and drops under the text in a narrow one.
 Ten rows of "Open" are ten buttons an agent cannot tell apart. Give each one a name that
 includes its row — `aria-label="Open Lobby"`.
 
+Inside an `AgentRegistryProvider`, each row is also an agent row, keyed by the item's `key`
+and named by its `label`. Every control in the row carries that name as `row`, so the agent
+bridge can tell the rows apart even when their actions share a name. Two rows with the same
+`label` are still ambiguous.
+
 ## Not collapsible
 
 A group you can close is `Accordion`. `GroupedList` is for a list short enough to read whole

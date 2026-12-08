@@ -226,6 +226,8 @@ export type ReadableEntry = {
    */
   isPlaceWithheld: boolean
   isReadOnly: boolean
+  /** The row's name is withheld, so `context.row` is left out. */
+  isRowWithheld: boolean
   isSecret: boolean
   isShown: boolean
   kind: AgentKind
@@ -305,7 +307,12 @@ type PassReader = {
   getView: (record: EntryRecord) => AgentEntryDescriptor
 }
 
-type RowRead = { rowKey: string; rowLabel?: string }
+type RowRead = {
+  /** The row asked for its name to be checked like a place's label. */
+  isLabelChecked?: true
+  rowKey: string
+  rowLabel?: string
+}
 
 /**
  * A place's label: `text`, as its callback returned it, which output
@@ -596,9 +603,13 @@ const createPassReader = (
           return { rowKey: "" }
         }
 
-        const { rowKey, rowLabel } = record.descriptor
+        const { isLabelChecked, rowKey, rowLabel } =
+          record.descriptor
 
         return {
+          ...(isLabelChecked === true
+            ? { isLabelChecked: true as const }
+            : {}),
           rowKey: String(rowKey),
           ...(typeof rowLabel === "string" &&
           rowLabel.trim()
@@ -1650,13 +1661,27 @@ const finishEntry = (
   const isPlaceUnsafe =
     place !== "" && guard.isUnsafe(place)
 
+  // A row that checks its name is held to a place label's rules: a
+  // name that spells private text the read kept, or whose scrubbed
+  // text the guard finds unsafe, is withheld. A row that does not
+  // check its name keeps 3.0.0's behavior, the scrub alone.
+  const rowLabel = row?.rowLabel ? scrub(row.rowLabel) : ""
+
+  const isRowWithheld =
+    row?.isLabelChecked === true &&
+    rowLabel !== "" &&
+    (getHasHiddenText(row.rowLabel ?? "", hiddenTexts) ||
+      guard.isUnsafe(rowLabel))
+
   const context: AgentReadContext = {
     component: scrub(fixed.component),
     kind: fixed.kind,
     label: isNameWithheld ? "" : scrub(name.text),
     place: isPlaceUnsafe ? "" : place,
     ref: record.ref,
-    ...(row?.rowLabel ? { row: scrub(row.rowLabel) } : {}),
+    ...(rowLabel !== "" && !isRowWithheld
+      ? { row: rowLabel }
+      : {}),
     ...(row ? { rowKey: row.rowKey } : {}),
   }
 
@@ -1711,6 +1736,7 @@ const finishEntry = (
         context.place === ""),
     isReadOnly:
       draft.isReadOnly.isOk && draft.isReadOnly.value,
+    isRowWithheld,
     isSecret,
     isShown: draft.isShown.isOk && draft.isShown.value,
     kind: fixed.kind,
@@ -2106,6 +2132,7 @@ export const projectEntry = (
     ...(entry.context.row
       ? { row: entry.context.row }
       : {}),
+    ...(entry.isRowWithheld ? { isRowWithheld: true } : {}),
     ...(raw === undefined || isValueWithheld
       ? {}
       : {

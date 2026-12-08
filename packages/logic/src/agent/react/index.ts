@@ -53,10 +53,7 @@ export { AgentPlaceScope } from "./AgentPlaceScope.ts"
 export type { AgentRegionProps } from "./AgentRegion.ts"
 export { AgentRegion } from "./AgentRegion.ts"
 export type { AgentRegistryProviderProps } from "./AgentRegistryProvider.ts"
-export {
-  AgentRegistryProvider,
-  useAgentRegistry,
-} from "./AgentRegistryProvider.ts"
+export { AgentRegistryProvider } from "./AgentRegistryProvider.ts"
 export type { AgentRowScopeProps } from "./AgentRowScope.ts"
 export { AgentRowScope } from "./AgentRowScope.ts"
 export type { AgentComposite } from "./AgentScopeContext.ts"
@@ -91,3 +88,4 @@ export {
   useBuiltAgentEntryNode,
   useBuiltAgentEntryNodeInComposite,
 } from "./useAgentEntry.ts"
+export { useAgentRegistry } from "./useAgentRegistry.ts"
