@@ -317,8 +317,27 @@ const openPage = async (workerIndex) => {
   }
 }
 
+// Closed once, by whichever comes first: the end of the run, or a stop.
+// A failure to close is reported and fails the job, but never replaces the
+// error that ended the run.
+let browserClosing
+
+const closeBrowser = () => {
+  browserClosing ??= browser.close().catch((error) => {
+    console.error(
+      `[vrt] closing the browser failed: ${String(error).split("\n")[0]}`,
+    )
+    process.exitCode = 1
+  })
+
+  return browserClosing
+}
+
 // A screenshot over the budget stops the run rather than failing one shot:
-// it is the one error that says the runner itself is at risk.
+// it is the one error that says the runner itself is at risk. The browser
+// closes the moment the run stops, because a shot still in flight on
+// another page can wait on `document.fonts.ready` with no timeout, and the
+// error would never be reported.
 const { failures, pagesOpened } = await drainShots({
   capture,
   isRunStoppingError: (error) =>
@@ -326,17 +345,13 @@ const { failures, pagesOpened } = await drainShots({
   onFailure: ({ fileName, message }) => {
     console.warn(`[vrt] FAILED ${fileName}: ${message}`)
   },
+  onStop: closeBrowser,
   openPage,
   shots,
   shotsPerPage: SHOTS_PER_PAGE,
   workerCount: contexts.length,
 }).finally(async () => {
-  // Reported, never thrown: it would replace the error that ended the run.
-  await browser.close().catch((error) => {
-    console.warn(
-      `[vrt] closing the browser failed: ${String(error).split("\n")[0]}`,
-    )
-  })
+  await closeBrowser()
   server.close()
 })
 

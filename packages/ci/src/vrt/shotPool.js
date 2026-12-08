@@ -143,6 +143,14 @@ const closeWithin = async (lease, timeoutMs) =>
  * it, not a later one. No shot is claimed and left unshot, and the caller
  * never tears the browser down under a worker that is still shooting.
  *
+ * `onStop` is called once, with the stopping error, the moment the run
+ * stops. It is for a caller that cannot wait for the shots still in
+ * flight: a shot can wait on its page with no timeout of its own, so the
+ * run would never settle and the error would never be reported. Such a
+ * caller ends those shots there, for example by closing the browser. A
+ * shot ended that way is a failed shot, and the run still rejects with
+ * the error that stopped it. An error thrown by `onStop` is ignored.
+ *
  * @template {{ fileName: string }} Shot
  * @template Page
  * @param {{
@@ -153,6 +161,7 @@ const closeWithin = async (lease, timeoutMs) =>
  *   capture: (page: Page, shot: Shot) => Promise<void>,
  *   onFailure?: (failure: ShotFailure) => void,
  *   isRunStoppingError?: (error: unknown) => boolean,
+ *   onStop?: (error: unknown) => unknown,
  *   closeTimeoutMs?: number,
  *   openTimeoutMs?: number,
  * }} options
@@ -166,6 +175,7 @@ export const drainShots = async ({
   capture,
   onFailure = () => {},
   isRunStoppingError = () => false,
+  onStop = () => {},
   closeTimeoutMs = PAGE_CLOSE_TIMEOUT_MS,
   openTimeoutMs = PAGE_OPEN_TIMEOUT_MS,
 }) => {
@@ -286,6 +296,11 @@ export const drainShots = async ({
       // The first error stops the run and is the one reported.
       if (stopReason == null) {
         stopReason = { error }
+
+        // Called inside a promise so a throw, or a rejection, is ignored.
+        Promise.resolve()
+          .then(() => onStop(error))
+          .catch(() => {})
       }
     } finally {
       if (lease != null) {
