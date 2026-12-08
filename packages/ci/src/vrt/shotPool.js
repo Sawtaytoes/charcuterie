@@ -123,8 +123,11 @@ const closeWithin = async (lease, timeoutMs) =>
  * closing or opening a page stops there, so a page nobody needs can
  * neither be opened nor fail the run.
  *
- * A failed shot is recorded and the run goes on. Two things stop the run
- * instead, because they mean the browser is gone or wedged:
+ * A failed shot is recorded and the run goes on. Three things stop the run
+ * instead. The first is a capture error that `isRunStoppingError` accepts:
+ * the caller's judgement that no later shot can succeed either, such as a
+ * screenshot too large for the runner. The other two mean the browser is
+ * gone or wedged:
  *
  * - a page that cannot be OPENED, or does not open within
  *   `openTimeoutMs`, while shots are still waiting for it (a page that
@@ -135,10 +138,20 @@ const closeWithin = async (lease, timeoutMs) =>
  *   this pool exists to prevent. A CRASHED page that will not close is
  *   let go: its renderer is gone.
  *
- * Then the other workers finish the shot they are on and claim no more,
- * every page is closed, and the run rejects with the error that stopped
- * it, not a later one. No shot is claimed and left unshot, and the caller
- * never tears the browser down under a worker that is still shooting.
+ * By default, the other workers then finish the shot they are on and
+ * claim no more. Each worker attempts to close its page, waiting at most
+ * `closeTimeoutMs`, and the run rejects with the error that stopped it,
+ * not a later one. No shot is claimed and left unshot, and the pool never
+ * tears the browser down under a worker that is still shooting.
+ *
+ * `onStop` is called once, with the stopping error, the moment the run
+ * stops, without waiting for the shots in flight. It is for a caller that
+ * cannot wait for them: a shot can wait on its page with no timeout of its
+ * own, so the run would never settle and the error would never be
+ * reported. Such a caller cancels those shots there, for example by
+ * closing the browser. A shot cancelled that way does not finish: it is
+ * recorded as a failed shot, and the run still rejects with the error
+ * that stopped it. An error thrown by `onStop` is ignored.
  *
  * @template {{ fileName: string }} Shot
  * @template Page
@@ -149,6 +162,8 @@ const closeWithin = async (lease, timeoutMs) =>
  *   openPage: (workerIndex: number) => Promise<PageLease<Page>>,
  *   capture: (page: Page, shot: Shot) => Promise<void>,
  *   onFailure?: (failure: ShotFailure) => void,
+ *   isRunStoppingError?: (error: unknown) => boolean,
+ *   onStop?: (error: unknown) => unknown,
  *   closeTimeoutMs?: number,
  *   openTimeoutMs?: number,
  * }} options
@@ -161,6 +176,8 @@ export const drainShots = async ({
   openPage,
   capture,
   onFailure = () => {},
+  isRunStoppingError = () => false,
+  onStop = () => {},
   closeTimeoutMs = PAGE_CLOSE_TIMEOUT_MS,
   openTimeoutMs = PAGE_OPEN_TIMEOUT_MS,
 }) => {
@@ -263,6 +280,11 @@ export const drainShots = async ({
         try {
           await capture(lease.page, shot)
         } catch (error) {
+          // Not recorded as a failed shot: it is the error the run reports.
+          if (isRunStoppingError(error)) {
+            throw error
+          }
+
           const failure = {
             fileName: shot.fileName,
             message: String(error).split("\n")[0],
@@ -276,8 +298,15 @@ export const drainShots = async ({
       // The first error stops the run and is the one reported.
       if (stopReason == null) {
         stopReason = { error }
+
+        // Called inside a promise so a throw, or a rejection, is ignored.
+        Promise.resolve()
+          .then(() => onStop(error))
+          .catch(() => {})
       }
     } finally {
+      // Best effort: a page that will not close after its last shot fails
+      // no shot, because those shots are already written.
       if (lease != null) {
         await closeWithin(lease, closeTimeoutMs)
       }

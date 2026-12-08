@@ -399,7 +399,7 @@ become accepted baselines automatically. Existing repositories need no new input
   out under memory pressure, so the runner also needs memory headroom: this repo's own
   capture runs four pages at once, and it reached its runner's 8 GiB limit in both launch
   modes on 2026-11-13. With the old launch it survived by writing pages to the pool and
-  timing out shots; with `/dev/shm` it was OOM-killed. That runner now has 12 GiB. Pixels do not change, because shared memory
+  timing out shots; with `/dev/shm` it was OOM-killed. That runner now has 12 GiB. Since 2026-12-07 the docs capture drains its shots through `shotPool.js` too, and opens a fresh page every 25 shots: on that runner, 1078 shots at four pages, the capture's peak cgroup memory fell from 6.06 GiB (one page per worker) to 2.38 GiB, in the same time (8m56s and 9m10s), with reg-suit 0 changed both times. That fits in 8 GiB with room to spare, so the runner could go back to 8 GiB. Pixels do not change, because shared memory
   carries the same buffers either way. A repo's own `captureCommand` launches its own browser
   and gets this only when it asks: import `$VRT_TOOLS/sharedMemory.js` (the step runs with
   `VRT_TOOLS` set), call `chooseSharedMemory(await readAvailableSharedMemory())`, print its
