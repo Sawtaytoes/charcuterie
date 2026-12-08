@@ -246,8 +246,9 @@ jobs:
   # passes, so a Storybook that cannot build now blocks a publish. That is
   # deliberate — stories are the DOM test surface here, and a component that
   # will not render should not ship. The rare browser flake is recoverable
-  # without an empty commit: NPM Package Deploy is idempotent and has a
-  # `workflow_dispatch` re-run for exactly this.
+  # without an empty commit: publish the release merge by hand from a branch
+  # that points at it (AGENTS.md, release section). A later green commit
+  # does not publish it.
   storybook:
     needs: [changes]
     # Skipped, not absent: this still posts its status context.

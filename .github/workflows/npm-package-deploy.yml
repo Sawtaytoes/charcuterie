@@ -7,8 +7,15 @@ on:
     types: [completed]
   # Publishing is idempotent (a package publishes only when no `<pkg>-v<version>`
   # tag exists yet), so a manual re-run is safe and is how a half-failed release
-  # is retried without an empty commit.
+  # is retried without an empty commit. Start it on a ref that points at the
+  # release merge, and give that merge's SHA as `sha`: the run builds and
+  # signs its own commit, so it refuses when the two differ. See the release
+  # section of AGENTS.md.
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "The release merge to publish: its full 40-character commit SHA on master. Start the run on a ref that points at it."
+        required: true
 
 # Turborepo sends anonymous usage telemetry to Vercel unless one of these is set.
 # Keep both on every workflow that runs `pnpm build` (decision:
@@ -16,22 +23,126 @@ on:
 env:
   TURBO_TELEMETRY_DISABLED: "1"
   DO_NOT_TRACK: "1"
+  # The packages this workflow publishes, in publish order (see the publish
+  # step). The guard reads the same list, so a version set only in a package
+  # published elsewhere (`ci`, `email-viewer`, `model-viewer`) is not a release.
+  PUBLISHED_PACKAGES: tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server
 
 jobs:
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # `branches: [master]` on `workflow_run` matches the HEAD branch of the CI
+    # run, so a fork's pull request from its own `master` would match it too.
+    # Only a green push to this repository's master may publish; the job
+    # builds the commit it names, so a fork's commit must never get here.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    # One deploy at a time, and none is dropped: two runs of one release
+    # (a CI re-run and a manual run) would both see no tag and both publish,
+    # and the second would fail on npm's duplicate-version refusal.
+    concurrency:
+      group: npm-package-deploy
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write # OIDC trusted publishing + provenance; no npm token secret.
     steps:
+      # Build and publish the commit CI tested, and only from a run whose
+      # own commit it is. A `workflow_run` deploy runs on master's head when
+      # it starts, so a merge that lands during CI used to be published under
+      # the version the earlier commit named: `ui-v5.0.1` was tagged on the
+      # commit after the #485 version merge, and 5.0.1 shipped a change its
+      # CHANGELOG lists under 5.0.2. Checking out the tested commit instead is
+      # not enough, because npm's provenance records the run's `GITHUB_SHA`
+      # and nothing can change that: the package would be signed as built from
+      # the later commit. So the run builds `GITHUB_SHA` and refuses when that
+      # is not the commit to publish. Depth 2 gives the guards below the
+      # parent commit.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Confirm the run's commit is the one to publish
+        id: guard
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SHA: ${{ inputs.sha }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              # The input's length, not its text: a value with a newline would
+              # otherwise be read as its own workflow command.
+              echo "::error::sha must be a full 40-character lowercase commit SHA; the input had ${#INPUT_SHA} characters."
+              exit 1
+            fi
+            if [ "$INPUT_SHA" != "$GITHUB_SHA" ]; then
+              echo "::error::This run was started on a ref at ${GITHUB_SHA}, not at sha=${INPUT_SHA}. Start it on a branch that points at ${INPUT_SHA} (AGENTS.md, release section)."
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$TESTED_SHA" = "$GITHUB_SHA" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Master moved while CI ran, so this run is on a later commit than
+          # the one CI tested, and it cannot publish the tested one. That is
+          # routine for a commit that sets no version, which then has nothing
+          # to publish; only a release merge that lost the race fails, so it
+          # stands out.
+          git fetch --quiet --depth=2 origin "$TESTED_SHA"
+          set_versions=""
+          # Paths are read from the tested commit, so a package removed later
+          # on master is still checked.
+          for pkg in $PUBLISHED_PACKAGES; do
+            file="packages/${pkg}/package.json"
+            git cat-file -e "${TESTED_SHA}:${file}" 2>/dev/null || continue
+            version="$(git show "${TESTED_SHA}:${file}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            if git cat-file -e "${TESTED_SHA}^1:${file}" 2>/dev/null; then
+              parent="$(git show "${TESTED_SHA}^1:${file}" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            else
+              parent=""
+            fi
+            # A version already tagged was published, so it is not pending.
+            if [ -n "$version" ] && [ "$version" != "$parent" ] &&
+              ! git ls-remote --exit-code --tags origin "refs/tags/${pkg}-v${version}" >/dev/null 2>&1; then
+              set_versions="${set_versions} ${pkg}@${version}"
+            fi
+          done
+          if [ -z "$set_versions" ]; then
+            echo "::notice::CI tested ${TESTED_SHA}, which sets no unpublished version of a package this workflow publishes, and master has moved on to ${GITHUB_SHA}. Nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::CI tested ${TESTED_SHA}, which sets${set_versions}, but master moved on to ${GITHUB_SHA} while CI ran. npm's provenance can name only this run's commit, so nothing is published. Publish ${TESTED_SHA} by hand from a branch that points at it (AGENTS.md, release section)."
+          exit 1
+      # Nothing that is not on master is built here, whichever path chose it.
+      - name: Confirm the commit is on master
+        if: ${{ steps.guard.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          # `refs/heads/` so a tag named `master` cannot stand in for the branch.
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${sha}...refs/heads/master" --jq .status)"
+          case "$status" in
+            ahead|identical) echo "${sha} is on master." ;;
+            *) echo "::error::${sha} is not on master (compare status: ${status}). Refusing to publish."; exit 1 ;;
+          esac
       - uses: actions/setup-node@v6
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         with:
           node-version: 26
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false # never cache in release builds
       - name: Install the pinned native pnpm CLI
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         run: |
           npm install --global --force --allow-scripts=pnpm pnpm@12.9.1
           pnpm_bin="$(npm prefix --global)/bin"
@@ -40,9 +151,11 @@ jobs:
           hash -r
           test "$(pnpm --version)" = 12.9.1
       - run: pnpm install --frozen-lockfile --store-dir "$HOME/.cache/pnpm/store"
+        if: ${{ steps.guard.outputs.publish == 'true' }}
       # dist is generated, not committed — build the whole graph topologically
       # so every package's dist and its siblings' dist exist before publish.
       - run: pnpm build
+        if: ${{ steps.guard.outputs.publish == 'true' }}
 
       # Publish each public package only when its version was bumped this push —
       # i.e. when no `<pkg>-v<version>` tag exists yet. Bumping is done by merging
@@ -56,10 +169,20 @@ jobs:
       # OIDC trusted publishing + provenance. Verified: npm pack leaves
       # `workspace:*` verbatim; pnpm pack rewrites it to the sibling's version.
       - name: Publish bumped packages
+        if: ${{ steps.guard.outputs.publish == 'true' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # The release guard below reads each package's version in the parent
+          # commit. Without the parent, every package would look new and pass,
+          # so a missing parent stops the run instead.
+          # `HEAD^1`, the first parent: `HEAD^{commit}` would name HEAD itself.
+          if ! git rev-parse --verify --quiet 'HEAD^1^{commit}' >/dev/null; then
+            echo "::error::The parent commit is missing, so the release guard cannot run. The checkout needs fetch-depth 2 or more."
+            exit 1
+          fi
 
           # storybook-config last: it depends on tokens, and its FIRST
           # publish (0.1.0) is done by hand — OIDC trusted publishing cannot be
@@ -68,14 +191,37 @@ jobs:
           # `storybook-config-v0.1.0` tag pushed, this loop skips it until a
           # changeset bumps the version, and by then OIDC must be set up.
           #
-          # `server` is LAST for the same reason, one step earlier in its life:
-          # it has not been seeded yet at all. `set -euo pipefail` aborts the
-          # loop on the first failure, so an unseeded package at the end costs
-          # only itself — at the front it would block every other release. See
-          # packages/server/SEEDING.md; seed 0.1.0 and configure its trusted
-          # publisher BEFORE the Version PR bumps it, or this step fails with
-          # npm's 404 mask for an unconfigured trusted publisher.
-          for pkg in tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server; do
+          # `server` is LAST for the same reason: it was seeded by hand (see
+          # packages/server/SEEDING.md). `set -euo pipefail` aborts the loop on
+          # the first failure, so a package whose trusted publisher is missing
+          # costs only itself at the end — at the front it would block every
+          # other release, failing with npm's 404 mask for an unconfigured
+          # trusted publisher.
+          # Ask npm what it already has. Only a 404 means "nothing yet"; any
+          # other failure, or an answer of an unexpected shape, stops the run,
+          # because guessing could publish twice or move `latest`.
+          npm_view() {
+            local out
+            if out="$(npm view "$1" "$2" --json 2>/dev/null)"; then
+              VIEW="$out" node -e '
+                const value = JSON.parse(process.env.VIEW || "\"\"")
+                const single = Array.isArray(value) && value.length === 1 ? value[0] : value
+                if (typeof single !== "string") {
+                  console.error("::error::npm answered with an unexpected value: " + JSON.stringify(value))
+                  process.exit(1)
+                }
+                console.log(single)
+              '
+            elif printf '%s' "$out" | grep -q '"E404"'; then
+              echo ""
+            else
+              reason="$(VIEW="$out" node -p 'try { const { error } = JSON.parse(process.env.VIEW); `${error.code}: ${error.summary}` } catch { "no readable answer" }')"
+              echo "::error::npm could not be read for $1 $2 (${reason}), so nothing more is published. Re-run this deploy." >&2
+              return 1
+            fi
+          }
+
+          for pkg in $PUBLISHED_PACKAGES; do
             dir="packages/$pkg"
             name="$(node -p "require('./$dir/package.json').name")"
             version="$(node -p "require('./$dir/package.json').version")"
@@ -84,6 +230,61 @@ jobs:
             if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
               echo "· ${name}@${version} already released (${tag}) — skipping."
               continue
+            fi
+
+            # Publish a version only from the commit that set it, which is
+            # the Version Packages merge. CI runs finish out of order: if a
+            # later commit's CI finishes first, that commit still names the
+            # unreleased version, and publishing it would ship the later
+            # change under the earlier changelog. It skips, and the version
+            # merge's own deploy publishes. A manual retry names the release
+            # merge, which set the version, so it passes; a manual run on any
+            # later commit skips the same way.
+            # A package new in this commit has no parent version, so it publishes.
+            # The parent commit is known to exist (checked above), so a missing
+            # file here means the package is new, not that history is short.
+            if git cat-file -e "HEAD^1:${dir}/package.json" 2>/dev/null; then
+              parent_version="$(git show "HEAD^1:${dir}/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            else
+              parent_version=""
+            fi
+            if [ "$parent_version" = "$version" ]; then
+              echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, publish it by hand from a branch at the release merge (AGENTS.md, release section)."
+              continue
+            fi
+
+            # The version may be on npm already: a run that published it but
+            # failed to push the tag. Push the tag now, so retries skip it.
+            # Assigned first: a failure inside `[ "$(…)" ]` would not stop the run.
+            published="$(npm_view "${name}@${version}" version)"
+            if [ "$published" = "$version" ]; then
+              git tag "$tag"
+              git push origin "$tag"
+              echo "· ${name}@${version} was already on npm without its tag; tagged ${tag}."
+              continue
+            fi
+
+            # Release merges can deploy out of order now that each builds its
+            # own commit. npm refuses a plain publish of a version below its
+            # highest release, which would stop this loop and strand every
+            # package after it. A version below `latest` publishes under a
+            # `backport` tag, and `latest` stays on the newer one. (npm compares
+            # with its highest release, not `latest`; they differ only if
+            # someone moves `latest` by hand, and then npm refuses loudly.) Every other publish
+            # passes no `--tag`, because an explicit tag turns off npm's own
+            # checks: a prerelease with no tag, and a version below `latest`.
+            publish_args=(--provenance --access public --ignore-scripts)
+            latest="$(npm_view "$name" dist-tags.latest)"
+            if [ -n "$latest" ] && LATEST="$latest" VERSION="$version" node -e '
+              const release = /^(\d+)\.(\d+)\.(\d+)$/
+              const [latest, version] = [process.env.LATEST, process.env.VERSION].map((value) => value.match(release))
+              // A prerelease, or a `latest` that is one, is left to npm.
+              if (!latest || !version) process.exit(1)
+              const index = [1, 2, 3].find((at) => Number(latest[at]) !== Number(version[at]))
+              process.exit(index && Number(latest[index]) > Number(version[index]) ? 0 : 1)
+            '; then
+              publish_args+=(--tag backport)
+              echo "::warning::${name}@${latest} is already latest, so ${version} publishes under the 'backport' tag."
             fi
 
             echo "→ publishing ${name}@${version}"
@@ -117,7 +318,7 @@ jobs:
             # otherwise indistinguishable from a missing package, because npm
             # falls back to the placeholder `_authToken` and the PUT returns a
             # bare 404. Grep it for `verbose oidc`.
-            if ! ( cd "$staged/package" && npm publish --provenance --access public --ignore-scripts ); then
+            if ! ( cd "$staged/package" && npm publish "${publish_args[@]}" ); then
               echo "::group::npm debug log"
               tail -n 300 "$(ls -t "${HOME}"/.npm/_logs/*-debug-0.log | head -1)" || true
               echo "::endgroup::"
