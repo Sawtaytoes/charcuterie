@@ -225,6 +225,31 @@ export const OverlayPanel = ({
     })
   }, [findPanelsBelowRef, id, isVisible])
 
+  // The same check for a panel removed from the page while open, as
+  // when the app stops rendering it, which never sets `isVisible` to
+  // `false`. React runs this cleanup before the focus manager's own,
+  // which queues its return then, so this waits one microtask more to
+  // run after it.
+  useLayoutEffect(
+    () => () => {
+      const opener = openerRef.current
+
+      const panel = panelElementRef.current
+
+      queueMicrotask(() => {
+        queueMicrotask(() => {
+          restoreLostFocus({
+            belowPanels:
+              findPanelsBelowRef.current?.(id) ?? [],
+            opener,
+            panel,
+          })
+        })
+      })
+    },
+    [findPanelsBelowRef, id],
+  )
+
   // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
   // than in an earlier render.

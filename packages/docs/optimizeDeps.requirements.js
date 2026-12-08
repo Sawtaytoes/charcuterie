@@ -13,6 +13,9 @@
  */
 export const optimizeDepsInclude = Object.freeze([
   "@floating-ui/react",
+  // The overlay focus fallback, which uses floating-ui's own tab-order
+  // options and `tabbable`.
+  "@floating-ui/react/utils",
   "@storybook/addon-a11y/preview",
   "@storybook/addon-docs/blocks",
   "@storybook/react",
@@ -31,5 +34,6 @@ export const optimizeDepsInclude = Object.freeze([
   "storybook/internal/csf",
   "storybook/preview-api",
   "storybook/test",
+  "tabbable",
   "tailwind-merge",
 ])

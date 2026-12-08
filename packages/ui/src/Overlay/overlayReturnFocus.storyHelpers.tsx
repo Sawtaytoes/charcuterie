@@ -358,12 +358,20 @@ export const TwoLayersCloseTogether = ({
  * them together, so no modal is left. `isUpperFirst` renders the top
  * one first, so React marks the lower one as closing after the top
  * one has picked where focus goes.
+ *
+ * `isRemoved` makes "Close both" stop rendering both modals instead,
+ * from a timer, as a page does when the record they edit is deleted.
+ * Neither modal is closed first: both leave the page while open.
  */
 export const LastTwoCloseTogether = ({
+  isRemoved = false,
   isUpperFirst = false,
 }: {
+  isRemoved?: boolean
   isUpperFirst?: boolean
 }): ReactNode => {
+  const [hasModals, setHasModals] = useState(true)
+
   const [isLowerVisible, setIsLowerVisible] =
     useState(false)
 
@@ -401,6 +409,14 @@ export const LastTwoCloseTogether = ({
     >
       <button
         onClick={() => {
+          if (isRemoved) {
+            setTimeout(() => {
+              setHasModals(false)
+            }, 0)
+
+            return
+          }
+
           setIsLowerVisible(false)
 
           setIsUpperVisible(false)
@@ -423,7 +439,11 @@ export const LastTwoCloseTogether = ({
         Open lower
       </button>
 
-      {isUpperFirst ? [upper, lower] : [lower, upper]}
+      {hasModals
+        ? isUpperFirst
+          ? [upper, lower]
+          : [lower, upper]
+        : null}
     </OverlayStackProvider>
   )
 }
@@ -513,6 +533,127 @@ export const NestedDialogClosedFromPopover =
       </OverlayStackProvider>
     )
   }
+
+/**
+ * A dialog rendered inside another dialog's content, whose "Close
+ * outer" closes only the dialog around it. The nested dialog is on
+ * top and holds focus while the outer one leaves.
+ */
+export const NestedDialogClosesOuter = (): ReactNode => {
+  const [isOuterVisible, setIsOuterVisible] =
+    useState(false)
+
+  const [isNestedVisible, setIsNestedVisible] =
+    useState(false)
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsOuterVisible(true)
+        }}
+        type="button"
+      >
+        Open outer
+      </button>
+
+      <Modal
+        aria-label="Outer"
+        isVisible={isOuterVisible}
+        onClose={() => {
+          setIsOuterVisible(false)
+        }}
+      >
+        <button
+          onClick={() => {
+            setIsNestedVisible(true)
+          }}
+          type="button"
+        >
+          Open nested
+        </button>
+
+        <Modal
+          aria-label="Nested"
+          isVisible={isNestedVisible}
+          onClose={() => {
+            setIsNestedVisible(false)
+          }}
+        >
+          <button type="button">First in nested</button>
+
+          <button
+            onClick={() => {
+              setIsOuterVisible(false)
+            }}
+            type="button"
+          >
+            Close outer
+          </button>
+        </Modal>
+      </Modal>
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * A lone modal whose Save closes it from a timer and moves focus to
+ * the "Details" link in a chart on the page, an SVG element, as a page
+ * does to show the result of the save.
+ */
+export const ModalSavesToChart = (): ReactNode => {
+  const [isVisible, setIsVisible] = useState(false)
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          setIsVisible(true)
+        }}
+        type="button"
+      >
+        Edit
+      </button>
+
+      <svg aria-label="Chart" height={20} width={80}>
+        <title>Chart</title>
+
+        {/* An SVG link, which takes focus and is not an
+            `HTMLElement`. */}
+        <a href="#chart-details">
+          <text x={0} y={15}>
+            Details
+          </text>
+        </a>
+      </svg>
+
+      <Modal
+        aria-label="Edit"
+        isVisible={isVisible}
+        onClose={() => {
+          setIsVisible(false)
+        }}
+      >
+        <button
+          onClick={() => {
+            setTimeout(() => {
+              document
+                .querySelector<SVGAElement>(
+                  'svg[aria-label="Chart"] a',
+                )
+                ?.focus()
+
+              setIsVisible(false)
+            }, 0)
+          }}
+          type="button"
+        >
+          Save
+        </button>
+      </Modal>
+    </>
+  )
+}
 
 /**
  * A modal opened from a button in a popover that is open inside

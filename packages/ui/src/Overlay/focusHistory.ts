@@ -45,14 +45,15 @@ const PORTAL_SELECTOR = "[data-floating-ui-portal]"
 
 /**
  * Whether `element` belongs to a panel that is closing: it is inside
- * the panel, or inside a popover, picker, or menu the panel opened,
- * or inside another panel rendered within it.
+ * the panel, or inside a popover, picker, or menu the panel opened.
  *
  * floating-ui puts a nested portal inside the portal around it, so a
  * panel's portal node holds everything the panel's React subtree
- * portalled. Each portal around `element` is checked for a closing
- * panel of its own: portal node, then `OverlayPanel`'s centring
- * layer, then the panel.
+ * portalled. The portals around `element` are checked from the inside
+ * out, and the first that holds an overlay panel of its own decides:
+ * portal node, then `OverlayPanel`'s centring layer, then the panel.
+ * A modal rendered inside a closing modal's content is still open
+ * while its parent leaves, and its elements are not closing.
  */
 const isInClosingPanel = (element: Element): boolean => {
   if (element.closest("[data-overlay-exiting]") !== null) {
@@ -65,12 +66,12 @@ const isInClosingPanel = (element: Element): boolean => {
     portal =
       portal.parentElement?.closest(PORTAL_SELECTOR) ?? null
   ) {
-    if (
-      portal.querySelector(
-        ":scope > * > [data-overlay-panel][data-overlay-exiting]",
-      ) !== null
-    ) {
-      return true
+    const ownPanel = portal.querySelector(
+      ":scope > * > [data-overlay-panel]",
+    )
+
+    if (ownPanel !== null) {
+      return ownPanel.hasAttribute("data-overlay-exiting")
     }
   }
 
@@ -181,13 +182,14 @@ const getDeepActiveElement = (
 /**
  * Whether focus is nowhere the user can use it: on the body, on an
  * element that has gone, inside something `inert`, or in a panel that
- * is closing, including a popover that panel opened.
+ * is closing, including a popover that panel opened. Any element
+ * counts, an SVG one included.
  */
 const isFocusLost = (document: Document): boolean => {
   const active = document.activeElement
 
   return (
-    !(active instanceof HTMLElement) ||
+    active === null ||
     active === document.body ||
     !active.isConnected ||
     active.closest("[inert]") !== null ||
@@ -279,10 +281,16 @@ export const focusInsidePanel = ({
     panel,
   ].filter((element) => element !== null)
 
+  // `activeElement` reports a shadow host, so a control inside a
+  // shadow root is compared at the deepest level, and a host that
+  // hands focus into its shadow root (`delegatesFocus`) at the top.
   for (const candidate of candidates) {
     candidate.focus({ preventScroll: true })
 
-    if (getDeepActiveElement(ownerDocument) === candidate) {
+    if (
+      ownerDocument.activeElement === candidate ||
+      getDeepActiveElement(ownerDocument) === candidate
+    ) {
       return
     }
   }

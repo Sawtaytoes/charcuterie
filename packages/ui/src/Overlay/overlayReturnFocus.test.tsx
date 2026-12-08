@@ -3,13 +3,18 @@ import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { expect, userEvent, waitFor } from "storybook/test"
 import { afterEach, beforeEach, test } from "vitest"
-import { finishMotion } from "../motion.testHelpers.ts"
+import {
+  finishMotion,
+  HELD_MOTION,
+} from "../motion.testHelpers.ts"
 import {
   DeleteRowWithConfirm,
   LastTwoCloseTogether,
   MenuThenModal,
+  ModalSavesToChart,
   ModalWithoutOpener,
   NestedDialogClosedFromPopover,
+  NestedDialogClosesOuter,
   PopoverOpenerInModal,
   StackedConfirmRemovesOpener,
   StackedModals,
@@ -186,9 +191,11 @@ test("closing a covering modal leaves focus on its opener, not on the first butt
 test("a covering modal that closes later, from a timer, still returns focus to its opener", async () => {
   await openStackedModals()
 
-  await userEvent.click(getButton("Save"))
-
+  // Cleared before the click: the timer can close the inner before
+  // `click` resolves.
   focusLog = []
+
+  await userEvent.click(getButton("Save"))
 
   await waitFor(() => {
     expect(getButton("Open inner")).toHaveFocus()
@@ -198,7 +205,7 @@ test("a covering modal that closes later, from a timer, still returns focus to i
 
   expect(getButton("Open inner")).toHaveFocus()
 
-  expect(focusLog).toEqual(["Open inner"])
+  expect(focusLog).toEqual(["Save", "Open inner"])
 })
 
 test("opening a modal over another does not move focus out to the page on the way", async () => {
@@ -436,10 +443,12 @@ test("a modal opened from a popover inside another modal returns focus to the po
 
   await userEvent.click(getButton("Options"))
 
+  // The popover's own initial focus, which floating-ui moves on the
+  // next frame. Clicked sooner, it can land after the click.
   await waitFor(() => {
     expect(
       getButton("Open inner from popover"),
-    ).toBeDefined()
+    ).toHaveFocus()
   })
 
   await userEvent.click(
@@ -471,10 +480,10 @@ test("a modal opened from a popover inside another modal returns focus to the po
 test("focus the user moved to a toast stays there when a covering modal closes", async () => {
   await openStackedModals()
 
-  await userEvent.click(getButton("Save"))
+  getButton("Save").click()
 
-  // Before the Save's timer closes the inner, focus moves to the
-  // toast's Undo.
+  // In the same task as the click, so before the Save's timer
+  // closes the inner, focus moves to the toast's Undo.
   getButton("Undo").focus()
 
   await waitFor(() => {
@@ -489,10 +498,11 @@ test("focus the user moved to a toast stays there when a covering modal closes",
 test("focus left on the page behind the modals comes back into the one left open", async () => {
   await openStackedModals()
 
-  await userEvent.click(getButton("Save"))
+  getButton("Save").click()
 
-  // Before the Save's timer closes the inner, focus moves to page
-  // content behind both modals, as code can move it.
+  // In the same task as the click, so before the Save's timer
+  // closes the inner, focus moves to page content behind both
+  // modals, as code can move it.
   getButton("Elsewhere").focus()
 
   await waitFor(() => {
@@ -544,6 +554,132 @@ for (const isUpperFirst of [false, true]) {
   })
 }
 
+for (const isUpperFirst of [false, true]) {
+  test(`removing the last two modals from the page together returns focus to the page (upper rendered ${isUpperFirst ? "before" : "after"} the lower)`, async () => {
+    mount(
+      <LastTwoCloseTogether
+        isRemoved
+        isUpperFirst={isUpperFirst}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Open lower")).toBeDefined()
+    })
+
+    await userEvent.click(getButton("Open lower"))
+
+    await waitFor(() => {
+      expect(getButton("Open upper")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Open upper"))
+
+    await waitFor(() => {
+      expect(getButton("Close both")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Close both"))
+
+    // Neither modal closed first: both left the page while open.
+    await waitFor(() => {
+      expect(getButton("Close both")).toBeUndefined()
+    })
+
+    await waitFor(() => {
+      expect(getButton("Open lower")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    expect(getButton("Open lower")).toHaveFocus()
+  })
+}
+
+test("a nested dialog keeps focus while the dialog around it closes", async () => {
+  mount(<NestedDialogClosesOuter />)
+
+  await waitFor(() => {
+    expect(getButton("Open outer")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open outer"))
+
+  await waitFor(() => {
+    expect(getButton("Open nested")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Open nested"))
+
+  await waitFor(() => {
+    expect(getButton("First in nested")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  // The panels are portalled to the body, so the exit is held from
+  // the root; see `HELD_MOTION`.
+  const rootStyle = document.documentElement.style
+
+  rootStyle.setProperty("--duration-fast", HELD_MOTION)
+
+  try {
+    await userEvent.click(getButton("Close outer"))
+
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          '[aria-label="Outer"][data-overlay-exiting]',
+        ),
+      ).not.toBeNull()
+    })
+
+    // The outer is leaving, and the nested dialog inside it is still
+    // open on top.
+    await nextFrames()
+
+    expect(getButton("Close outer")).toHaveFocus()
+
+    expect(focusLog).toEqual(["Close outer"])
+  } finally {
+    rootStyle.removeProperty("--duration-fast")
+
+    finishMotion(document.body)
+  }
+})
+
+test("focus moved to an SVG element on the page stays there when a modal closes", async () => {
+  mount(<ModalSavesToChart />)
+
+  await waitFor(() => {
+    expect(getButton("Edit")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Edit"))
+
+  await waitFor(() => {
+    expect(getButton("Save")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Save"))
+
+  const chart = document.querySelector(
+    'svg[aria-label="Chart"] a',
+  )
+
+  await waitFor(() => {
+    expect(chart).toHaveFocus()
+  })
+
+  await waitFor(() => {
+    expect(getButton("Save")).toBeUndefined()
+  })
+
+  await nextFrames()
+
+  expect(chart).toHaveFocus()
+})
+
 test("a nested dialog closed from its own popover sends focus back into the dialog around it", async () => {
   mount(<NestedDialogClosedFromPopover />)
 
@@ -565,8 +701,11 @@ test("a nested dialog closed from its own popover sends focus back into the dial
 
   await userEvent.click(getButton("More"))
 
+  // The popover's own initial focus, which floating-ui moves on the
+  // next frame. Clicked sooner, it can land after the click and pull
+  // focus back into the leaving popover.
   await waitFor(() => {
-    expect(getButton("Close dialog")).toBeDefined()
+    expect(getButton("Close dialog")).toHaveFocus()
   })
 
   await userEvent.click(getButton("Close dialog"))
