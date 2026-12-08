@@ -138,18 +138,20 @@ const closeWithin = async (lease, timeoutMs) =>
  *   this pool exists to prevent. A CRASHED page that will not close is
  *   let go: its renderer is gone.
  *
- * Then the other workers finish the shot they are on and claim no more,
- * every page is closed, and the run rejects with the error that stopped
- * it, not a later one. No shot is claimed and left unshot, and the caller
- * never tears the browser down under a worker that is still shooting.
+ * By default, the other workers then finish the shot they are on and
+ * claim no more. Each worker closes its page, waiting at most
+ * `closeTimeoutMs`, and the run rejects with the error that stopped it,
+ * not a later one. No shot is claimed and left unshot, and the pool never
+ * tears the browser down under a worker that is still shooting.
  *
  * `onStop` is called once, with the stopping error, the moment the run
- * stops. It is for a caller that cannot wait for the shots still in
- * flight: a shot can wait on its page with no timeout of its own, so the
- * run would never settle and the error would never be reported. Such a
- * caller ends those shots there, for example by closing the browser. A
- * shot ended that way is a failed shot, and the run still rejects with
- * the error that stopped it. An error thrown by `onStop` is ignored.
+ * stops, without waiting for the shots in flight. It is for a caller that
+ * cannot wait for them: a shot can wait on its page with no timeout of its
+ * own, so the run would never settle and the error would never be
+ * reported. Such a caller cancels those shots there, for example by
+ * closing the browser. A shot cancelled that way does not finish: it is
+ * recorded as a failed shot, and the run still rejects with the error
+ * that stopped it. An error thrown by `onStop` is ignored.
  *
  * @template {{ fileName: string }} Shot
  * @template Page
