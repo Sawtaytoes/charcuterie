@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { useState } from "react"
+import { flushSync } from "react-dom"
 import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { expect, userEvent, waitFor } from "storybook/test"
@@ -212,12 +213,15 @@ test("a pop cancelled before its first frame is settled, though the browser send
 
   await userEvent.click(button)
 
-  await userEvent.click(button)
+  // The change commits synchronously, and the element is hidden in
+  // the same task, so no frame runs between them: the pop is cancelled
+  // before it starts. Chromium sends no `animationcancel` for that.
+  flushSync(() => {
+    button.click()
+  })
 
   expect(output).toHaveClass("charcuterie-value-changed")
 
-  // Hidden in the same frame as the change, so the pop is cancelled
-  // before it starts. Chromium sends no `animationcancel` for that.
   output.style.display = "none"
 
   output.getBoundingClientRect()

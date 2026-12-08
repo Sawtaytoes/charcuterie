@@ -365,9 +365,18 @@ export const useListMotion = <Item>({
   useLayoutEffect(() => {
     const watchers = enterWatchersRef.current
 
+    // A leaving item's entrance is over: its class is the exit class.
+    // Its watcher stops here, so that an item removed and added back
+    // before the cancelled entrance's promise settles gets a new
+    // watcher for its new entrance, and the old one cannot end it.
+    const leavingKeys = new Set(
+      exiting.map((one) => one.key),
+    )
+
     for (const [key, watcher] of watchers) {
       if (
         !enteredKeys.has(key) ||
+        leavingKeys.has(key) ||
         elementsRef.current.get(key) !== watcher.element
       ) {
         watcher.stop()
@@ -379,7 +388,11 @@ export const useListMotion = <Item>({
     for (const key of enteredKeys) {
       const element = elementsRef.current.get(key)
 
-      if (watchers.has(key) || element === undefined) {
+      if (
+        watchers.has(key) ||
+        leavingKeys.has(key) ||
+        element === undefined
+      ) {
         continue
       }
 

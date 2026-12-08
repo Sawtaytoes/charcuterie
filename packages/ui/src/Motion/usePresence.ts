@@ -116,13 +116,16 @@ export const getAnimationLengthMs = (
 }
 
 /**
- * Whether the browser runs the animation `name` on `element` for any
+ * Whether `element`'s computed style gives the animation `name` any
  * length of time. False under reduced motion and ePaper (no animation,
  * or one `0ms` long), in the frozen suites (`0s`), in a DOM with no
  * CSS engine, and when a class of the caller's replaced the animation.
  * In each of those, no `animationend` that ends real motion will come.
+ *
+ * True for a `display: none` element too, which names the animation
+ * but runs none; `watchAnimationSettled` checks for that.
  */
-export const isAnimationRunning = (
+export const hasAnimationLength = (
   element: Element,
   name: string,
 ): boolean => getAnimationLengthMs(element, name) > 0
@@ -130,7 +133,7 @@ export const isAnimationRunning = (
 /**
  * Calls `onSettled` once, when the CSS animation `name` on `element`
  * is over: at once when the browser runs none (see
- * `isAnimationRunning`), and otherwise when it finishes or is
+ * `hasAnimationLength`), and otherwise when it finishes or is
  * cancelled. Returns a function that stops watching.
  *
  * ### Why the animation's `finished` promise, not `animationcancel`
@@ -146,16 +149,16 @@ export const watchAnimationSettled = (
   name: string,
   onSettled: () => void,
 ): (() => void) => {
-  const isRunning = isAnimationRunning(element, name)
+  const hasLength = hasAnimationLength(element, name)
 
   if (
-    isRunning &&
+    hasLength &&
     typeof element.getAnimations !== "function"
   ) {
     return () => {}
   }
 
-  const animation = isRunning
+  const animation = hasLength
     ? element
         .getAnimations()
         .find(

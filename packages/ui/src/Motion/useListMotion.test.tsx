@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { useState } from "react"
+import { flushSync } from "react-dom"
 import type { Root } from "react-dom/client"
 import { createRoot } from "react-dom/client"
 import { expect, userEvent, waitFor } from "storybook/test"
@@ -135,6 +136,25 @@ const List = ({
         type="button"
       >
         Remove Beta and reverse
+      </button>
+
+      <button
+        onClick={() => {
+          // Removed and added back in one task: two commits, with no
+          // frame or microtask between them.
+          flushSync(() => {
+            setNames((previous) =>
+              previous.filter((name) => name !== "Delta"),
+            )
+          })
+
+          flushSync(() => {
+            setNames((previous) => [...previous, "Delta"])
+          })
+        }}
+        type="button"
+      >
+        Remove and add back Delta
       </button>
 
       {["Beta", "Gamma", "Delta"].map((name) => (
@@ -638,6 +658,39 @@ test("an item removed while it is still entering leaves with its whole exit", as
   await waitFor(() => {
     expect(delta.isConnected).toBe(false)
   })
+})
+
+test("an item removed and added back in one task enters again, and keeps that entrance", async () => {
+  unfreeze()
+
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  const delta = await addDelta(host)
+
+  await nextFrames()
+
+  expect(delta).toHaveClass("charcuterie-item-enter")
+
+  // The removal cancels the first entrance, and that cancel settles
+  // only after the item is back. It must not end the second entrance.
+  await userEvent.click(
+    getButton(host, "Remove and add back Delta"),
+  )
+
+  await nextFrames()
+
+  expect(delta.isConnected).toBe(true)
+  expect(delta).toHaveClass("charcuterie-item-enter")
+  expect(
+    delta
+      .getAnimations()
+      .map(
+        (animation) =>
+          (animation as CSSAnimation).animationName,
+      ),
+  ).toEqual(["charcuterie-item-in"])
 })
 
 test("an item added inside a hidden list does not enter when the list is shown", async () => {
