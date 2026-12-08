@@ -301,12 +301,16 @@ stable, since a renamed file is a deleted shot plus a new one.
 ### When the shot is taken
 
 The capture shoots a story once its root has children, its play function is over, the network
-is idle, its fonts have loaded, and 400 ms have passed. "Over" is Storybook's own record of the
-story's lifecycle, `__STORYBOOK_PREVIEW__.currentRender.phase`, reaching `finished`, `errored`,
-or `aborted`. Without that wait a play that waits for data a mock answers inside the page was
-shot partway through: the network wait cannot see an in-page mock, and a busy runner outlasts
-the 400 ms. A play still running after 30 s is shot as it is, with a warning that names the
-story and the phase it was in (`src/vrt/storyRenderPhase.js`).
+is idle, its fonts have loaded, and 400 ms have passed. "Over" is read from Storybook's own
+record of the story, `__STORYBOOK_PREVIEW__.currentRender`: its `phase` is `finished`, and no
+play is still running (`disableKeyListeners` is false, or the play threw and Storybook shows its
+error display). The second check matters when a story's args change during its play: Storybook
+then re-renders without the play, and that render reaches `finished` while the play still runs.
+Without this wait, a play that waits for data a mock answers inside the page was shot partway
+through: the network wait cannot see an in-page mock, and a busy runner outlasts the 400 ms. A
+play still running after 30 s is shot as it is, with a warning that names the story and the
+phase it was in, and a story that shows Storybook's error display is named too. In CI both are
+`::warning::` annotations (`src/vrt/storyRenderPhase.js`).
 
 ### Running it locally
 

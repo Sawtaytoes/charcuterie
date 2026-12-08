@@ -73,7 +73,10 @@ import {
   readAvailableSharedMemory,
 } from "./sharedMemory.js"
 import { drainShots } from "./shotPool.js"
-import { waitForStoryRender } from "./storyRenderPhase.js"
+import {
+  describeStoryRender,
+  waitForStoryRender,
+} from "./storyRenderPhase.js"
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -373,11 +376,13 @@ export const captureStorybooks = async (argv, env) => {
     // ends in, never one partway through it. See `storyRenderPhase.js`.
     const storyRender = await waitForStoryRender({ page })
 
-    if (!storyRender.isSettled) {
-      console.warn(
-        `[vrt] ${shot.fileName}: the story was still "${storyRender.phase ?? "unknown"}" when the wait for its play function ended; shooting it as it is.`,
-      )
-    }
+    describeStoryRender({
+      env,
+      fileName: shot.fileName,
+      storyRender,
+    }).forEach((line) => {
+      console.warn(line)
+    })
 
     await page.evaluate(() => document.fonts.ready)
 

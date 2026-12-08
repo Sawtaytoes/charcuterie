@@ -63,7 +63,10 @@ import {
   readAvailableSharedMemory,
 } from "@charcuterie/ci/vrt/sharedMemory.js"
 import { drainShots } from "@charcuterie/ci/vrt/shotPool.js"
-import { waitForStoryRender } from "@charcuterie/ci/vrt/storyRenderPhase.js"
+import {
+  describeStoryRender,
+  waitForStoryRender,
+} from "@charcuterie/ci/vrt/storyRenderPhase.js"
 import { FREEZE_MOTION_CSS } from "@charcuterie/storybook-config/testing"
 
 import { chromium } from "playwright"
@@ -256,11 +259,13 @@ const capture = async (
   // `@charcuterie/ci/vrt/storyRenderPhase.js`.
   const storyRender = await waitForStoryRender({ page })
 
-  if (!storyRender.isSettled) {
-    console.warn(
-      `[vrt] ${fileName}: the story was still "${storyRender.phase ?? "unknown"}" when the wait for its play function ended; shooting it as it is.`,
-    )
-  }
+  describeStoryRender({
+    env: process.env,
+    fileName,
+    storyRender,
+  }).forEach((line) => {
+    console.warn(line)
+  })
 
   await page.evaluate(() => document.fonts.ready)
 
