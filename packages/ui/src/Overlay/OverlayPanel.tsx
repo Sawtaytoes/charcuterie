@@ -29,6 +29,7 @@ import {
   AnchoredOverlayScopeContext,
   useAnchoredOverlayScope,
 } from "./AnchoredOverlayScope.ts"
+import type { FocusTarget } from "./focusHistory.ts"
 import {
   findReturnFocusTarget,
   focusInsidePanel,
@@ -159,7 +160,8 @@ export const OverlayPanel = ({
 
   // Where focus goes when the panel closes: the element that had focus
   // when it opened, or, if that has gone, the most recently focused
-  // element that is still there (`findReturnFocusTarget`).
+  // element that is still there (`findReturnFocusTarget` inside a
+  // panel left open below, `restoreLostFocus` on the page).
   //
   // The focus manager's own memory is not enough. When a panel stacked
   // on this one closes, this one's manager is enabled again and
@@ -171,7 +173,7 @@ export const OverlayPanel = ({
   // Recorded in a layout effect, which never runs on the server, and
   // which runs before the focus manager moves focus inside: it does
   // that in a microtask.
-  const openerRef = useRef<HTMLElement | null>(null)
+  const openerRef = useRef<FocusTarget | null>(null)
 
   const panelElementRef = useRef<HTMLElement | null>(null)
 
@@ -183,14 +185,11 @@ export const OverlayPanel = ({
     const focused = document.activeElement
 
     openerRef.current =
-      focused instanceof HTMLElement ? focused : null
+      focused instanceof HTMLElement ||
+      focused instanceof SVGElement
+        ? focused
+        : null
   }, [isVisible])
-
-  useLayoutEffect(() => {
-    if (!isMounted) {
-      openerRef.current = null
-    }
-  }, [isMounted])
 
   // Stable in a provider, and read as the panel closes: the stack's
   // entries then, not when this panel opened, decide which panel is
@@ -199,11 +198,11 @@ export const OverlayPanel = ({
     stack.findPanelsBelow,
   )
 
-  // The check after this panel has closed and sent focus back. When
-  // other panels close in the same update, the target can be in one of
-  // them that React had not marked as closing yet, and with no panel
-  // left to take focus, it is lost. The target can also refuse focus.
-  // This tries again on the page.
+  // The return to the page once this panel has closed, when no panel
+  // is left open below it. It runs once React has finished the commit,
+  // so a modal that opened in the same update is already in the page
+  // and takes focus itself. It also catches a return into a panel that
+  // closed in the same update before React marked it as closing.
   //
   // A microtask queued here runs after the focus manager's own: that
   // one is queued in the cleanup React runs while it writes the page,
@@ -230,9 +229,6 @@ export const OverlayPanel = ({
     isVisibleRef.current = isVisible
   }, [isVisible])
 
-  // Set while React removes this panel, for the `returnFocus` getter.
-  const isUnmountingRef = useRef(false)
-
   // Counts this effect's setups, so a cleanup that React follows with
   // a new setup, as StrictMode does, drops the check it queued.
   const setupCountRef = useRef(0)
@@ -242,22 +238,15 @@ export const OverlayPanel = ({
   // `false`. A panel that had already closed sent focus back then, and
   // the user may have moved it since, so it is left alone.
   //
-  // The focus manager does not return focus here: React removes this
-  // panel in the same commit that mounts whatever replaces it, and the
-  // stack has not heard of the new panel when the manager decides.
-  // This check runs two microtasks later, after the manager's own, when
-  // the page is settled. React runs this cleanup before the manager's,
-  // which is inside this component.
+  // React runs this cleanup before the focus manager's, which is
+  // inside this component and queues its return then, so this waits
+  // one microtask more to run after it.
   useLayoutEffect(() => {
     setupCountRef.current += 1
 
     const setupCount = setupCountRef.current
 
-    isUnmountingRef.current = false
-
     return () => {
-      isUnmountingRef.current = true
-
       if (!isVisibleRef.current) {
         return
       }
@@ -278,9 +267,20 @@ export const OverlayPanel = ({
     }
   }, [])
 
+  // After the checks above, which read the opener in the commit that
+  // closes the panel: with no exit motion, the panel leaves the page in
+  // that same commit.
+  useLayoutEffect(() => {
+    if (!isMounted) {
+      openerRef.current = null
+    }
+  }, [isMounted])
+
   // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
-  // than in an earlier render.
+  // than in an earlier render. It answers only when a panel is left
+  // open below this one; a return to the page is the checks' above,
+  // once the commit has finished.
   //
   // ⚠️ It is also turned off when another panel covers this one, and
   // then this panel has not closed: the getter answers `null`, and
@@ -295,19 +295,21 @@ export const OverlayPanel = ({
       get current() {
         const panel = panelElementRef.current
 
-        if (
-          isUnmountingRef.current ||
-          panel?.hasAttribute("data-overlay-covered")
-        ) {
+        if (panel?.hasAttribute("data-overlay-covered")) {
           return null
         }
 
-        return findReturnFocusTarget({
+        const target = findReturnFocusTarget({
           belowPanels:
             findPanelsBelowRef.current?.(id) ?? [],
           opener: openerRef.current,
           panel,
         })
+
+        // floating-ui focuses only an HTML element. An SVG target, such
+        // as a link in a chart, is left to the uncovered panel, which
+        // finds it in the focus history (`focusInsidePanel`).
+        return target instanceof HTMLElement ? target : null
       },
     }),
     [findPanelsBelowRef, id],

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Menu } from "../Menu/Menu.tsx"
 import { Modal } from "../Modal/Modal.tsx"
@@ -954,6 +954,198 @@ export const ConfirmRemovesOpenerBesideChart =
       </OverlayStackProvider>
     )
   }
+
+/**
+ * An editor modal whose Summary field opens a confirm with Ctrl+Enter.
+ * The confirm is rendered only while it is open, so Escape removes it
+ * from the page rather than closing it.
+ */
+export const ConfirmFromFieldRemoved = (): ReactNode => {
+  const [isEditorVisible, setIsEditorVisible] =
+    useState(false)
+
+  const [isConfirmShown, setIsConfirmShown] =
+    useState(false)
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsEditorVisible(true)
+        }}
+        type="button"
+      >
+        Open editor
+      </button>
+
+      <Modal
+        aria-label="Editor"
+        isVisible={isEditorVisible}
+        onClose={() => {
+          setIsEditorVisible(false)
+        }}
+      >
+        <button type="button">Help</button>
+
+        <input
+          aria-label="Summary"
+          onKeyDown={(event) => {
+            if (event.ctrlKey && event.key === "Enter") {
+              setIsConfirmShown(true)
+            }
+          }}
+          type="text"
+        />
+      </Modal>
+
+      {isConfirmShown ? (
+        <Modal
+          aria-label="Confirm"
+          isVisible
+          onClose={() => {
+            setIsConfirmShown(false)
+          }}
+        >
+          <button type="button">Discard</button>
+        </Modal>
+      ) : null}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * A modal that another part of the app keeps open but hidden, with
+ * `display: none`, beside a modal the page removes while it is open.
+ * Neither is on a stack.
+ */
+export const ModalRemovedBesideHiddenModal =
+  (): ReactNode => {
+    const [hasModal, setHasModal] = useState(true)
+
+    const [isVisible, setIsVisible] = useState(false)
+
+    return (
+      <>
+        <button
+          onClick={() => {
+            setIsVisible(true)
+          }}
+          type="button"
+        >
+          Open
+        </button>
+
+        <Modal
+          aria-label="Hidden"
+          className="hidden"
+          isVisible
+          onClose={() => {}}
+        >
+          <button type="button">Inside hidden</button>
+        </Modal>
+
+        {hasModal ? (
+          <Modal
+            aria-label="Removable"
+            isVisible={isVisible}
+            onClose={() => {
+              setIsVisible(false)
+            }}
+          >
+            <button
+              onClick={() => {
+                setHasModal(false)
+              }}
+              type="button"
+            >
+              Remove
+            </button>
+          </Modal>
+        ) : null}
+      </>
+    )
+  }
+
+/**
+ * A chart modal whose "Details" link, an SVG element, opens a details
+ * modal over it: the link goes to `#details`, and the page opens the
+ * modal for that address, as hash routing does. Closing the modal
+ * clears the address. "Chart help" is the chart modal's first button.
+ */
+export const DetailsFromChartLink = (): ReactNode => {
+  const [isChartVisible, setIsChartVisible] =
+    useState(false)
+
+  const [isDetailsVisible, setIsDetailsVisible] =
+    useState(false)
+
+  useEffect(() => {
+    const openForAddress = () => {
+      if (window.location.hash === "#details") {
+        setIsDetailsVisible(true)
+      }
+    }
+
+    window.addEventListener("hashchange", openForAddress)
+
+    return () => {
+      window.removeEventListener(
+        "hashchange",
+        openForAddress,
+      )
+    }
+  }, [])
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsChartVisible(true)
+        }}
+        type="button"
+      >
+        Open chart
+      </button>
+
+      <Modal
+        aria-label="Chart"
+        isVisible={isChartVisible}
+        onClose={() => {
+          setIsChartVisible(false)
+        }}
+      >
+        <button type="button">Chart help</button>
+
+        <svg aria-label="Plot" height={20} width={80}>
+          <title>Plot</title>
+
+          <a href="#details">
+            <text x={0} y={15}>
+              Details
+            </text>
+          </a>
+        </svg>
+      </Modal>
+
+      <Modal
+        aria-label="Details"
+        isVisible={isDetailsVisible}
+        onClose={() => {
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname +
+              window.location.search,
+          )
+
+          setIsDetailsVisible(false)
+        }}
+      >
+        <button type="button">Inside details</button>
+      </Modal>
+    </OverlayStackProvider>
+  )
+}
 
 /**
  * A modal opened from a button in a popover that is open inside

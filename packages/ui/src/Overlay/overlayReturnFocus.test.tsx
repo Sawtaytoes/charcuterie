@@ -8,12 +8,15 @@ import {
   HELD_MOTION,
 } from "../motion.testHelpers.ts"
 import {
+  ConfirmFromFieldRemoved,
   ConfirmRemovesOpenerBesideChart,
   DeleteRowWithConfirm,
+  DetailsFromChartLink,
   LastTwoCloseAndOpenerLeavesTabOrder,
   LastTwoCloseTogether,
   MenuThenModal,
   ModalRemovedAfterClose,
+  ModalRemovedBesideHiddenModal,
   ModalSavesToChart,
   ModalWithoutOpener,
   NestedDialogClosedFromPopover,
@@ -765,6 +768,121 @@ test("when a covering modal's opener is removed, focus goes to an SVG tab stop i
   expect(chartLink).toHaveFocus()
 })
 
+test("a covering modal removed from the page returns focus to the text field that opened it", async () => {
+  mount(<ConfirmFromFieldRemoved />)
+
+  await waitFor(() => {
+    expect(getButton("Open editor")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open editor"))
+
+  await waitFor(() => {
+    expect(getButton("Help")).toHaveFocus()
+  })
+
+  const summary = document.querySelector(
+    'input[aria-label="Summary"]',
+  )
+
+  if (!(summary instanceof HTMLInputElement)) {
+    throw new Error("The Summary field is missing.")
+  }
+
+  await userEvent.click(summary)
+
+  await userEvent.keyboard("{Control>}{Enter}{/Control}")
+
+  await waitFor(() => {
+    expect(getButton("Discard")).toHaveFocus()
+  })
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(getButton("Discard")).toBeUndefined()
+  })
+
+  await waitFor(() => {
+    expect(summary).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(summary).toHaveFocus()
+
+  expect(focusLog).toEqual([""])
+})
+
+test("a modal kept open under display: none does not stop focus going back to the page", async () => {
+  mount(<ModalRemovedBesideHiddenModal />)
+
+  await waitFor(() => {
+    expect(getButton("Open")).toBeDefined()
+  })
+
+  // From code: the hidden modal's scrim covers the page.
+  getButton("Open").focus()
+
+  getButton("Open").click()
+
+  await waitFor(() => {
+    expect(getButton("Remove")).toHaveFocus()
+  })
+
+  getButton("Remove").click()
+
+  await waitFor(() => {
+    expect(getButton("Remove")).toBeUndefined()
+  })
+
+  await waitFor(() => {
+    expect(getButton("Open")).toHaveFocus()
+  })
+})
+
+test("a modal opened from an SVG link in the modal under it returns focus to that link", async () => {
+  mount(<DetailsFromChartLink />)
+
+  await waitFor(() => {
+    expect(getButton("Open chart")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open chart"))
+
+  await waitFor(() => {
+    expect(getButton("Chart help")).toHaveFocus()
+  })
+
+  const detailsLink = document.querySelector(
+    'svg[aria-label="Plot"] a',
+  )
+
+  if (!(detailsLink instanceof SVGAElement)) {
+    throw new Error("The Details link is missing.")
+  }
+
+  detailsLink.focus()
+
+  await userEvent.click(detailsLink)
+
+  await waitFor(() => {
+    expect(getButton("Inside details")).toHaveFocus()
+  })
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(detailsLink).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(detailsLink).toHaveFocus()
+})
+
 test("a nested dialog keeps focus while the dialog around it closes", async () => {
   mount(<NestedDialogClosesOuter />)
 
@@ -946,11 +1064,18 @@ test("a modal that replaced another returns focus to the first one's opener", as
 
   const next = getButton("Next")
 
+  focusLog = []
+
   await userEvent.click(next)
 
   await waitFor(() => {
     expect(getButton("Inside second")).toHaveFocus()
   })
+
+  await nextFrames()
+
+  // Never "Open first", on the page behind the modals.
+  expect(focusLog).toEqual(["Inside second"])
 
   // The first modal has finished leaving, and "Next" with it.
   finishMotion(document.body)

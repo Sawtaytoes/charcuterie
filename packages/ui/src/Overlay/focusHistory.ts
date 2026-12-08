@@ -12,13 +12,22 @@ import { tabbable } from "tabbable"
  */
 const LIMIT = 20
 
-let history: WeakRef<HTMLElement>[] = []
+/**
+ * An element that can hold focus: HTML, or SVG, such as a link in a
+ * chart.
+ */
+export type FocusTarget = HTMLElement | SVGElement
+
+let history: WeakRef<FocusTarget>[] = []
 
 const remember = (event: FocusEvent) => {
   const { target } = event
 
   if (
-    !(target instanceof HTMLElement) ||
+    !(
+      target instanceof HTMLElement ||
+      target instanceof SVGElement
+    ) ||
     target === target.ownerDocument.body
   ) {
     return
@@ -90,9 +99,9 @@ const isInClosingPanel = (element: Element): boolean => {
  * read, and is turned back on in the same commit.
  */
 const isReturnable = (
-  element: HTMLElement | null | undefined,
+  element: FocusTarget | null | undefined,
   panel: HTMLElement | null,
-): element is HTMLElement => {
+): element is FocusTarget => {
   if (
     element?.isConnected !== true ||
     element === element.ownerDocument.body ||
@@ -140,9 +149,10 @@ const KEYLESS_INPUT_TYPES = new Set([
  * history fallback skips these: the user left that field, and did not
  * ask to type in it again.
  */
-const isTextEntry = (element: HTMLElement): boolean =>
+const isTextEntry = (element: FocusTarget): boolean =>
   element instanceof HTMLTextAreaElement ||
-  element.isContentEditable ||
+  (element instanceof HTMLElement &&
+    element.isContentEditable) ||
   (element instanceof HTMLInputElement &&
     !KEYLESS_INPUT_TYPES.has(element.type))
 
@@ -203,7 +213,7 @@ const isFocusLost = (document: Document): boolean => {
  */
 const findLatestFocusedIn = (
   scope: HTMLElement,
-): HTMLElement | null => {
+): FocusTarget | null => {
   for (
     let index = history.length - 1;
     index >= 0;
@@ -310,36 +320,30 @@ export const focusInsidePanel = ({
 }
 
 /**
- * Where a closing panel sends focus: the element that opened it if
- * that still can take focus; otherwise, if there was an opener, the
- * most recently focused element that can and is not a text field.
- *
- * A panel that opened while nothing had focus returns nothing, so
- * focus stays where it was, as before. The history is only for an
- * opener that has gone, not for a panel that never had one: sending
- * focus to a field the user left minutes ago would open the keyboard
- * on a phone.
- *
- * ### A panel that closes over another panel
+ * Where a closing panel sends focus when it closes over another panel.
  *
  * `belowPanels` are the other panels on this panel's stack, newest
  * first (`OverlayStack`'s `findPanelsBelow`). The first that is still
  * open becomes the top, and it is where the user goes back to, so the
  * target must be in it, or in a popover or picker it opened: the
- * opener if it is there, then the history there, and last the panel
- * itself, which floating-ui turns into the panel's first tabbable
- * element. Focus never goes out to the page behind the stack, even
- * when the opener has gone, such as a confirm that deleted the row
- * whose button opened it. When none is open, every other panel is
- * closing too, and the target is on the page.
+ * opener if it is there, then the history there (not text fields),
+ * and last the panel itself, which floating-ui turns into the panel's
+ * first tabbable element. Focus never goes out to the page behind the
+ * stack, even when the opener has gone, such as a confirm that deleted
+ * the row whose button opened it.
+ *
+ * When no panel below is open, this returns `null`, and the closing
+ * panel's own check sends focus to the page once React has finished
+ * the commit (`restoreLostFocus`). Decided here, before the commit
+ * ends, a page target would be chosen before a modal that opens in the
+ * same update is in the page, and focus would visit the page on its
+ * way into that modal.
  *
  * This is read before React has finished the commit. A target can
  * still be removed, or stop taking focus, before focus is sent, and a
  * panel closing in the same update may not be marked as closing yet.
- * So two checks run once focus has been sent: the panel that becomes
- * the top takes focus itself if it did not arrive
- * (`focusInsidePanel`), and when no panel is left, the closing panel
- * tries again on the page (`restoreLostFocus`).
+ * So the panel that becomes the top takes focus itself if it did not
+ * arrive (`focusInsidePanel`).
  */
 export const findReturnFocusTarget = ({
   belowPanels,
@@ -347,16 +351,16 @@ export const findReturnFocusTarget = ({
   panel,
 }: {
   belowPanels: HTMLElement[]
-  opener: HTMLElement | null
+  opener: FocusTarget | null
   panel: HTMLElement | null
-}): HTMLElement | null => {
+}): FocusTarget | null => {
   const container = belowPanels.find(isOpenPanel) ?? null
 
-  const scope =
-    container === null ? null : getPanelScope(container)
+  if (container === null) {
+    return null
+  }
 
-  const isInContainer = (element: HTMLElement) =>
-    scope === null || scope.contains(element)
+  const scope = getPanelScope(container)
 
   if (
     opener === null ||
@@ -367,7 +371,7 @@ export const findReturnFocusTarget = ({
 
   if (
     isReturnable(opener, panel) &&
-    isInContainer(opener)
+    scope.contains(opener)
   ) {
     return opener
   }
@@ -382,7 +386,7 @@ export const findReturnFocusTarget = ({
     if (
       isReturnable(element, panel) &&
       !isTextEntry(element) &&
-      isInContainer(element)
+      scope.contains(element)
     ) {
       return element
     }
@@ -392,8 +396,9 @@ export const findReturnFocusTarget = ({
 }
 
 /**
- * The closing panel's own check, once focus has been sent. If focus is
- * lost and no other overlay panel is open, it sends focus to the page:
+ * The closing panel's own check, once React has finished the commit.
+ * If focus is lost and no other overlay panel is open and shown, it
+ * sends focus to the page:
  * the element that opened the panel, or else the most recently focused
  * element that is not a text field. Each is tried in turn until one
  * takes focus, so an opener that can no longer hold focus, such as a
@@ -408,7 +413,7 @@ export const restoreLostFocus = ({
   opener,
   panel,
 }: {
-  opener: HTMLElement | null
+  opener: FocusTarget | null
   panel: HTMLElement | null
 }): void => {
   // A panel that opened while nothing had focus leaves focus where it
@@ -423,7 +428,12 @@ export const restoreLostFocus = ({
       ),
     ].some(
       (element) =>
-        element !== panel && isOpenPanel(element),
+        element !== panel &&
+        isOpenPanel(element) &&
+        // A panel kept in the page but not shown, such as one under
+        // `display: none`, cannot take focus.
+        (typeof element.checkVisibility !== "function" ||
+          element.checkVisibility()),
     )
   ) {
     return
@@ -433,7 +443,7 @@ export const restoreLostFocus = ({
     .map((entry) => entry.deref())
     .reverse()
     .filter(
-      (element): element is HTMLElement =>
+      (element): element is FocusTarget =>
         element !== opener &&
         isReturnable(element, panel) &&
         !isTextEntry(element),
