@@ -2776,8 +2776,9 @@ no other published code. None of it changes a decision.
      - **A tag is read wherever it is written**: in JSX, in React's `createElement`, in
        the JSX runtime's `jsx` and `jsxs`, and in a `cloneElement`'s props. An element call
        is found by any import name, through a namespace or a default import, through a
-       `const` that holds it, and through a destructuring of React. A tag held in a variable, a top-level constant, or a map,
-       such as a link that is the router's link or an `<a>`, is read from its type.
+       `const` that holds it, and through a destructuring of React. A tag held in a
+       variable, a top-level constant, or a map, such as a link that is the router's link or
+       an `<a>`, is read from its type.
      - **A role is read wherever it is written**: as an attribute, in a spread object, in
        a typed spread whose role is a set of string literals, and on a `ui` component that
        passes its props to an element.
@@ -2807,9 +2808,14 @@ no other published code. None of it changes a decision.
        module's export is composed. One whose loader returns the module's default export
        is not, so the module that renders it loses only the "composes" link. The imported
        module still has its own row.
-     - It reads no branch. A seam hook read as a value counts as registering even if
-       nothing calls it, and so does a helper that reaches the seam only on a branch that
-       never runs.
+     - It reads no branch and no argument. A seam hook read as a value counts as
+       registering even if nothing calls it, and so does a helper that reaches the seam
+       only on a branch that never runs. So does `useAgentControl(ref, "X", null)`,
+       though a `null` kind is the documented way to register nothing. The pinned list of
+       registering modules catches a new module that does any of these.
+     - It works per module. A module that registers one entry and renders a second,
+       unregistered control passes. Each registering component's `*.agent.test.tsx`
+       checks what its entries hold.
      - A role in a spread counts only when its type is a set of string literals. A role
        that a component passes on from its caller as an open `string` does not make that
        component a control; the caller's literal role is read where the caller writes it.
@@ -2822,7 +2828,7 @@ no other published code. None of it changes a decision.
        `<summary>` are not controls to it. Each holds controls that the browser draws, and
        the kinds table has no kind for any of them.
      - It does not check that what a contributing module hands to an entry is the control
-       it renders.
+       it renders, or that an `overdue` or `phase` row's kind fits the module.
 
      In `ui` today, `Combobox` sets a role with `setAttribute`, and `Chart`'s portable
      renderer sets its markup with `dangerouslySetInnerHTML`. Both are listed for other
@@ -2840,7 +2846,9 @@ no other published code. None of it changes a decision.
    | Exempt | 55 | It is in `exemptions`, with a reason and a note. |
 
    `Field` registers too, but it renders its caller's control by cloning it, so it is not
-   covered. No module contributes today. `AccordionSection` and `CatalogPickerPanel`
+   covered. No module contributes today, and the test pins that: a module that starts to
+   contribute must be listed in `contributors`, with the module that renders it and
+   registers the entry. `AccordionSection` and `CatalogPickerPanel`
    counted as contributing in the first draft, because each calls a helper that reads the
    seam. Neither reaches an export that hands a part to an entry; each receives a callback
    from its owner. So each is now a `part` of its owner.
@@ -2851,7 +2859,7 @@ no other published code. None of it changes a decision.
    rendering it registers none of the module's own controls, so it counts as a scope. A
    module that renders it still registers each control through a hook, or hands it to an
    entry.
-3. **The lists cannot go stale.** Both lists are typed, and the test checks every row:
+3. **The lists cannot go stale.** The lists are typed, and the test checks every row:
    - A listed module that no longer exists, that now registers or contributes, or that is
      no longer covered fails, and so does a module listed twice.
    - A composes-only module must have no control and no state-kind hook of its own.
@@ -2860,11 +2868,15 @@ no other published code. None of it changes a decision.
      state-kind hook of its own, since state is an entry's. The test cannot check that the
      owner's entry covers the part: an owner may read its parts through refs it keeps
      itself, as `RadioGroup` does, so the check accepts any owner that registers.
-   - A `phase` must be a later phase that the delivery list above names.
-   - An `overdue` row names a built phase and a kind. The phase's delivery item must name
-     the kind, and the kinds table must list it.
+   - A `phase` row names a later phase and a kind. The phase's delivery item must name the
+     kind, by its word or by a component that the kinds table lists under it, as phase 8
+     names `Dialog` for `visibility`. The kinds table must list the kind.
+   - An `overdue` row names a built phase and a kind, checked the same way.
    - A `noEntry` component that the kinds table lists, such as `CopyButton`, must render a
-     module that registers, which is its entry.
+     module that registers and that the kinds table lists under the same kind, which is
+     its entry. `CopyButton` renders `IconButton`, and both are `button`s.
+   - A module in `contributors` must contribute, and the module it names must render it
+     and register, or be listed in `contributors` with an owner that does.
    - An `unscheduled` component must not be named in the delivery list.
    - Every note must say something.
    - The test also checks that the reader sees the whole package: more than 100 modules,

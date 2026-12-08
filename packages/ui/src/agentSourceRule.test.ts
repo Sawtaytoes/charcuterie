@@ -28,8 +28,9 @@
  * - **contributes**: it calls no state-kind hook, and hands an element
  *   or a part to an entry another component registers: it reaches
  *   `trackAgentElement`, `attachAgentElement`, or
- *   `trackAgentControlPart`, itself or through a helper. No module does
- *   today;
+ *   `trackAgentControlPart`, itself or through a helper. Each is
+ *   listed in `contributors`, with the module that registers the entry.
+ *   No module does today;
  * - **composes**: it calls no state-kind hook and renders no control
  *   of its own, only other `ui` modules, each covered in its own row.
  *   These are listed in `composesOnly`, so a new one is a choice
@@ -54,7 +55,9 @@ import ts from "typescript"
 import { expect, test } from "vitest"
 
 import {
+  type Contributor,
   type Exemption,
+  readContributorProblems,
   readExemptionProblems,
   readSourceRule,
   readStatus,
@@ -120,6 +123,14 @@ const composesOnly: readonly string[] = [
  * phase adds a component's entry, so a control no phase names is
  * `unscheduled`.
  */
+/**
+ * Modules that hand an element or a part to an entry another component
+ * registers, each with that component. None does today, so a new one
+ * is a choice someone made, and the test checks its owner.
+ */
+const contributors: Readonly<Record<string, Contributor>> =
+  {}
+
 const exemptions: Readonly<Record<string, Exemption>> = {
   "Accordion/AccordionSection.tsx": {
     note: "A section's header and panel. Accordion tracks the header's element through the `trackHeader` callback it passes down, for its one entry.",
@@ -179,11 +190,13 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "CommandPalette/CommandPaletteOption.tsx": {
+    kind: "option",
     note: "An option in the palette's open list: an `option` entry.",
     phase: 8,
     reason: "phase",
   },
   "CommandPalette/CommandPalettePanel.tsx": {
+    kind: "visibility",
     note: "The palette's open list, inside a Modal: the overlay and its options.",
     phase: 8,
     reason: "phase",
@@ -201,6 +214,7 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "Dialog/Dialog.tsx": {
+    kind: "visibility",
     note: "A `Dialog` entry: the kinds table lists it under `visibility`.",
     phase: 8,
     reason: "phase",
@@ -222,16 +236,19 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "Lightbox/Lightbox.tsx": {
+    kind: "visibility",
     note: "An overlay in a `Dialog`, which phase 8 registers. Its step buttons are `Button`s and register. Its own unregistered control is the thumbnail trigger `<button>` that opens it, a reveal edge, which phase 8 declares.",
     phase: 8,
     reason: "phase",
   },
   "Listbox/Listbox.tsx": {
+    kind: "option",
     note: "Inside Picker, it contributes its choices to the picker's entry (phase 5c). A standalone Listbox registers nothing, as phase 5c decided; its open options are `option` entries.",
     phase: 8,
     reason: "phase",
   },
   "Listbox/ListboxOption.tsx": {
+    kind: "option",
     note: "An option of an open Listbox: an `option` entry. Inside Picker, Listbox tracks its element for the picker's entry (phase 5c).",
     phase: 8,
     reason: "phase",
@@ -251,31 +268,37 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "Menu/Menu.tsx": {
+    kind: "visibility",
     note: "A `Menu` entry and its items.",
     phase: 8,
     reason: "phase",
   },
   "Menu/MenuAction.tsx": {
+    kind: "option",
     note: "A menu item: an `option` entry in an open menu.",
     phase: 8,
     reason: "phase",
   },
   "Modal/Modal.tsx": {
+    kind: "visibility",
     note: "A `Modal` entry: the kinds table lists it under `visibility`.",
     phase: 8,
     reason: "phase",
   },
   "Nav/Nav.tsx": {
+    kind: "visibility",
     note: "Its `useVisibility` opens the overflow popover that holds the links that do not fit.",
     phase: 8,
     reason: "phase",
   },
   "Overlay/OverlayPanel.tsx": {
+    kind: "visibility",
     note: "The panel under Dialog, Modal, and Popover.",
     phase: 8,
     reason: "phase",
   },
   "Popover/Popover.tsx": {
+    kind: "visibility",
     note: "A `Popover` entry, with its declared reveal edge.",
     phase: 8,
     reason: "phase",
@@ -339,6 +362,7 @@ const exemptions: Readonly<Record<string, Exemption>> = {
     reason: "unscheduled",
   },
   "Toolbar/Toolbar.tsx": {
+    kind: "visibility",
     note: "Its `useVisibility` opens the overflow menu that holds the items that do not fit. Its items are Buttons and IconButtons, which register.",
     phase: 8,
     reason: "phase",
@@ -469,6 +493,22 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
   ])
 
   expect(getStatus("Field/Field.tsx")).toBe("registers")
+
+  // Pinned as the registering list is, so a module that starts to
+  // contribute is a choice someone made.
+  expect(
+    [...report.flagged]
+      .filter(
+        (module) => getStatus(module) === "contributes",
+      )
+      .sort(),
+  ).toEqual(Object.keys(contributors).sort())
+})
+
+test("each contributing module is listed, and its owner renders it and registers", () => {
+  expect(
+    readContributorProblems({ contributors, report }),
+  ).toEqual([])
 })
 
 test("every ui module that calls a state-kind hook or renders a control registers, contributes, or is listed with a reason", () => {

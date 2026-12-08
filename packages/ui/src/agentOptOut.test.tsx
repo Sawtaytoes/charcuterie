@@ -55,6 +55,7 @@ import { Field } from "./Field/Field.tsx"
 import { GroupedList } from "./GroupedList/GroupedList.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
 import { Listbox } from "./Listbox/Listbox.tsx"
+import { NavLink } from "./Nav/NavLink.tsx"
 import { Picker } from "./Picker/Picker.tsx"
 import { RadioGroup } from "./RadioGroup/RadioGroup.tsx"
 import { ReorderList } from "./ReorderList/ReorderList.tsx"
@@ -1590,6 +1591,57 @@ test.each(
     }
   },
 )
+
+/**
+ * `NavLink` is not in `DOM_CONTROLS`: before the bridge, its anchor
+ * already took a ref callback of its own, which hands the bar's
+ * measuring hook the element, so "sets no ref callback" does not hold
+ * for it. Outside a provider, the seam passes that callback on, and
+ * the anchor holds it, as before.
+ */
+test("without a provider, NavLink calls its pre-bridge hook and the seam's, writes no element into a map, keeps its own measuring ref callback, and builds nothing", async () => {
+  const tracked: (Element | null)[] = []
+
+  const control = await recordControl(
+    (_ref, count) => (
+      <NavLink
+        isCurrent={false}
+        item={{
+          href: "/tonight",
+          label: `Tonight ${count}`,
+        }}
+        placement="bar"
+        size="sm"
+        trackElement={(element) => {
+          tracked.push(element)
+        }}
+      />
+    ),
+    undefined,
+    ["a"],
+  )
+
+  expect(control.hooks).toEqual([
+    "useContext",
+    "useAgentControl",
+    "useContext",
+    "useAgentControl",
+  ])
+
+  expectFocusWrites(control.writes, {}, [])
+
+  expectFocusWrites(control.unmountWrites, {}, [])
+
+  expectSameElements(control.functionRefs, control.elements)
+
+  expect(control.builds).toBe(0)
+
+  expect(control.parts).toBe(0)
+
+  // The measuring callback got the anchor, and `null` at the unmount.
+  expect(tracked.at(0)).toBe(control.elements[0])
+  expect(tracked.at(-1)).toBeNull()
+})
 
 test("without a provider, a routed Tabs calls its pre-bridge hooks, passes its pre-bridge tab props, and each tab calls its pre-bridge hook and the seam's, with no ref", async () => {
   const tabs = [

@@ -122,6 +122,9 @@ export const NavLink = ({
 }: NavLinkProps): ReactNode => {
   const RouterLink = useRouterLink()
 
+  // A new measuring callback each render, as before the bridge: the
+  // bar's `trackItem` only sets or deletes the element, so the
+  // detach and attach on each commit leave its measure unchanged.
   const linkRef = useAgentControl<HTMLAnchorElement>(
     (element: HTMLAnchorElement | null) => {
       trackElement?.(element)

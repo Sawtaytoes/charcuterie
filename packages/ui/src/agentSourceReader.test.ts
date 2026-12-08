@@ -19,6 +19,7 @@ import ts from "typescript"
 import { afterAll, expect, test } from "vitest"
 
 import {
+  readContributorProblems,
   readExemptionProblems,
   readSourceRule,
 } from "../scripts/agentSourceRule.ts"
@@ -355,6 +356,19 @@ const files: Record<string, string> = {
   "ListedWrapper/ListedWrapper.tsx": `
     import { Registered } from "../Registered/Registered.tsx"
     export const ListedWrapper = () => <div><Registered /><input /></div>
+  `,
+  "TextLike/TextLike.tsx": `
+    import { Registered } from "../Registered/Registered.tsx"
+    export const TextLike = () => <div><input /><Registered /></div>
+  `,
+  "TrackedOwner/TrackedOwner.tsx": `
+    import { useAgentControl } from "@charcuterie/logic/agent/react"
+    import { Tracked } from "../Tracked/Tracked.tsx"
+    export const TrackedOwner = () => <div ref={useAgentControl(undefined, "TrackedOwner", "text")}><Tracked /></div>
+  `,
+  "Bystander/Bystander.tsx": `
+    import { Attaches } from "../Attaches/Attaches.tsx"
+    export const Bystander = () => <section><Attaches /></section>
   `,
   "Scheduled/Scheduled.tsx": `
     export const Scheduled = () => <button type="button">Go</button>
@@ -757,11 +771,14 @@ const design = [
   "| --- | --- | --- | --- |",
   "| `button` | `Registered`, `Listed`, `ListedWrapper` | none | `press` |",
   "| `link` | `TextLink` | `href` | `press` |",
+  "| `text` | `TextLike` | `string` | `setValue` |",
+  "| `visibility` | `Popup` | `isOpen` | `close` |",
   "",
   "## Delivery: small pull requests",
   "",
-  "5. **Controls register**: `Registered`, and links.",
-  "8. **Overlays**: `Scheduled` entries.",
+  "5. **Controls register**: links, and the text fields.",
+  "8. **Overlays**: `Popup` and `Scheduled` entries.",
+  "9. **Transports**: the in-page object.",
   "",
   "## Sources",
 ].join("\n")
@@ -821,6 +838,12 @@ test("an overdue row names a built phase whose delivery item names a kind the ki
         phase: 5,
         reason: "overdue",
       },
+      "TextLike/TextLike.tsx": {
+        kind: "text",
+        note: NOTE,
+        phase: 5,
+        reason: "overdue",
+      },
     }),
   ).toEqual([])
 
@@ -847,14 +870,55 @@ test("an overdue row names a built phase whose delivery item names a kind the ki
     }),
   ).toEqual([
     'AnchorHref/AnchorHref.tsx: phase 8 is not built yet, so give it reason "phase"',
-    "AnchorHref/AnchorHref.tsx: phase 8's delivery item does not name link",
-    "Listed/Listed.tsx: phase 5's delivery item does not name checkbox",
+    "AnchorHref/AnchorHref.tsx: phase 8's delivery item does not name link or a component of that kind",
+    "Listed/Listed.tsx: phase 5's delivery item does not name checkbox or a component of that kind",
     "Listed/Listed.tsx: the kinds table has no kind checkbox",
-    "Native/Native.tsx: phase 5's delivery item does not name button",
+    "Native/Native.tsx: phase 5's delivery item does not name button or a component of that kind",
   ])
 })
 
-test("a noEntry row is not a component the kinds table lists, unless it renders the module that registers", () => {
+test("a phase row names a later phase whose delivery item names its kind, by the word or by a component of that kind", () => {
+  expect(
+    readProblems({
+      "Scheduled/Scheduled.tsx": {
+        kind: "visibility",
+        note: NOTE,
+        phase: 8,
+        reason: "phase",
+      },
+    }),
+  ).toEqual([])
+
+  expect(
+    readProblems({
+      "Listed/Listed.tsx": {
+        kind: "button",
+        note: NOTE,
+        phase: 9,
+        reason: "phase",
+      },
+      "Native/Native.tsx": {
+        kind: "visibility",
+        note: NOTE,
+        phase: 10,
+        reason: "phase",
+      },
+      "Registered/Registered.tsx": {
+        kind: "button",
+        note: NOTE,
+        phase: 5,
+        reason: "phase",
+      },
+    }),
+  ).toEqual([
+    "Listed/Listed.tsx: phase 9's delivery item does not name button or a component of that kind",
+    "Native/Native.tsx: the design's delivery list has no phase 10",
+    "Registered/Registered.tsx: phase 5 is built, so the entry is due now",
+    "Registered/Registered.tsx: phase 5's delivery item does not name button or a component of that kind",
+  ])
+})
+
+test("a noEntry component the kinds table lists must render a registering module the table lists under the same kind", () => {
   expect(
     readProblems({
       "ListedWrapper/ListedWrapper.tsx": {
@@ -874,44 +938,36 @@ test("a noEntry row is not a component the kinds table lists, unless it renders 
         note: NOTE,
         reason: "noEntry",
       },
+      "TextLike/TextLike.tsx": {
+        note: NOTE,
+        reason: "noEntry",
+      },
     }),
   ).toEqual([
     expect.stringMatching(
-      /^Listed\/Listed\.tsx: the kinds table lists `Listed`/,
+      /^Listed\/Listed\.tsx: the kinds table lists `Listed` under button/,
+    ),
+    expect.stringMatching(
+      /^TextLike\/TextLike\.tsx: the kinds table lists `TextLike` under text/,
     ),
   ])
 })
 
-test("an unscheduled row is not a component the delivery list names, and a phase row names a later phase the list has", () => {
+test("an unscheduled row is not a component the delivery list names, and every note says something", () => {
   expect(
     readProblems({
       "Native/Native.tsx": {
         note: NOTE,
         reason: "unscheduled",
-      },
-      "Scheduled/Scheduled.tsx": {
-        note: NOTE,
-        phase: 8,
-        reason: "phase",
       },
     }),
   ).toEqual([])
 
   expect(
     readProblems({
-      "Listed/Listed.tsx": {
-        note: NOTE,
-        phase: 9,
-        reason: "phase",
-      },
       "Native/Native.tsx": {
         note: "Soon.",
         reason: "noEntry",
-      },
-      "Registered/Registered.tsx": {
-        note: NOTE,
-        phase: 5,
-        reason: "phase",
       },
       "Scheduled/Scheduled.tsx": {
         note: NOTE,
@@ -919,9 +975,44 @@ test("an unscheduled row is not a component the delivery list names, and a phase
       },
     }),
   ).toEqual([
-    "Listed/Listed.tsx: the design's delivery list has no phase 9",
     "Native/Native.tsx: its note is too short to be a reason",
-    "Registered/Registered.tsx: phase 5 is built, so the entry is due now",
     "Scheduled/Scheduled.tsx: the design's delivery list names `Scheduled`, so give it that phase",
+  ])
+})
+
+test("every contributing module must be listed, still contribute, and have an owner that renders it and registers", () => {
+  expect(
+    readContributorProblems({ contributors: {}, report }),
+  ).toEqual(
+    expect.arrayContaining([
+      "Attaches/Attaches.tsx: it contributes to an entry, so list it in `contributors` with the module whose entry it is",
+      "Tracked/Tracked.tsx: it contributes to an entry, so list it in `contributors` with the module whose entry it is",
+    ]),
+  )
+
+  const problems = readContributorProblems({
+    contributors: {
+      "Attaches/Attaches.tsx": {
+        note: NOTE,
+        of: "Bystander/Bystander.tsx",
+      },
+      "Native/Native.tsx": {
+        note: NOTE,
+        of: "TrackedOwner/TrackedOwner.tsx",
+      },
+      "Tracked/Tracked.tsx": {
+        note: NOTE,
+        of: "TrackedOwner/TrackedOwner.tsx",
+      },
+    },
+    report,
+  }).filter((problem) =>
+    /^(Attaches|Native|Tracked)\//.test(problem),
+  )
+
+  expect(problems).toEqual([
+    "Attaches/Attaches.tsx: Bystander/Bystander.tsx does not register, and is not listed with an owner that does, so nothing holds what it contributes",
+    "Native/Native.tsx: it does not contribute now, so remove its row",
+    "Native/Native.tsx: TrackedOwner/TrackedOwner.tsx does not render it",
   ])
 })

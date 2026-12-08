@@ -51,10 +51,15 @@
  *   whose loader returns the module's default export is not, so the
  *   module that renders it loses only the "composes" link. The
  *   imported module still has its own row.
- * - It reads no branch. A seam hook read as a value counts as
- *   registering even if nothing calls it, as in
+ * - It reads no branch and no argument. A seam hook read as a value
+ *   counts as registering even if nothing calls it, as in
  *   `const register = useAgentControl`, and so does a helper that
- *   reaches the seam only on a branch that never runs.
+ *   reaches the seam only on a branch that never runs. So does
+ *   `useAgentControl(ref, "X", null)`, though a `null` kind is the
+ *   documented way to register nothing. The test pins the list of
+ *   registering modules, so a new one is seen.
+ * - It works per module: a module that registers one entry and renders
+ *   a second, unregistered control passes.
  * - A role in a spread counts only when its type is a set of string
  *   literals. A component that passes on an open `string` role from its
  *   caller is not a control for that, since the caller's literal role
@@ -1887,8 +1892,10 @@ export type Exemption =
       reason: "part"
     }
   | {
+      /** The kind, from the design's kinds table, that the entry will be. */
+      kind: string
       note: string
-      /** The delivery item in the design that adds its entry. */
+      /** The delivery item in the design that adds its entry, and names its kind. */
       phase: number
       reason: "phase"
     }
@@ -1914,6 +1921,13 @@ export type Exemption =
       /** The design names no phase for it yet. */
       reason: "unscheduled"
     }
+
+/** A module that contributes to another component's entry, and that component. */
+export type Contributor = {
+  note: string
+  /** The module that renders this one and registers the entry it contributes to. */
+  of: string
+}
 
 export type ModuleStatus =
   | "contributes"
@@ -1950,6 +1964,102 @@ export const readStatus = (
 const toComponentName = (module: string) =>
   basename(module).replace(/\.tsx?$/, "")
 
+/** The parts of the design the checks read: the delivery list and the kinds table. */
+const readDesign = (design: string) => {
+  const delivery =
+    design
+      .split("\n## ")
+      .find((section) =>
+        section.startsWith("Delivery: "),
+      ) ?? ""
+
+  const deliveryItems = delivery.split(/\n(?=\d+\. \*\*)/)
+
+  const kindRows = (
+    design
+      .split("\n### ")
+      .find((section) =>
+        section.startsWith(
+          "The kinds and their value types",
+        ),
+      ) ?? ""
+  )
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+
+  /** Each kind and the components its row lists. */
+  const kinds = new Map(
+    kindRows.map((row) => {
+      const [, kind = "", components = ""] = row.split("|")
+
+      return [
+        kind.trim().replace(/`/g, ""),
+        [...components.matchAll(/`([^`]+)`/g)].map(
+          ([, one]) => one ?? "",
+        ),
+      ] as const
+    }),
+  )
+
+  /** The kinds whose rows list a component. */
+  const readKinds = (name: string) =>
+    new Set(
+      [...kinds]
+        .filter(([, components]) =>
+          components.includes(name),
+        )
+        .map(([kind]) => kind),
+    )
+
+  const readDeliveryItem = (phase: number) =>
+    deliveryItems.find((item) =>
+      item.startsWith(`${phase}. **`),
+    )
+
+  /**
+   * Whether a phase's delivery item names a kind: the kind's own word,
+   * or a component the kinds table lists under it, as phase 8 names
+   * `Dialog` for `visibility`.
+   */
+  const getIsKindNamed = (item: string, kind: string) =>
+    new RegExp(`\\b${kind}s?\\b`).test(item) ||
+    (kinds.get(kind) ?? []).some((component) =>
+      item.includes(`\`${component}\``),
+    )
+
+  /** What is wrong with a phase and a kind that a row names. */
+  const readPhaseKindProblems = (
+    phase: number,
+    kind: string,
+  ) => {
+    const problems: string[] = []
+
+    const item = readDeliveryItem(phase)
+
+    if (!item) {
+      problems.push(
+        `the design's delivery list has no phase ${phase}`,
+      )
+    } else if (!getIsKindNamed(item, kind)) {
+      problems.push(
+        `phase ${phase}'s delivery item does not name ${kind} or a component of that kind`,
+      )
+    }
+
+    if (!kinds.has(kind)) {
+      problems.push(`the kinds table has no kind ${kind}`)
+    }
+
+    return problems
+  }
+
+  return {
+    delivery,
+    readKinds,
+    readPhaseKindProblems,
+  }
+}
+
 /**
  * What is wrong with each exemption's reason, read against the report
  * and the design's text. Each reason has a check:
@@ -1957,11 +2067,13 @@ const toComponentName = (module: string) =>
  * - `part`: the owner renders it, the owner registers or contributes
  *   or is itself a part of a module that does, and the part calls no
  *   state-kind hook of its own, since state is an entry's.
- * - `phase`: a later phase that the delivery list names.
- * - `overdue`: a built phase whose delivery item names the kind, and a
- *   kind the kinds table lists.
+ * - `phase`: a later phase whose delivery item names the row's kind,
+ *   by its word or by a component the kinds table lists under it.
+ * - `overdue`: a built phase whose delivery item names the row's kind
+ *   in the same way. It does not check that the kind fits the module.
  * - `noEntry`: when the kinds table lists the component, it renders a
- *   module that registers, which is its entry.
+ *   module that registers and that the kinds table lists under the
+ *   same kind, which is its entry.
  * - `unscheduled`: the delivery list does not name the component.
  *
  * And every note says something.
@@ -1978,36 +2090,8 @@ export const readExemptionProblems = ({
   exemptions: Readonly<Record<string, Exemption>>
   report: SourceRuleReport
 }): string[] => {
-  const delivery =
-    design
-      .split("\n## ")
-      .find((section) =>
-        section.startsWith("Delivery: "),
-      ) ?? ""
-
-  const deliveryItems = delivery.split(/\n(?=\d+\. \*\*)/)
-
-  const readDeliveryItem = (phase: number) =>
-    deliveryItems.find((item) =>
-      item.startsWith(`${phase}. **`),
-    )
-
-  const kindRows = (
-    design
-      .split("\n### ")
-      .find((section) =>
-        section.startsWith(
-          "The kinds and their value types",
-        ),
-      ) ?? ""
-  )
-    .split("\n")
-    .filter((line) => line.startsWith("| `"))
-
-  const getIsInKindsTable = (name: string) =>
-    kindRows.some((row) =>
-      (row.split("|")[2] ?? "").includes(`\`${name}\``),
-    )
+  const { delivery, readKinds, readPhaseKindProblems } =
+    readDesign(design)
 
   return Object.entries(exemptions).flatMap(
     ([module, exemption]) => {
@@ -2075,59 +2159,47 @@ export const readExemptionProblems = ({
           )
         }
 
-        if (!readDeliveryItem(exemption.phase)) {
-          problems.push(
-            `the design's delivery list has no phase ${exemption.phase}`,
-          )
-        }
+        problems.push(
+          ...readPhaseKindProblems(
+            exemption.phase,
+            exemption.kind,
+          ),
+        )
       }
 
       if (exemption.reason === "overdue") {
-        const item = readDeliveryItem(exemption.phase)
-
         if (exemption.phase > builtPhase) {
           problems.push(
             `phase ${exemption.phase} is not built yet, so give it reason "phase"`,
           )
         }
 
-        if (!item) {
-          problems.push(
-            `the design's delivery list has no phase ${exemption.phase}`,
-          )
-        } else if (
-          !new RegExp(`\\b${exemption.kind}s?\\b`).test(
-            item,
-          )
-        ) {
-          problems.push(
-            `phase ${exemption.phase}'s delivery item does not name ${exemption.kind}`,
-          )
-        }
-
-        if (
-          !kindRows.some((row) =>
-            row.startsWith(`| \`${exemption.kind}\` |`),
-          )
-        ) {
-          problems.push(
-            `the kinds table has no kind ${exemption.kind}`,
-          )
-        }
+        problems.push(
+          ...readPhaseKindProblems(
+            exemption.phase,
+            exemption.kind,
+          ),
+        )
       }
 
-      if (
-        exemption.reason === "noEntry" &&
-        getIsInKindsTable(name) &&
-        ![
+      if (exemption.reason === "noEntry") {
+        const kinds = readKinds(name)
+
+        const isEntryRendered = [
           ...(report.modules.get(module)?.composes ?? []),
         ].some(
-          (one) => readStatus(report, one) === "registers",
+          (one) =>
+            readStatus(report, one) === "registers" &&
+            [...readKinds(toComponentName(one))].some(
+              (kind) => kinds.has(kind),
+            ),
         )
-      ) {
-        problems.push(
-          `the kinds table lists \`${name}\`, and it renders no module that registers, so it has an entry to build`,
-        )
+
+        if (kinds.size > 0 && !isEntryRendered) {
+          problems.push(
+            `the kinds table lists \`${name}\` under ${[...kinds].join(", ")}, and it renders no registering module of that kind, so it has an entry to build`,
+          )
+        }
       }
 
       if (
@@ -2145,3 +2217,77 @@ export const readExemptionProblems = ({
     },
   )
 }
+
+/**
+ * What is wrong with the list of modules that contribute. Every module
+ * that contributes is listed, so a new one is a choice someone made,
+ * and each listed module still contributes. Its owner renders it, and
+ * registers, or is itself listed with an owner that does. The check
+ * cannot tell that what a module hands on reaches the owner's entry;
+ * the owner's `*.agent.test.tsx` covers that.
+ */
+export const readContributorProblems = ({
+  contributors,
+  report,
+}: {
+  contributors: Readonly<Record<string, Contributor>>
+  report: SourceRuleReport
+}): string[] => [
+  ...[...report.flagged]
+    .filter(
+      (module) =>
+        readStatus(report, module) === "contributes" &&
+        !(module in contributors),
+    )
+    .map(
+      (module) =>
+        `${module}: it contributes to an entry, so list it in \`contributors\` with the module whose entry it is`,
+    ),
+  ...Object.entries(contributors).flatMap(
+    ([module, { note, of }]) => {
+      const problems: string[] = []
+
+      const status = readStatus(report, module)
+
+      if (status !== "contributes") {
+        problems.push(
+          `it ${status === "neither" ? "does not contribute" : status} now, so remove its row`,
+        )
+      }
+
+      if (note.trim().length < 20) {
+        problems.push(
+          "its note is too short to be a reason",
+        )
+      }
+
+      if (!report.modules.get(of)?.composes.has(module)) {
+        problems.push(`${of} does not render it`)
+      }
+
+      const seen = new Set<string>()
+
+      let current = of
+
+      while (
+        readStatus(report, current) !== "registers" &&
+        !seen.has(current) &&
+        contributors[current]
+      ) {
+        seen.add(current)
+
+        current = contributors[current]?.of ?? current
+      }
+
+      if (readStatus(report, current) !== "registers") {
+        problems.push(
+          `${of} does not register, and is not listed with an owner that does, so nothing holds what it contributes`,
+        )
+      }
+
+      return problems.map(
+        (problem) => `${module}: ${problem}`,
+      )
+    },
+  ),
+]
