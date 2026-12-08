@@ -191,7 +191,10 @@ const structuralProblems = (document) => {
 }
 
 /** Problems in one workflow file, as `name:line: reason` strings. */
-export const findUnpinnedUses = (name, text) => {
+export const findUnpinnedUses = (name, source) => {
+  // YAML allows CRLF and a lone CR as line breaks. The parser keeps a lone CR
+  // inside a comment token at the end of the file, so both passes read LF.
+  const text = source.replaceAll(/\r\n?/g, "\n")
   const document = parseDocument(text)
 
   if (document.errors.length > 0) {

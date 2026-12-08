@@ -271,6 +271,41 @@ describe(findUnpinnedUses, () => {
     ])
   })
 
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+    ["CR", "\r"],
+  ])(
+    "reads a pin on the last line the same with %s line breaks",
+    (_, lineBreak) => {
+      const lines = [
+        "jobs:",
+        "  a:",
+        "    steps:",
+        `      - uses: ${PIN} # v7`,
+        "      - uses: actions/cache@v5",
+      ]
+
+      expect(
+        findUnpinnedUses("case", lines.join(lineBreak)),
+      ).toEqual([
+        "case:5: names an action by a tag or branch, not a full commit SHA: actions/cache@v5",
+      ])
+      expect(
+        findUnpinnedUses(
+          "case",
+          `${lines.slice(0, 4).join(lineBreak)}${lineBreak}`,
+        ),
+      ).toEqual([])
+      expect(
+        findUnpinnedUses(
+          "case",
+          lines.slice(0, 4).join(lineBreak),
+        ),
+      ).toEqual([])
+    },
+  )
+
   it("names the file and line of each problem", () => {
     expect(
       findUnpinnedUses(
