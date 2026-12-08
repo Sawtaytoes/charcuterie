@@ -190,10 +190,15 @@ export const REPORT_LINK_MODES = Object.freeze([
  *
  * The report lives on a private host, and a public repository's pull
  * requests and commit statuses are readable by anyone, so a link there
- * publishes that host. `auto` therefore links the report only where the
- * readers are already inside: a Forgejo repository, or a GitHub repository
- * whose event payload says it is private. Every other GitHub repository,
- * including one whose payload does not say, gets the run link.
+ * publishes that host. On GitHub the report is therefore linked only when
+ * the event payload says the repository is private, whatever the caller
+ * asked for: `report` on a public repository, or on one whose payload does
+ * not say, still gets `run`. `run` is honored everywhere. `auto` links the
+ * report on Forgejo, whose pull requests are on the same private network
+ * as the report host, and on a private GitHub repository.
+ *
+ * The value must be exactly one of `REPORT_LINK_MODES`, or empty for
+ * `auto`. The workflow checks it with the same rule before the capture.
  *
  * @param {{
  *   mode?: string | null,
@@ -207,7 +212,7 @@ export const resolveReportLinkMode = ({
   kind,
   isRepositoryPrivate,
 }) => {
-  const requested = (mode ?? "").trim() || "auto"
+  const requested = mode || "auto"
 
   if (!REPORT_LINK_MODES.includes(requested)) {
     throw new Error(
@@ -215,13 +220,15 @@ export const resolveReportLinkMode = ({
     )
   }
 
-  if (requested === "report" || requested === "run") {
-    return requested
+  if (requested === "run") {
+    return "run"
   }
 
-  return kind === "github" && !isRepositoryPrivate
-    ? "run"
-    : "report"
+  if (kind === "github" && !isRepositoryPrivate) {
+    return "run"
+  }
+
+  return "report"
 }
 
 /**

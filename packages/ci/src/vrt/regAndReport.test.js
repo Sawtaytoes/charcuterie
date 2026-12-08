@@ -9,6 +9,7 @@ import {
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -399,7 +400,7 @@ describe("resolveReportLinkMode", () => {
     ).toBe("report")
   })
 
-  it("follows an explicit mode on either host", () => {
+  it("honors run everywhere, and report only where the report host is private", () => {
     expect(
       resolveReportLinkMode({
         isRepositoryPrivate: true,
@@ -411,26 +412,47 @@ describe("resolveReportLinkMode", () => {
       resolveReportLinkMode({
         isRepositoryPrivate: false,
         kind: "forgejo",
-        mode: " run ",
+        mode: "run",
       }),
     ).toBe("run")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: true,
+        kind: "github",
+        mode: "report",
+      }),
+    ).toBe("report")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "forgejo",
+        mode: "report",
+      }),
+    ).toBe("report")
+  })
+
+  it("never links the report on a public GitHub repository, even when asked", () => {
     expect(
       resolveReportLinkMode({
         isRepositoryPrivate: false,
         kind: "github",
         mode: "report",
       }),
-    ).toBe("report")
+    ).toBe("run")
   })
 
-  it("refuses an unknown mode", () => {
-    expect(() =>
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "github",
-        mode: "hidden",
-      }),
-    ).toThrow(/reportLink must be one of auto, report, run/)
+  it("refuses an unknown mode, padded values included, as the workflow does", () => {
+    for (const mode of ["hidden", " run ", "Run"]) {
+      expect(() =>
+        resolveReportLinkMode({
+          isRepositoryPrivate: false,
+          kind: "github",
+          mode,
+        }),
+      ).toThrow(
+        /reportLink must be one of auto, report, run/,
+      )
+    }
   })
 })
 
@@ -563,8 +585,12 @@ describe("reportStatus", () => {
    * Run reportStatus against a stubbed API and return every request body.
    *
    * @param {Record<string, string>} extraEnvironment
+   * @param {{ id: number, body: string }[]} [existingComments]
    */
-  const runReport = async (extraEnvironment) => {
+  const runReport = async (
+    extraEnvironment,
+    existingComments = [],
+  ) => {
     const dir = await mkdtemp(join(tmpdir(), "vrt-report-"))
     temporaryDirs.push(dir)
     const workingDir = join(dir, ".reg")
@@ -599,7 +625,9 @@ describe("reportStatus", () => {
         })
 
         return new Response(
-          init?.method === "GET" ? "[]" : "{}",
+          init?.method === "GET"
+            ? JSON.stringify(existingComments)
+            : "{}",
           { status: 200 },
         )
       }),
@@ -661,6 +689,70 @@ describe("reportStatus", () => {
     )
   })
 
+  it("keeps a public push build's status clean", async () => {
+    const { requests } = await runReport({
+      VRT_PR_NUMBER: "",
+      VRT_REPOSITORY_PRIVATE: "false",
+    })
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toMatchObject({
+      target_url:
+        "https://github.com/owner/app/actions/runs/777",
+    })
+    expect(JSON.stringify(requests)).not.toContain(
+      privateHost,
+    )
+  })
+
+  it("replaces an old comment that linked the report with a clean body", async () => {
+    const { requests } = await runReport(
+      { VRT_REPOSITORY_PRIVATE: "false" },
+      [
+        {
+          body: `${commentMarker("vrt")}\n[Open the full diff report](https://${privateHost}/old/index.html)\n`,
+          id: 99,
+        },
+      ],
+    )
+    const patch = requests.find(
+      ({ method }) => method === "PATCH",
+    )
+
+    expect(patch?.url).toBe(
+      "https://api.github.com/repos/owner/app/issues/comments/99",
+    )
+    expect(JSON.stringify(patch?.body)).not.toContain(
+      privateHost,
+    )
+  })
+
+  it("keeps the report link on Forgejo, with no privacy flag", async () => {
+    const { requests } = await runReport({
+      FORGEJO_SERVER_URL: "https://forge.example.test",
+      GITHUB_API_URL: "https://forge.example.test/api/v1",
+      GITHUB_SERVER_URL: "https://forge.example.test",
+    })
+
+    expect(
+      requests.find(({ url }) => url.includes("/statuses/"))
+        ?.body,
+    ).toMatchObject({
+      target_url: `https://${privateHost}/abc123/index.html`,
+    })
+  })
+
+  it("links the run when a public GitHub caller asks for the report", async () => {
+    const { requests } = await runReport({
+      VRT_REPORT_LINK: "report",
+      VRT_REPOSITORY_PRIVATE: "false",
+    })
+
+    expect(JSON.stringify(requests)).not.toContain(
+      privateHost,
+    )
+  })
+
   it("links the report on a private GitHub repository", async () => {
     const { requests } = await runReport({
       VRT_REPOSITORY_PRIVATE: "true",
@@ -672,6 +764,94 @@ describe("reportStatus", () => {
     ).toMatchObject({
       target_url: `https://${privateHost}/abc123/index.html`,
     })
+  })
+})
+
+describe("Charcuterie's own vrtReportStatus.mjs", () => {
+  const privateHost = "reports.private.example.test"
+
+  /**
+   * Run the script in a child process whose `fetch` records each request.
+   *
+   * @param {Record<string, string>} extraEnvironment
+   */
+  const runScript = async (extraEnvironment) => {
+    const dir = await mkdtemp(
+      join(tmpdir(), "vrt-docs-report-"),
+    )
+
+    try {
+      await mkdir(join(dir, ".reg"))
+      await writeFile(
+        join(dir, ".reg", "out.json"),
+        JSON.stringify({
+          failedItems: [],
+          passedItems: ["a"],
+        }),
+      )
+      const requestsFile = join(dir, "requests.jsonl")
+      const preload = join(dir, "stubFetch.mjs")
+      await writeFile(
+        preload,
+        [
+          'import { appendFileSync } from "node:fs"',
+          "globalThis.fetch = async (url, init = {}) => {",
+          "  appendFileSync(process.env.VRT_TEST_REQUESTS, JSON.stringify({ url: String(url), method: init.method, body: init.body ?? null }) + '\\n')",
+          '  return new Response(init.method === "GET" ? "[]" : "{}", { status: 200 })',
+          "}",
+        ].join("\n"),
+      )
+      const script = new URL(
+        "../../../docs/scripts/vrtReportStatus.mjs",
+        import.meta.url,
+      )
+
+      execFileSync(
+        process.execPath,
+        ["--import", preload, fileURLToPath(script)],
+        {
+          cwd: dir,
+          env: {
+            GITHUB_REPOSITORY: "owner/charcuterie",
+            GITHUB_RUN_ID: "888",
+            GITHUB_SERVER_URL: "https://github.com",
+            GITHUB_TOKEN: "t",
+            PATH: process.env.PATH ?? "",
+            VRT_PR_NUMBER: "9",
+            VRT_REPORT_KEY: "abc123",
+            VRT_REPORT_URL: `https://${privateHost}/abc123/index.html`,
+            VRT_STATUS_SHA: "deadbeef",
+            VRT_TEST_REQUESTS: requestsFile,
+            ...extraEnvironment,
+          },
+          stdio: "pipe",
+        },
+      )
+
+      return await readFile(requestsFile, "utf8")
+    } finally {
+      await rm(dir, { force: true, recursive: true })
+    }
+  }
+
+  it("links the run and names the key on a public repository", async () => {
+    const requests = await runScript({
+      VRT_REPOSITORY_PRIVATE: "false",
+    })
+
+    expect(requests).not.toContain(privateHost)
+    expect(requests).toContain(
+      "https://github.com/owner/charcuterie/actions/runs/888",
+    )
+    expect(requests).toContain("abc123")
+  })
+
+  it("links the report on a private repository", async () => {
+    const requests = await runScript({
+      VRT_REPOSITORY_PRIVATE: "true",
+    })
+
+    expect(requests).toContain(privateHost)
   })
 })
 

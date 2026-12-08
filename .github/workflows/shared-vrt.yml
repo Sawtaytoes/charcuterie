@@ -174,7 +174,8 @@ on:
           run and names the snapshot key instead, so a public page never
           names the report host. `auto` picks `report` on Forgejo and on a
           GitHub repository whose event payload says it is private, and
-          `run` on every other GitHub repository.
+          `run` on every other GitHub repository. On a GitHub repository
+          that the payload does not mark private, `report` also gives `run`.
         type: string
         required: false
         default: auto
@@ -257,6 +258,21 @@ jobs:
       VRT_S3_REGION: ${{ secrets.VRT_S3_REGION }}
 
     steps:
+      # Mask the report host itself, not only the secrets that hold it.
+      # GitHub masks a secret's exact value, so a host written with another
+      # scheme, or with none, in reg-suit's output would otherwise print in
+      # a public log. The `::add-mask::` lines are not shown in the log.
+      - name: Mask the report host
+        run: |
+          set -euo pipefail
+          for value in "${VRT_REPORT_BASE_URL:-}" "${VRT_S3_PUBLIC_URL:-}"; do
+            host="${value#*://}"
+            host="${host%%/*}"
+            if [ -n "$host" ]; then
+              echo "::add-mask::${host}"
+            fi
+          done
+
       # fetch-depth 0: reg-keygen-git-hash-plugin walks history to find the
       # commit whose snapshot is the baseline. A shallow clone starves it.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -282,8 +298,8 @@ jobs:
       - name: Move the tools out of the workspace
         run: |
           set -euo pipefail
-          # Checked here rather than at the end, so a typo fails in seconds
-          # instead of after the whole capture.
+          # Checked here rather than at the end, so a typo fails before the
+          # capture. The same exact values as `resolveReportLinkMode`.
           case "${VRT_REPORT_LINK:-auto}" in
             auto|report|run) ;;
             *)

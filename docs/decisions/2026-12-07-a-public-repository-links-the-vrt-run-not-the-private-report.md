@@ -8,40 +8,52 @@
 
 ## Decision
 
-**On a public repository, the VRT commit status and pull request comment link the CI run
-and name the snapshot key. They never link the reg-suit report.** The report host is private,
-and a public repository's statuses and comments can be read by anyone.
+**On a public repository, the VRT commit status links the CI run, and the pull request
+comment links the CI run and names the snapshot key. Neither links the reg-suit report.**
+The report host is private, and a public repository's statuses and comments can be read by
+anyone.
 
-The shared workflow's `reportLink` input sets this. It takes `auto`, `report`, or `run`, and
-the default is `auto`:
+The shared workflow's `reportLink` input sets this. It takes exactly `auto`, `report`, or
+`run`, and the default is `auto`:
 
-- `auto` links the report on Forgejo, and on a GitHub repository whose event payload has
-  `repository.private: true`. Every other GitHub repository gets `run`. That includes a
-  payload with no privacy flag, so an unknown repository keeps the host off the page.
-- `run` links `<server>/<owner>/<repo>/actions/runs/<id>` (the attempt is added for a
-  re-run; Forgejo uses the run number). The comment says that the report is on the private
-  report host and gives the snapshot key, so a reader on the private network can open it.
-- `report` links the report, as before.
+- On GitHub, the report is linked only when the event payload has
+  `repository.private: true`. Every other GitHub repository gets `run`, whatever the caller
+  asked for. That includes a payload with no privacy flag, such as a scheduled run, so an
+  unknown repository keeps the host off the page.
+- On Forgejo, `auto` and `report` link the report. Its pull requests are on the same private
+  network as the report host.
+- `run` is honored on both hosts. The status links
+  `<server>/<owner>/<repo>/actions/runs/<id>` (with the attempt for a re-run; Forgejo uses
+  the run number). The comment says that the report is on the private report host and gives
+  the snapshot key, so a reader on the private network can open it.
 
 The rule lives in `resolveReportLinkMode` in `packages/ci/src/vrt/reportStatus.js`.
-Charcuterie's own `vrt` job (`packages/docs/scripts/vrtReportStatus.mjs`) imports it, because
-Charcuterie is public too. An unknown `reportLink` value fails the job's first step, not
-after the capture.
+Charcuterie's own `vrt` job (`packages/docs/scripts/vrtReportStatus.mjs`) does not use the
+shared workflow, but it imports the same rule, because Charcuterie is public too. The
+workflow refuses an unknown `reportLink` value before the capture, with the same exact
+values as the function.
+
+Both jobs also mask the report host name itself in their logs (`::add-mask::`), as a first
+step. GitHub masks a secret's exact value, so a host printed with another scheme, or with
+none, would otherwise show in a public log.
 
 ## Context
 
 The shared comment linked `https://<repo>.reg-suit.<private domain>/<key>/index.html` on every
-pull request, and the commit status used the same URL as its `target_url`. Six repositories
-that call the workflow, Charcuterie among them, are public on GitHub. So each VRT run published
-the private host on a public page.
+pull request, and the commit status used the same URL as its `target_url`. Five public GitHub
+repositories call the shared workflow (castkit, image-viewer, mux-magic, queuepilot, and
+rip-deck), and Charcuterie's own job did the same. So each VRT run published the private host
+on a public page.
 
-Job logs were not affected. GitHub masks the report host secrets in public logs.
+Job logs were not affected. GitHub masked the report host secrets in public logs.
 
 ## Why
 
 - **The default must be safe without a caller change.** Each public caller imports the
   workflow by the moving tag `workflows-v1`. With `auto`, moving the tag fixes all of them
   at once, and a new public caller is safe from its first run.
+- **A caller cannot turn the leak back on.** `report` on a public GitHub repository still
+  gives `run`, so a copied caller block cannot publish the host.
 - **The payload, not a list of repository names.** `github.event.repository.private` comes
   with every pull request and push event, on both hosts. A list would need an edit for each
   new repository, and a missing name would leak.
@@ -56,11 +68,13 @@ Job logs were not affected. GitHub masks the report host secrets in public logs.
   the comment's public edit history. Only deleting the comment, or deleting each revision in
   the web UI, removes it.
 - Commit statuses cannot be edited or deleted. Old statuses keep their `target_url`.
+- This record changes what new runs post. Older pull request text and commit messages that
+  name the private domain are a separate cleanup.
 
 ## Evidence
 
 - Found by the independent review of a QueuePilot pull request (queuepilot #393, 2026-11-28).
-- A search of the conversation comments on the six public callers on 2026-12-07 found
+- A search of the conversation comments on the five public callers and Charcuterie on 2026-12-07 found
   772 bot VRT comments that link the private report host: castkit 275, charcuterie 362
   (`<!-- vrt-charcuterie-report -->`), image-viewer 26, mux-magic 28, queuepilot 55, and
   rip-deck 26 (`<!-- shared-vrt-report:vrt -->`).
