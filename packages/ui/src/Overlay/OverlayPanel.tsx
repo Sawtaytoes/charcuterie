@@ -32,6 +32,7 @@ import {
 import {
   findReturnFocusTarget,
   focusInsidePanel,
+  restoreLostFocus,
 } from "./focusHistory.ts"
 import { lockScrollBehind } from "./lockScrollBehind.ts"
 import { useOverlayStack } from "./OverlayStack.tsx"
@@ -198,6 +199,32 @@ export const OverlayPanel = ({
     stack.findPanelsBelow,
   )
 
+  // The check after this panel has closed and sent focus back. When
+  // other panels close in the same update, the target can be in one of
+  // them that React had not marked as closing yet, and with no panel
+  // left to take focus, it is lost. This tries again on the page.
+  //
+  // A microtask queued here runs after the focus manager's own: that
+  // one is queued in the cleanup React runs while it writes the page,
+  // and this layout effect runs after that, in the same commit.
+  useLayoutEffect(() => {
+    if (isVisible) {
+      return
+    }
+
+    const opener = openerRef.current
+
+    const panel = panelElementRef.current
+
+    queueMicrotask(() => {
+      restoreLostFocus({
+        belowPanels: findPanelsBelowRef.current?.(id) ?? [],
+        opener,
+        panel,
+      })
+    })
+  }, [findPanelsBelowRef, id, isVisible])
+
   // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
   // than in an earlier render.
@@ -220,7 +247,8 @@ export const OverlayPanel = ({
         }
 
         return findReturnFocusTarget({
-          belowPanels: findPanelsBelowRef.current(id),
+          belowPanels:
+            findPanelsBelowRef.current?.(id) ?? [],
           opener: openerRef.current,
           panel,
         })

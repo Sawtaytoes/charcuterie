@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Menu } from "../Menu/Menu.tsx"
 import { Modal } from "../Modal/Modal.tsx"
 import { Popover } from "../Popover/Popover.tsx"
+import { ToastRegion } from "../Toast/ToastRegion.tsx"
 import { OverlayStackProvider } from "./OverlayStack.tsx"
 
 /**
@@ -45,9 +46,25 @@ export const StackedModals = (): ReactNode => {
         Open outer
       </button>
 
-      {/* Stands in for a toast's action: a control outside the
-          modals that the user can move focus to while they are open. */}
+      {/* Page content behind the modals, which focus can still be
+          moved to from code. */}
       <button type="button">Elsewhere</button>
+
+      {/* A toast above the modals, whose action the user can use
+          while they are open. */}
+      <ToastRegion
+        onDismiss={() => {}}
+        toasts={[
+          {
+            description: (
+              <button type="button">Undo</button>
+            ),
+            duration: 0,
+            key: "moved",
+            title: "Moved",
+          },
+        ]}
+      />
 
       <Modal
         aria-label="Outer"
@@ -335,6 +352,167 @@ export const TwoLayersCloseTogether = ({
     </OverlayStackProvider>
   )
 }
+
+/**
+ * The last two modals open, and the top one's "Close both" closes
+ * them together, so no modal is left. `isUpperFirst` renders the top
+ * one first, so React marks the lower one as closing after the top
+ * one has picked where focus goes.
+ */
+export const LastTwoCloseTogether = ({
+  isUpperFirst = false,
+}: {
+  isUpperFirst?: boolean
+}): ReactNode => {
+  const [isLowerVisible, setIsLowerVisible] =
+    useState(false)
+
+  const [isUpperVisible, setIsUpperVisible] =
+    useState(false)
+
+  const lower = (
+    <Modal
+      aria-label="Lower"
+      isVisible={isLowerVisible}
+      key="lower"
+      onClose={() => {
+        setIsLowerVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsUpperVisible(true)
+        }}
+        type="button"
+      >
+        Open upper
+      </button>
+    </Modal>
+  )
+
+  const upper = (
+    <Modal
+      aria-label="Upper"
+      isVisible={isUpperVisible}
+      key="upper"
+      onClose={() => {
+        setIsUpperVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setIsLowerVisible(false)
+
+          setIsUpperVisible(false)
+        }}
+        type="button"
+      >
+        Close both
+      </button>
+    </Modal>
+  )
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsLowerVisible(true)
+        }}
+        type="button"
+      >
+        Open lower
+      </button>
+
+      {isUpperFirst ? [upper, lower] : [lower, upper]}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * A dialog rendered inside another dialog's content, so its portal is
+ * inside the outer one's. Its popover's "Close dialog" closes it, and
+ * focus is on that popover button as it does.
+ */
+export const NestedDialogClosedFromPopover =
+  (): ReactNode => {
+    const [isOuterVisible, setIsOuterVisible] =
+      useState(false)
+
+    const [isNestedVisible, setIsNestedVisible] =
+      useState(false)
+
+    const [isPopoverVisible, setIsPopoverVisible] =
+      useState(false)
+
+    return (
+      <OverlayStackProvider>
+        <button
+          onClick={() => {
+            setIsOuterVisible(true)
+          }}
+          type="button"
+        >
+          Open outer
+        </button>
+
+        <Modal
+          aria-label="Outer"
+          isVisible={isOuterVisible}
+          onClose={() => {
+            setIsOuterVisible(false)
+          }}
+        >
+          <button type="button">First in outer</button>
+
+          <button
+            onClick={() => {
+              setIsNestedVisible(true)
+            }}
+            type="button"
+          >
+            Open nested
+          </button>
+
+          <Modal
+            aria-label="Nested"
+            isVisible={isNestedVisible}
+            onClose={() => {
+              setIsNestedVisible(false)
+            }}
+          >
+            <Popover
+              heading="More"
+              isVisible={isPopoverVisible}
+              onDismiss={() => {
+                setIsPopoverVisible(false)
+              }}
+              trigger={
+                <button
+                  onClick={() => {
+                    setIsPopoverVisible(
+                      (isVisible) => !isVisible,
+                    )
+                  }}
+                  type="button"
+                >
+                  More
+                </button>
+              }
+            >
+              <button
+                onClick={() => {
+                  setIsNestedVisible(false)
+                }}
+                type="button"
+              >
+                Close dialog
+              </button>
+            </Popover>
+          </Modal>
+        </Modal>
+      </OverlayStackProvider>
+    )
+  }
 
 /**
  * A modal opened from a button in a popover that is open inside

@@ -41,10 +41,46 @@ if (typeof document !== "undefined") {
   document.addEventListener("focusin", remember, true)
 }
 
+const PORTAL_SELECTOR = "[data-floating-ui-portal]"
+
+/**
+ * Whether `element` belongs to a panel that is closing: it is inside
+ * the panel, or inside a popover, picker, or menu the panel opened,
+ * or inside another panel rendered within it.
+ *
+ * floating-ui puts a nested portal inside the portal around it, so a
+ * panel's portal node holds everything the panel's React subtree
+ * portalled. Each portal around `element` is checked for a closing
+ * panel of its own: portal node, then `OverlayPanel`'s centring
+ * layer, then the panel.
+ */
+const isInClosingPanel = (element: Element): boolean => {
+  if (element.closest("[data-overlay-exiting]") !== null) {
+    return true
+  }
+
+  for (
+    let portal = element.closest(PORTAL_SELECTOR);
+    portal !== null;
+    portal =
+      portal.parentElement?.closest(PORTAL_SELECTOR) ?? null
+  ) {
+    if (
+      portal.querySelector(
+        ":scope > * > [data-overlay-panel][data-overlay-exiting]",
+      ) !== null
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
 /**
  * Whether focus can land on `element` once `panel` has closed: it is
- * still in the page, enabled, and rendered; it is outside the closing
- * panel and outside any panel that is itself leaving; and it is not
+ * still in the page, enabled, and rendered; it does not belong to the
+ * closing panel or to any other panel that is leaving; and it is not
  * inside anything else that is `inert`, such as a menu that is still
  * leaving.
  *
@@ -60,7 +96,7 @@ const isReturnable = (
     element?.isConnected !== true ||
     element === element.ownerDocument.body ||
     (panel?.contains(element) ?? false) ||
-    element.closest("[data-overlay-exiting]") !== null ||
+    isInClosingPanel(element) ||
     element.matches(":disabled")
   ) {
     return false
@@ -116,23 +152,36 @@ const isTextEntry = (element: HTMLElement): boolean =>
 const isOpenPanel = (element: HTMLElement): boolean =>
   element.isConnected &&
   element.hasAttribute("data-overlay-panel") &&
-  element.closest("[data-overlay-exiting]") === null
+  !isInClosingPanel(element)
 
 /**
  * The part of the page that belongs to `panel`: its portal node, which
  * also holds the portals of the popovers, pickers, and menus opened
- * from inside it. floating-ui puts a nested portal inside the portal
- * around it, so this is the panel's React subtree, as far as the page
- * can show it.
+ * from inside it.
  */
 const getPanelScope = (panel: HTMLElement): HTMLElement =>
-  panel.closest<HTMLElement>("[data-floating-ui-portal]") ??
-  panel
+  panel.closest<HTMLElement>(PORTAL_SELECTOR) ?? panel
+
+/**
+ * The element with focus, inside any open shadow roots, where
+ * `activeElement` reports only the host.
+ */
+const getDeepActiveElement = (
+  document: Document,
+): Element | null => {
+  let active = document.activeElement
+
+  while (active?.shadowRoot?.activeElement != null) {
+    active = active.shadowRoot.activeElement
+  }
+
+  return active
+}
 
 /**
  * Whether focus is nowhere the user can use it: on the body, on an
- * element that has gone, or inside something `inert`, such as a panel
- * that is closing. Focus on a toast, or in a popover, is not lost.
+ * element that has gone, inside something `inert`, or in a panel that
+ * is closing, including a popover that panel opened.
  */
 const isFocusLost = (document: Document): boolean => {
   const active = document.activeElement
@@ -142,20 +191,51 @@ const isFocusLost = (document: Document): boolean => {
     active === document.body ||
     !active.isConnected ||
     active.closest("[inert]") !== null ||
-    active.closest("[data-overlay-exiting]") !== null
+    isInClosingPanel(active)
   )
 }
 
 /**
- * Moves focus into `panel` if focus is lost: to `preferred` if that
- * takes it, otherwise to the first element in the panel's tab order
- * that does, otherwise to the panel itself.
+ * The newest element in the history that `scope` holds and that can
+ * take focus again, skipping text fields.
+ */
+const findLatestFocusedIn = (
+  scope: HTMLElement,
+): HTMLElement | null => {
+  for (
+    let index = history.length - 1;
+    index >= 0;
+    index -= 1
+  ) {
+    const element = history[index]?.deref()
+
+    if (
+      isReturnable(element, null) &&
+      !isTextEntry(element) &&
+      scope.contains(element)
+    ) {
+      return element
+    }
+  }
+
+  return null
+}
+
+/**
+ * Brings focus back into `panel`, a modal that has just become the top
+ * of its stack again, when the panel that covered it did not.
  *
- * The tab order is floating-ui's own: the same `tabbable` and options
- * its focus manager uses for initial focus, so the result matches what
- * the panel did when it opened. Each candidate is tried, not trusted:
- * `focus()` does nothing on an element that cannot hold focus, so
- * whether `activeElement` moved covers every reason it might not.
+ * It acts when focus is lost, or is on page content behind the modal.
+ * Focus in the panel, in a popover or picker it opened, or on a toast
+ * stays where it is: the user put it there.
+ *
+ * It tries, in order: the control the user last used in the panel,
+ * `preferred` (the panel's `initialFocus`), the panel's tab order, and
+ * the panel itself. The tab order is floating-ui's own, the same
+ * `tabbable` and options its focus manager uses for initial focus.
+ * Each candidate is tried, not trusted: `focus()` does nothing on an
+ * element that cannot hold focus, so whether focus moved covers every
+ * reason it might not.
  */
 export const focusInsidePanel = ({
   panel,
@@ -166,14 +246,29 @@ export const focusInsidePanel = ({
 }): void => {
   const { ownerDocument } = panel
 
-  if (!panel.isConnected || !isFocusLost(ownerDocument)) {
+  if (!panel.isConnected) {
+    return
+  }
+
+  const scope = getPanelScope(panel)
+
+  const active = ownerDocument.activeElement
+
+  if (
+    !isFocusLost(ownerDocument) &&
+    active !== null &&
+    (scope.contains(active) ||
+      active.closest("[data-charcuterie-toast-region]") !==
+        null)
+  ) {
     return
   }
 
   const candidates = [
-    ...(preferred != null && panel.contains(preferred)
-      ? [preferred]
-      : []),
+    findLatestFocusedIn(scope),
+    preferred != null && panel.contains(preferred)
+      ? preferred
+      : null,
     ...tabbable(panel, getTabbableOptions()).filter(
       (element): element is HTMLElement =>
         element instanceof HTMLElement &&
@@ -182,12 +277,12 @@ export const focusInsidePanel = ({
         ),
     ),
     panel,
-  ]
+  ].filter((element) => element !== null)
 
   for (const candidate of candidates) {
     candidate.focus({ preventScroll: true })
 
-    if (ownerDocument.activeElement === candidate) {
+    if (getDeepActiveElement(ownerDocument) === candidate) {
       return
     }
   }
@@ -214,17 +309,16 @@ export const focusInsidePanel = ({
  * itself, which floating-ui turns into the panel's first tabbable
  * element. Focus never goes out to the page behind the stack, even
  * when the opener has gone, such as a confirm that deleted the row
- * whose button opened it.
+ * whose button opened it. When none is open, every other panel is
+ * closing too, and the target is on the page.
  *
- * When panels are left but none reads as open, this returns `null` and
- * sends focus nowhere. That happens when another panel closes in the
- * same update and React has not marked it yet.
- *
- * This is read before React has finished the commit, so a target can
- * still be removed, or stop taking focus, before focus is sent, and
- * the panel that becomes the top may not be the one this picked. That
- * panel checks once focus has been sent, and takes it itself if focus
- * is lost (`focusInsidePanel`).
+ * This is read before React has finished the commit. A target can
+ * still be removed, or stop taking focus, before focus is sent, and a
+ * panel closing in the same update may not be marked as closing yet.
+ * So two checks run once focus has been sent: the panel that becomes
+ * the top takes focus itself if it did not arrive
+ * (`focusInsidePanel`), and when no panel is left, the closing panel
+ * tries again on the page (`restoreLostFocus`).
  */
 export const findReturnFocusTarget = ({
   belowPanels,
@@ -236,10 +330,6 @@ export const findReturnFocusTarget = ({
   panel: HTMLElement | null
 }): HTMLElement | null => {
   const container = belowPanels.find(isOpenPanel) ?? null
-
-  if (belowPanels.length > 0 && container === null) {
-    return null
-  }
 
   const scope =
     container === null ? null : getPanelScope(container)
@@ -278,4 +368,34 @@ export const findReturnFocusTarget = ({
   }
 
   return container
+}
+
+/**
+ * The closing panel's own check, once focus has been sent. If focus is
+ * lost and no panel is left open on the stack, it picks a target on
+ * the page again and sends focus there. When a panel is left open,
+ * that panel takes focus itself (`focusInsidePanel`).
+ */
+export const restoreLostFocus = ({
+  belowPanels,
+  opener,
+  panel,
+}: {
+  belowPanels: HTMLElement[]
+  opener: HTMLElement | null
+  panel: HTMLElement | null
+}): void => {
+  if (
+    opener === null ||
+    !isFocusLost(opener.ownerDocument) ||
+    belowPanels.some(isOpenPanel)
+  ) {
+    return
+  }
+
+  findReturnFocusTarget({
+    belowPanels: [],
+    opener,
+    panel,
+  })?.focus({ preventScroll: true })
 }

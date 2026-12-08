@@ -50,8 +50,11 @@ export type OverlayStackValue = {
    * others closed before. A panel closing in the same update as `id`
    * is still listed; the caller skips it. Empty when no other panel is
    * open, and always without a provider.
+   *
+   * Optional, so a value built by hand, as a test double for this
+   * context, still type-checks; a panel treats it as missing.
    */
-  findPanelsBelow: (id: string) => HTMLElement[]
+  findPanelsBelow?: (id: string) => HTMLElement[]
   /**
    * The open ids, oldest first. A panel reads its own index out of
    * this to cascade its z-index above the one below it.
