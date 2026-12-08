@@ -1,5 +1,5 @@
 diff --git a/dist/image-finder.js b/dist/image-finder.js
-index 523948ced12b1af43fbfa25d16974811d0f4a01d..ba75004d154936f161c141c3049786435f7d9816 100644
+index 523948ced12b1af43fbfa25d16974811d0f4a01d..75dfd6916ab3a0b5a632bba7cb2c56addaaf1001 100644
 --- a/dist/image-finder.js
 +++ b/dist/image-finder.js
 @@ -11,8 +11,8 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
@@ -8,8 +8,8 @@ index 523948ced12b1af43fbfa25d16974811d0f4a01d..ba75004d154936f161c141c304978643
  var findImages = (expectedDir, actualDir) => {
 -  var expectedImages = _glob.default.sync(`${expectedDir}${IMAGE_FILES}`).map(p => _path.default.relative(expectedDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
 -  var actualImages = _glob.default.sync(`${actualDir}${IMAGE_FILES}`).map(p => _path.default.relative(actualDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
-+  var expectedImages = _glob.globSync(`${expectedDir}${IMAGE_FILES}`).sort().map(p => _path.default.relative(expectedDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
-+  var actualImages = _glob.globSync(`${actualDir}${IMAGE_FILES}`).sort().map(p => _path.default.relative(actualDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
++  var expectedImages = _glob.globSync(`${expectedDir}${IMAGE_FILES}`).sort((a, b) => a.localeCompare(b, "en")).map(p => _path.default.relative(expectedDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
++  var actualImages = _glob.globSync(`${actualDir}${IMAGE_FILES}`).sort((a, b) => a.localeCompare(b, "en")).map(p => _path.default.relative(actualDir, p)).map(p => p[0] === _path.default.sep ? p.slice(1) : p);
    var deletedImages = difference(expectedImages, actualImages);
    var newImages = difference(actualImages, expectedImages);
    return {

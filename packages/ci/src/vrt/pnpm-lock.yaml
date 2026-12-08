@@ -173,8 +173,8 @@ overrides:
 
 patchedDependencies:
   braces@3.0.3: 9710a2a1b9a756a9bc67162b23471075c25b76be46b0b6618e5e23e7a2b57550
-  reg-cli@0.18.16: a9e143fa342568a60d0a8cc4628a77def706c88053a2f177126c2306e63e426b
-  reg-suit-util@0.14.3: d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900
+  reg-cli@0.18.16: cb7a55b4621446ac8f0e9a765f7a742a2564d54fc345e5ae6125d90d6e63c95b
+  reg-suit-util@0.14.3: f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79
 
 importers:
 
@@ -1851,7 +1851,7 @@ snapshots:
       indent-string: 4.0.0
       strip-indent: 3.0.0
 
-  reg-cli@0.18.16(patch_hash=a9e143fa342568a60d0a8cc4628a77def706c88053a2f177126c2306e63e426b):
+  reg-cli@0.18.16(patch_hash=cb7a55b4621446ac8f0e9a765f7a742a2564d54fc345e5ae6125d90d6e63c95b):
     dependencies:
       bluebird: 3.7.2
       chalk: 4.1.2
@@ -1872,23 +1872,23 @@ snapshots:
 
   reg-keygen-git-hash-plugin@0.14.5:
     dependencies:
-      reg-suit-util: 0.14.3(patch_hash=d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900)
+      reg-suit-util: 0.14.3(patch_hash=f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79)
       shell-escape: 0.2.0
 
   reg-publish-s3-plugin@0.14.4:
     dependencies:
       '@aws-sdk/client-s3': 3.1141.0
       mkdirp: 1.0.4
-      reg-suit-util: 0.14.3(patch_hash=d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900)
+      reg-suit-util: 0.14.3(patch_hash=f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79)
       uuid: 11.1.1
 
   reg-suit-core@0.14.5:
     dependencies:
-      reg-cli: 0.18.16(patch_hash=a9e143fa342568a60d0a8cc4628a77def706c88053a2f177126c2306e63e426b)
-      reg-suit-util: 0.14.3(patch_hash=d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900)
+      reg-cli: 0.18.16(patch_hash=cb7a55b4621446ac8f0e9a765f7a742a2564d54fc345e5ae6125d90d6e63c95b)
+      reg-suit-util: 0.14.3(patch_hash=f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79)
       rimraf: 5.0.10
 
-  reg-suit-util@0.14.3(patch_hash=d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900):
+  reg-suit-util@0.14.3(patch_hash=f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79):
     dependencies:
       '@types/cli-progress': 3.11.6
       '@types/cli-spinner': 0.2.3
@@ -1910,7 +1910,7 @@ snapshots:
       ignore: 5.3.1
       inquirer: 8.2.6
       reg-suit-core: 0.14.5
-      reg-suit-util: 0.14.3(patch_hash=d844668789d895a0d5218aed13e0f9ca6f28d21b218d23d32f590f5a8f9ab900)
+      reg-suit-util: 0.14.3(patch_hash=f922b7f626fdebf2aa52d7a95d5e42c7aab89c0dec22b94450156e4764ea1b79)
       yargs: 17.0.1
 
   require-directory@2.1.1: {}
