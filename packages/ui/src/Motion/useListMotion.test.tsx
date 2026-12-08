@@ -9,6 +9,7 @@ import {
   finishMotion,
   HELD_MOTION,
 } from "../motion.testHelpers.ts"
+import { emulateReducedMotion } from "../reducedMotion.testHelpers.ts"
 import { useListMotion } from "./useListMotion.ts"
 
 /**
@@ -25,7 +26,9 @@ beforeEach(() => {
 
 const mounted: { host: HTMLElement; root: Root }[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await emulateReducedMotion(false)
+
   for (const { host, root } of mounted.splice(0)) {
     root.unmount()
 
@@ -134,7 +137,7 @@ const List = ({
         Remove Beta and reverse
       </button>
 
-      {["Beta", "Gamma"].map((name) => (
+      {["Beta", "Gamma", "Delta"].map((name) => (
         <button
           key={name}
           onClick={() => {
@@ -530,4 +533,121 @@ test("an item that moves while it is still entering slides from where it is show
   expect(
     Math.abs(delta.getBoundingClientRect().top - topBefore),
   ).toBeLessThan(2)
+})
+
+/** Two frames: long enough for a started animation to be running. */
+const nextFrames = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+  })
+
+const addDelta = async (host: HTMLElement) => {
+  await waitFor(() => {
+    expect(getItem(host, "Alpha")).not.toBeNull()
+  })
+
+  await userEvent.click(getButton(host, "Add"))
+
+  return await waitFor(() => {
+    const found = getItem(host, "Delta")
+
+    expect(found).not.toBeNull()
+
+    return found as HTMLElement
+  })
+}
+
+test("under reduced motion, an added item does not keep its enter class, and turning reduced motion off does not replay it", async () => {
+  unfreeze()
+
+  await emulateReducedMotion(true)
+
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  const delta = await addDelta(host)
+
+  // No entrance runs, so no `animationend` will come.
+  expect(delta).not.toHaveClass("charcuterie-item-enter")
+
+  await emulateReducedMotion(false)
+
+  await nextFrames()
+
+  expect(delta).not.toHaveClass("charcuterie-item-enter")
+  expect(delta.getAnimations()).toHaveLength(0)
+})
+
+test("an entrance that reduced motion cancels part-way is settled", async () => {
+  unfreeze()
+
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  const delta = await addDelta(host)
+
+  await nextFrames()
+
+  expect(delta).toHaveClass("charcuterie-item-enter")
+  expect(delta.getAnimations()).toHaveLength(1)
+
+  await emulateReducedMotion(true)
+
+  await waitFor(() => {
+    expect(delta).not.toHaveClass("charcuterie-item-enter")
+  })
+
+  await emulateReducedMotion(false)
+
+  await nextFrames()
+
+  expect(delta.getAnimations()).toHaveLength(0)
+})
+
+test("an item removed while it is still entering leaves with its whole exit", async () => {
+  unfreeze()
+
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  const delta = await addDelta(host)
+
+  await nextFrames()
+
+  expect(delta).toHaveClass("charcuterie-item-enter")
+
+  // The exit class replaces the enter class, and the browser cancels
+  // the entrance as the exit starts. That cancel settles the entrance
+  // only; it must not end the exit.
+  await userEvent.click(getButton(host, "Remove Delta"))
+
+  await nextFrames()
+
+  expect(delta).toHaveClass("charcuterie-item-exit")
+  expect(delta.isConnected).toBe(true)
+
+  finishMotion(host)
+
+  await waitFor(() => {
+    expect(delta.isConnected).toBe(false)
+  })
+})
+
+test("with motion frozen, an added item does not keep its enter class", async () => {
+  const host = mount(
+    <List initial={["Alpha", "Beta", "Gamma"]} />,
+  )
+
+  const delta = await addDelta(host)
+
+  await waitFor(() => {
+    expect(delta).not.toHaveClass("charcuterie-item-enter")
+  })
 })
