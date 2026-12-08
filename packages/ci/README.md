@@ -271,7 +271,7 @@ vrt:
 | `storybookSchemeAttribute` | — | An `<html>` attribute the preview sets once the scheme lands (Charcuterie: `data-scheme`); waited for. |
 | `storybookViewport` | `1280x800` | Page size. |
 | `storybookConcurrency` | `4` | Parallel pages. |
-| `storybookShotsPerPage` | `50` | Shots a page takes before it is closed and a fresh one opened. A reused renderer grows by hundreds of MB per hundred stories, and Chromium in a container cannot see the memory limit. `0` keeps one page for the whole run. A crashed page is always replaced. |
+| `storybookShotsPerPage` | `25` | Shots a page takes before it is closed and a fresh one opened. Chromium in a container cannot see the memory limit, so a reused renderer keeps growing: on mux-magic's 922 shots at four pages, the peak was 5.83 GB with one page all run and 2.91 GB at `25`, in the same time. `0` keeps one page for the whole run. A crashed page is always replaced. |
 | `storybookInclude` / `storybookExclude` | — | Story-id substrings or `*` globs. |
 | `captureCommand` | — | The repo's own capture. Gets `VRT_ACTUAL_DIR` (absolute) and writes PNGs there. |
 | `actualDir` | `.vrt-actual` | Where the shots go, relative to the repo root. |

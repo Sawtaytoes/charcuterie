@@ -38,7 +38,7 @@
  *                         preview stamps once the scheme lands; waited for
  *   --viewport <WxH>      page size             VRT_VIEWPORT (default 1280x800)
  *   --concurrency <n>     parallel pages        VRT_CONCURRENCY (default 4)
- *   --shots-per-page <n>  shots before a page   VRT_SHOTS_PER_PAGE (default 50;
+ *   --shots-per-page <n>  shots before a page   VRT_SHOTS_PER_PAGE (default 25;
  *                         is replaced by a      0 keeps one page all run)
  *                         fresh one
  *   --include <ids>       id substrings/globs   VRT_INCLUDE

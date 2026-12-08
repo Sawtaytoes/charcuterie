@@ -40,10 +40,18 @@ export const DEFAULT_CONCURRENCY = 4
 
 /**
  * How many shots one page takes before the worker closes it and opens a
- * fresh one. See `shotPool.js` for why, and `parseShotsPerPage` for the
- * measurement behind the number.
+ * fresh one. See `shotPool.js` for why.
+ *
+ * Measured 2026-12-07 on mux-magic's Storybook (922 shots, four pages,
+ * Playwright 1.63.0), as the peak resident memory of the whole process
+ * tree: one page all run 5.83 GB (largest renderer 1.73 GB), a fresh page
+ * every 50 shots 4.09 GB (1.11 GB), every 25 shots 2.91 GB (0.65 GB). The
+ * three runs took 569 s, 547 s and 569 s. Every shot already navigates the
+ * page to a new URL, so a fresh page costs only a renderer start. On the
+ * 8 GiB runner, four pages peaked at 5.21 GiB of cgroup memory without
+ * replacement and 3.48 GiB with a fresh page every 50 shots.
  */
-export const DEFAULT_SHOTS_PER_PAGE = 50
+export const DEFAULT_SHOTS_PER_PAGE = 25
 
 /**
  * A prefix becomes a directory name, so it is held to the same rule as
