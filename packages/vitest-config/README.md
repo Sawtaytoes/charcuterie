@@ -62,6 +62,22 @@ instances: createViewportInstances({
   given, so a relative path would land wherever the process started.
 - Through the factory, the option also reaches an `instances` list the app passes
   itself. An instance that already names a `screenshotDirectory` keeps it.
+- ⚠️ **A test file must sit under the project's `root`.** Vitest builds the path as
+  `<screenshotDirectory>/<test dir relative to root>/<test file>/<test name>-1.png`. A
+  file outside the root, such as a story that a `packages/docs` project loads from
+  `../ui/src`, has a relative path that starts with `../`. That climbs out of the window's
+  folder, so the four windows share one path again.
+- `@storybook/addon-vitest` turns failure screenshots off in a Storybook project unless
+  the config sets `browser.screenshotFailures` itself. The option changes nothing there
+  except for a `page.screenshot()` call in a `play` function.
+- An instance's `screenshotDirectory` wins over a top-level `browser.screenshotDirectory`,
+  so the option replaces any top-level value for these windows.
+- ⚠️ **Do not combine the option with `toMatchScreenshot` reference images on Vitest 4.**
+  That matcher builds its reference path with `join(root, screenshotDirectory)`, which
+  appends an absolute directory to the root instead of using it. The reference then lands
+  under a folder named after the whole checkout path, and it never matches on another
+  machine. A top-level `screenshotDirectory` has the same flaw, because Vitest makes it
+  absolute too. No Charcuterie suite uses `toMatchScreenshot`.
 - Vitest 5.1.2 puts the project name in the path itself
   ([vitest-dev/vitest#11949](https://github.com/vitest-dev/vitest/issues/11949)), so the
   option can go after that upgrade. Skip Vitest 5.0 through 5.1.1: they save failure

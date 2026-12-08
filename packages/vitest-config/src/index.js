@@ -190,6 +190,13 @@ const createBrowserConfig = ({
  * save failure screenshots under `attachmentsDir`, ignore
  * `screenshotDirectory`, and share one path again.
  *
+ * ⚠️ A test file must sit under the project's `root`. Vitest appends
+ * the test's directory RELATIVE to the root, so a file outside it (a
+ * story loaded from `../ui/src`) climbs out of the window's folder with
+ * `../`, and the windows share one path again. And on Vitest 4,
+ * `toMatchScreenshot` joins this absolute path onto the root, so do not
+ * combine the two; see the README.
+ *
  * An instance that already names its own `screenshotDirectory` keeps
  * it.
  *

@@ -30,6 +30,8 @@ export declare const createVitestConfig: (
  * saves its failure screenshots in its own
  * `<screenshotsDirectory>/<instance name>/`. A relative path throws,
  * because Vitest uses an instance's `screenshotDirectory` as given.
+ * Test files must sit under the project root, and the option does not
+ * mix with `toMatchScreenshot` on Vitest 4; see the README.
  */
 export declare const createViewportInstances: (options?: {
   names?: readonly import("./viewports.js").ViewportName[]
