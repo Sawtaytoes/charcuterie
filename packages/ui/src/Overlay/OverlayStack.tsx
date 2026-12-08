@@ -1,5 +1,5 @@
 import { useLatestRef } from "@charcuterie/logic"
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 import {
   createContext,
   useCallback,
@@ -36,10 +36,25 @@ import { SharedBackdrop } from "./SharedBackdrop.tsx"
 export type OverlayStackEntry = {
   id: string
   onClose: () => void
+  /** The panel element, so a closing panel can find the one under it. */
+  panelRef?: RefObject<HTMLElement | null>
 }
 
 export type OverlayStackValue = {
   depth: number
+  /**
+   * The other panels on the stack, newest first: the ones left once
+   * `id` has gone. A closing panel sends focus into the first of them
+   * that is still open. Read from the entries as they are when it is
+   * called, so it is right however the panels opened and whichever
+   * others closed before. A panel closing in the same update as `id`
+   * is still listed; the caller skips it. Empty when no other panel is
+   * open, and always without a provider.
+   *
+   * Optional, so a value built by hand, as a test double for this
+   * context, still type-checks; a panel treats it as missing.
+   */
+  findPanelsBelow?: (id: string) => HTMLElement[]
   /**
    * The open ids, oldest first. A panel reads its own index out of
    * this to cascade its z-index above the one below it.
@@ -60,6 +75,7 @@ export type OverlayStackValue = {
 
 const DEFAULT_STACK: OverlayStackValue = {
   depth: 0,
+  findPanelsBelow: () => [],
   isProvided: false,
   orderedIds: [],
   register: () => {},
@@ -113,9 +129,19 @@ export const OverlayStackProvider = ({
     entriesRef.current.at(-1)?.onClose()
   }, [entriesRef])
 
+  const findPanelsBelow = useCallback(
+    (id: string) =>
+      entriesRef.current
+        .filter((one) => one.id !== id)
+        .flatMap((one) => one.panelRef?.current ?? [])
+        .reverse(),
+    [entriesRef],
+  )
+
   const value = useMemo<OverlayStackValue>(
     () => ({
       depth: entries.length,
+      findPanelsBelow,
       isProvided: true,
       orderedIds: entries.map((one) => one.id),
       register,
@@ -123,7 +149,13 @@ export const OverlayStackProvider = ({
       topId: entries.at(-1)?.id ?? null,
       unregister,
     }),
-    [entries, register, requestCloseTop, unregister],
+    [
+      entries,
+      findPanelsBelow,
+      register,
+      requestCloseTop,
+      unregister,
+    ],
   )
 
   return (

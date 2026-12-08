@@ -30,6 +30,9 @@ export const optimizeDepsInclude = Object.freeze([
   "@codemirror/state",
   "@codemirror/view",
   "@floating-ui/react",
+  // The overlay focus fallback, which uses floating-ui's own tab-order
+  // options and `tabbable`.
+  "@floating-ui/react/utils",
   // The MDX pages.
   "@mdx-js/react",
   "@storybook/global",
@@ -63,6 +66,7 @@ export const optimizeDepsInclude = Object.freeze([
   "storybook/internal/docs-tools",
   "storybook/internal/preview-api",
   "storybook/internal/preview-errors",
+  "tabbable",
   "tailwind-merge",
 ])
 
