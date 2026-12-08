@@ -30,6 +30,13 @@ jobs:
     # Only a green push to this repository's master may publish; the job
     # builds the commit it names, so a fork's commit must never get here.
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    # One deploy at a time, and none is dropped: two runs of one release
+    # (a CI re-run and a manual run) would both see no tag and both publish,
+    # and the second would fail on npm's duplicate-version refusal.
+    concurrency:
+      group: npm-package-deploy
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,7 +59,9 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
           if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::sha must be a full 40-character lowercase commit SHA, not '${INPUT_SHA}'."
+            # The input's length, not its text: a value with a newline would
+            # otherwise be read as its own workflow command.
+            echo "::error::sha must be a full 40-character lowercase commit SHA; the input had ${#INPUT_SHA} characters."
             exit 1
           fi
       - uses: actions/checkout@v6
@@ -107,6 +116,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          # The release guard below reads each package's version in the parent
+          # commit. Without the parent, every package would look new and pass,
+          # so a missing parent stops the run instead.
+          if ! git rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null; then
+            echo "::error::The parent commit is missing, so the release guard cannot run. The checkout needs fetch-depth 2 or more."
+            exit 1
+          fi
+
           # storybook-config last: it depends on tokens, and its FIRST
           # publish (0.1.0) is done by hand — OIDC trusted publishing cannot be
           # configured for a package that does not exist yet. See
@@ -141,14 +158,34 @@ jobs:
             # merge, which set the version, so it passes; a manual run on any
             # later commit skips the same way.
             # A package new in this commit has no parent version, so it publishes.
-            parent_json="$(git show "HEAD^:${dir}/package.json" 2>/dev/null || true)"
-            parent_version="$(PARENT_JSON="$parent_json" node -p 'try { JSON.parse(process.env.PARENT_JSON).version } catch { "" }')"
+            if git cat-file -e "HEAD^:${dir}/package.json" 2>/dev/null; then
+              parent_version="$(git show "HEAD^:${dir}/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version ?? ""')"
+            else
+              parent_version=""
+            fi
             if [ "$parent_version" = "$version" ]; then
               echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, re-run the release merge's CI, or run this workflow by hand with the release merge's full SHA."
               continue
             fi
 
-            echo "→ publishing ${name}@${version}"
+            # Release merges can deploy out of order now that each builds its
+            # own commit. npm refuses a plain publish of a version below
+            # `latest`, which would stop this loop and strand every package
+            # after it. An older version publishes under a `backport` tag, and
+            # `latest` stays on the newer one.
+            latest="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
+            publish_tag="latest"
+            if [ -n "$latest" ] && LATEST="$latest" VERSION="$version" node -e '
+              const parts = (value) => value.split("-")[0].split(".").map(Number)
+              const [latest, version] = [parts(process.env.LATEST), parts(process.env.VERSION)]
+              const index = latest.findIndex((part, at) => part !== version[at])
+              process.exit(index >= 0 && latest[index] > version[index] ? 0 : 1)
+            '; then
+              publish_tag="backport"
+              echo "::warning::${name}@${latest} is already latest, so ${version} publishes under the '${publish_tag}' tag."
+            fi
+
+            echo "→ publishing ${name}@${version} (tag ${publish_tag})"
             tarball="$(mktemp -d)/${pkg}.tgz"
             pnpm --filter "$name" pack --out "$tarball"
 
@@ -179,7 +216,7 @@ jobs:
             # otherwise indistinguishable from a missing package, because npm
             # falls back to the placeholder `_authToken` and the PUT returns a
             # bare 404. Grep it for `verbose oidc`.
-            if ! ( cd "$staged/package" && npm publish --provenance --access public --ignore-scripts ); then
+            if ! ( cd "$staged/package" && npm publish --provenance --access public --ignore-scripts --tag "$publish_tag" ); then
               echo "::group::npm debug log"
               tail -n 300 "$(ls -t "${HOME}"/.npm/_logs/*-debug-0.log | head -1)" || true
               echo "::endgroup::"
