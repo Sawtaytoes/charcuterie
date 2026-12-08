@@ -236,7 +236,7 @@ jobs:
     steps:
       # fetch-depth 0: reg-keygen-git-hash-plugin walks history to find the
       # commit whose snapshot is the baseline. A shallow clone starves it.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { fetch-depth: 0 }
 
       # actions/checkout leaves a detached HEAD on a pull request, and
@@ -246,7 +246,7 @@ jobs:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: git checkout -B "$BRANCH"
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: ${{ inputs.charcuterieRepository || 'Sawtaytoes/charcuterie' }}
           ref: ${{ inputs.charcuterieRef || 'workflows-v1' }}
