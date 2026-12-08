@@ -30,8 +30,8 @@ import {
   useAnchoredOverlayScope,
 } from "./AnchoredOverlayScope.ts"
 import {
-  findLivePanel,
   findReturnFocusTarget,
+  focusInsidePanel,
 } from "./focusHistory.ts"
 import { lockScrollBehind } from "./lockScrollBehind.ts"
 import { useOverlayStack } from "./OverlayStack.tsx"
@@ -96,7 +96,9 @@ import { SharedBackdrop } from "./SharedBackdrop.tsx"
  * (`findReturnFocusTarget`), and this panel's manager is turned back
  * on with `initialFocus` of `-1`. Without that, the manager runs its
  * initial focus again a frame later and moves focus from the button
- * that opened the covering panel to this panel's first button.
+ * that opened the covering panel to this panel's first button. If the
+ * returned focus does not arrive, because its target was removed or
+ * cannot take focus, this panel takes it itself (`focusInsidePanel`).
  */
 export type OverlayPanelProps = {
   "aria-label"?: string
@@ -170,10 +172,6 @@ export const OverlayPanel = ({
   // that in a microtask.
   const openerRef = useRef<HTMLElement | null>(null)
 
-  // The panel this one opened over, if any: the one focus goes back
-  // into when this one closes.
-  const coveredPanelRef = useRef<HTMLElement | null>(null)
-
   const panelElementRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
@@ -185,22 +183,20 @@ export const OverlayPanel = ({
 
     openerRef.current =
       focused instanceof HTMLElement ? focused : null
-
-    // Read before this panel joins the stack, which happens in a
-    // layout effect below and so after this one: the panel under it
-    // is still the live one.
-    coveredPanelRef.current = findLivePanel(
-      panelElementRef.current,
-    )
   }, [isVisible])
 
   useLayoutEffect(() => {
     if (!isMounted) {
       openerRef.current = null
-
-      coveredPanelRef.current = null
     }
   }, [isMounted])
+
+  // Stable in a provider, and read as the panel closes: the stack's
+  // entries then, not when this panel opened, decide which panel is
+  // under it. A no-op without a provider.
+  const findPanelBelowRef = useLatestRef(
+    stack.findPanelBelow,
+  )
 
   // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
@@ -224,13 +220,13 @@ export const OverlayPanel = ({
         }
 
         return findReturnFocusTarget({
-          covered: coveredPanelRef.current,
+          below: findPanelBelowRef.current(id),
           opener: openerRef.current,
           panel,
         })
       },
     }),
-    [],
+    [findPanelBelowRef, id],
   )
 
   const isTop =
@@ -323,6 +319,38 @@ export const OverlayPanel = ({
     setHasBeenCovered(false)
   }
 
+  const isUncovered = isTop && hasBeenCovered
+
+  const initialFocusRef = useLatestRef(initialFocus)
+
+  // The check after the covering panel has sent focus back. Its target
+  // is picked inside this panel, but it is picked before React has
+  // finished the commit: the opener can still be removed, by a sibling
+  // that renders later, or stop taking focus. With this panel's own
+  // initial focus turned off, nothing else would bring focus back, so
+  // this does, as the initial focus would have.
+  //
+  // A microtask queued here runs after the covering panel's: that one
+  // is queued in the cleanup React runs while it writes the page, and
+  // this layout effect runs after that, in the same commit or a later
+  // one.
+  useLayoutEffect(() => {
+    if (!isUncovered) {
+      return
+    }
+
+    const panel = panelElementRef.current
+
+    queueMicrotask(() => {
+      if (panel !== null) {
+        focusInsidePanel({
+          panel,
+          preferred: initialFocusRef.current?.current,
+        })
+      }
+    })
+  }, [initialFocusRef, isUncovered])
+
   // A closing panel has already left the stack, so its own index is
   // gone. It keeps the layer it had, or the panel it is leaving would
   // be drawn under the one it was covering for the length of its exit.
@@ -362,7 +390,11 @@ export const OverlayPanel = ({
       return
     }
 
-    register({ id, onClose: stableOnClose })
+    register({
+      id,
+      onClose: stableOnClose,
+      panelRef: panelElementRef,
+    })
 
     return () => {
       unregister(id)

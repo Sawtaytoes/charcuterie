@@ -30,6 +30,9 @@ export const StackedModals = (): ReactNode => {
   const [isInnerVisible, setIsInnerVisible] =
     useState(false)
 
+  const [isOpenerHidden, setIsOpenerHidden] =
+    useState(false)
+
   return (
     <OverlayStackProvider>
       <button
@@ -54,6 +57,11 @@ export const StackedModals = (): ReactNode => {
           onClick={() => {
             setIsInnerVisible(true)
           }}
+          style={
+            isOpenerHidden
+              ? { visibility: "hidden" }
+              : undefined
+          }
           type="button"
         >
           Open inner
@@ -79,6 +87,15 @@ export const StackedModals = (): ReactNode => {
         >
           Save
         </button>
+
+        <button
+          onClick={() => {
+            setIsOpenerHidden(true)
+          }}
+          type="button"
+        >
+          Hide the opener
+        </button>
       </Modal>
     </OverlayStackProvider>
   )
@@ -89,76 +106,223 @@ export const StackedModals = (): ReactNode => {
  * Confirm removes the row, and the button that opened the confirm
  * with it. A button on the page, behind both modals, opened the list.
  */
-export const StackedConfirmRemovesOpener =
+export const StackedConfirmRemovesOpener = ({
+  isConfirmFirst = false,
+}: {
+  /**
+   * Renders the confirm before the list. React then removes the row
+   * after floating-ui has picked where focus goes, so the button it
+   * picked is gone by the time focus is sent.
+   */
+  isConfirmFirst?: boolean
+}): ReactNode => {
+  const [isListVisible, setIsListVisible] = useState(false)
+
+  const [hasRow, setHasRow] = useState(true)
+
+  const [isConfirmVisible, setIsConfirmVisible] =
+    useState(false)
+
+  const list = (
+    <Modal
+      aria-label="List"
+      isVisible={isListVisible}
+      key="list"
+      onClose={() => {
+        setIsListVisible(false)
+      }}
+    >
+      {hasRow ? (
+        <button
+          onClick={() => {
+            setIsConfirmVisible(true)
+          }}
+          type="button"
+        >
+          Delete row
+        </button>
+      ) : null}
+
+      <button
+        onClick={() => {
+          setIsListVisible(false)
+        }}
+        type="button"
+      >
+        Done
+      </button>
+    </Modal>
+  )
+
+  const confirm = (
+    <Modal
+      aria-label="Confirm delete"
+      isVisible={isConfirmVisible}
+      key="confirm"
+      onClose={() => {
+        setIsConfirmVisible(false)
+      }}
+    >
+      <button
+        onClick={() => {
+          setHasRow(false)
+
+          setIsConfirmVisible(false)
+        }}
+        type="button"
+      >
+        Confirm
+      </button>
+    </Modal>
+  )
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsListVisible(true)
+        }}
+        type="button"
+      >
+        Open list
+      </button>
+
+      {isConfirmFirst ? [confirm, list] : [list, confirm]}
+    </OverlayStackProvider>
+  )
+}
+
+/**
+ * Two modals opened by one click, as a page that restores a saved
+ * state does. The lower one was never the top, so its focus manager
+ * never ran.
+ */
+export const StackedModalsOpenedTogether =
   (): ReactNode => {
-    const [isListVisible, setIsListVisible] =
-      useState(false)
+    const [isVisible, setIsVisible] = useState(false)
 
-    const [hasRow, setHasRow] = useState(true)
-
-    const [isConfirmVisible, setIsConfirmVisible] =
+    const [isUpperVisible, setIsUpperVisible] =
       useState(false)
 
     return (
       <OverlayStackProvider>
         <button
           onClick={() => {
-            setIsListVisible(true)
+            setIsVisible(true)
+
+            setIsUpperVisible(true)
           }}
           type="button"
         >
-          Open list
+          Open both
         </button>
 
         <Modal
-          aria-label="List"
-          isVisible={isListVisible}
+          aria-label="Lower"
+          isVisible={isVisible}
           onClose={() => {
-            setIsListVisible(false)
+            setIsVisible(false)
           }}
         >
-          {hasRow ? (
-            <button
-              onClick={() => {
-                setIsConfirmVisible(true)
-              }}
-              type="button"
-            >
-              Delete row
-            </button>
-          ) : null}
-
-          <button
-            onClick={() => {
-              setIsListVisible(false)
-            }}
-            type="button"
-          >
-            Done
-          </button>
+          <button type="button">First in lower</button>
         </Modal>
 
         <Modal
-          aria-label="Confirm delete"
-          isVisible={isConfirmVisible}
+          aria-label="Upper"
+          isVisible={isUpperVisible}
           onClose={() => {
-            setIsConfirmVisible(false)
+            setIsUpperVisible(false)
           }}
         >
-          <button
-            onClick={() => {
-              setHasRow(false)
-
-              setIsConfirmVisible(false)
-            }}
-            type="button"
-          >
-            Confirm
-          </button>
+          <button type="button">Inside upper</button>
         </Modal>
       </OverlayStackProvider>
     )
   }
+
+/**
+ * Three modals deep. The third opens while nothing has focus, and
+ * closes the second while it is on top. When the third closes, the
+ * first is the one left.
+ */
+export const ThreeStackedModals = (): ReactNode => {
+  const [isFirstVisible, setIsFirstVisible] =
+    useState(false)
+
+  const [isSecondVisible, setIsSecondVisible] =
+    useState(false)
+
+  const [isThirdVisible, setIsThirdVisible] =
+    useState(false)
+
+  return (
+    <OverlayStackProvider>
+      <button
+        onClick={() => {
+          setIsFirstVisible(true)
+        }}
+        type="button"
+      >
+        Open first
+      </button>
+
+      <Modal
+        aria-label="First"
+        isVisible={isFirstVisible}
+        onClose={() => {
+          setIsFirstVisible(false)
+        }}
+      >
+        <button type="button">First in first</button>
+
+        <button
+          onClick={() => {
+            setIsSecondVisible(true)
+          }}
+          type="button"
+        >
+          Open second
+        </button>
+      </Modal>
+
+      <Modal
+        aria-label="Second"
+        isVisible={isSecondVisible}
+        onClose={() => {
+          setIsSecondVisible(false)
+        }}
+      >
+        <button
+          onClick={(event) => {
+            event.currentTarget.blur()
+
+            setIsThirdVisible(true)
+          }}
+          type="button"
+        >
+          Open third with nothing focused
+        </button>
+      </Modal>
+
+      <Modal
+        aria-label="Third"
+        isVisible={isThirdVisible}
+        onClose={() => {
+          setIsThirdVisible(false)
+        }}
+      >
+        <button
+          onClick={() => {
+            setIsSecondVisible(false)
+          }}
+          type="button"
+        >
+          Close the second
+        </button>
+      </Modal>
+    </OverlayStackProvider>
+  )
+}
 
 export const MenuThenModal = (): ReactNode => {
   const [isMenuVisible, setIsMenuVisible] = useState(false)

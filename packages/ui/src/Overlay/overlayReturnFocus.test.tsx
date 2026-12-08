@@ -10,7 +10,9 @@ import {
   ModalWithoutOpener,
   StackedConfirmRemovesOpener,
   StackedModals,
+  StackedModalsOpenedTogether,
   SwappedModals,
+  ThreeStackedModals,
 } from "./overlayReturnFocus.storyHelpers.tsx"
 
 /**
@@ -224,40 +226,153 @@ test("opening a modal over another does not move focus out to the page on the wa
   expect(focusLog).toEqual(["Open inner", "Inside inner"])
 })
 
-test("when a covering modal's opener is removed, focus stays in the modal under it", async () => {
-  mount(<StackedConfirmRemovesOpener />)
+for (const isConfirmFirst of [false, true]) {
+  test(`when a covering modal's opener is removed, focus stays in the modal under it (confirm rendered ${isConfirmFirst ? "before" : "after"} the list)`, async () => {
+    mount(
+      <StackedConfirmRemovesOpener
+        isConfirmFirst={isConfirmFirst}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(getButton("Open list")).toBeDefined()
+    })
+
+    await userEvent.click(getButton("Open list"))
+
+    await waitFor(() => {
+      expect(getButton("Delete row")).toHaveFocus()
+    })
+
+    await userEvent.click(getButton("Delete row"))
+
+    await waitFor(() => {
+      expect(getButton("Confirm")).toHaveFocus()
+    })
+
+    focusLog = []
+
+    await userEvent.click(getButton("Confirm"))
+
+    // The row and its Delete button are gone. Focus goes to the
+    // list's first button that is left, not out to "Open list" on the
+    // page. Rendered first, the confirm picks its target before React
+    // removes the row, so it picks the Delete button that is about to
+    // go, and the list takes focus itself.
+    await waitFor(() => {
+      expect(getButton("Done")).toHaveFocus()
+    })
+
+    await nextFrames()
+
+    expect(getButton("Done")).toHaveFocus()
+
+    expect(focusLog).not.toContain("Open list")
+  })
+}
+
+test("closing the top of two modals opened together sends focus into the one under it", async () => {
+  mount(<StackedModalsOpenedTogether />)
 
   await waitFor(() => {
-    expect(getButton("Open list")).toBeDefined()
+    expect(getButton("Open both")).toBeDefined()
   })
 
-  await userEvent.click(getButton("Open list"))
+  await userEvent.click(getButton("Open both"))
 
   await waitFor(() => {
-    expect(getButton("Delete row")).toHaveFocus()
-  })
-
-  await userEvent.click(getButton("Delete row"))
-
-  await waitFor(() => {
-    expect(getButton("Confirm")).toHaveFocus()
+    expect(getButton("Inside upper")).toHaveFocus()
   })
 
   focusLog = []
 
-  await userEvent.click(getButton("Confirm"))
+  await userEvent.keyboard("{Escape}")
 
-  // The row and its Delete button are gone. Focus goes to the list's
-  // first button that is left, not out to "Open list" on the page.
   await waitFor(() => {
-    expect(getButton("Done")).toHaveFocus()
+    expect(getButton("First in lower")).toHaveFocus()
   })
 
   await nextFrames()
 
-  expect(getButton("Done")).toHaveFocus()
+  expect(getButton("First in lower")).toHaveFocus()
 
-  expect(focusLog).not.toContain("Open list")
+  expect(focusLog).not.toContain("Open both")
+})
+
+test("in a stack of three, focus goes to the modal left on the stack when the second closed while covered", async () => {
+  mount(<ThreeStackedModals />)
+
+  await waitFor(() => {
+    expect(getButton("Open first")).toBeDefined()
+  })
+
+  await userEvent.click(getButton("Open first"))
+
+  await waitFor(() => {
+    expect(getButton("First in first")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Open second"))
+
+  await waitFor(() => {
+    expect(
+      getButton("Open third with nothing focused"),
+    ).toHaveFocus()
+  })
+
+  await userEvent.click(
+    getButton("Open third with nothing focused"),
+  )
+
+  await waitFor(() => {
+    expect(getButton("Close the second")).toHaveFocus()
+  })
+
+  await userEvent.click(getButton("Close the second"))
+
+  finishMotion(document.body)
+
+  await waitFor(() => {
+    expect(
+      getButton("Open third with nothing focused"),
+    ).toBeUndefined()
+  })
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  await waitFor(() => {
+    expect(getButton("First in first")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(getButton("First in first")).toHaveFocus()
+
+  expect(focusLog).not.toContain("Open first")
+})
+
+test("when a covering modal's opener can no longer take focus, focus goes elsewhere in the modal under it", async () => {
+  await openStackedModals()
+
+  await userEvent.click(getButton("Hide the opener"))
+
+  focusLog = []
+
+  await userEvent.keyboard("{Escape}")
+
+  // "Open inner" is under `visibility: hidden` and cannot take focus.
+  // The outer's first button can.
+  await waitFor(() => {
+    expect(getButton("First in outer")).toHaveFocus()
+  })
+
+  await nextFrames()
+
+  expect(getButton("First in outer")).toHaveFocus()
+
+  expect(focusLog).not.toContain("Open outer")
 })
 
 test("a modal opened from a menu item returns focus to the menu's trigger, once the item has gone", async () => {

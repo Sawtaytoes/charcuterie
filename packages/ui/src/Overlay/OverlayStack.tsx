@@ -1,5 +1,5 @@
 import { useLatestRef } from "@charcuterie/logic"
-import type { ReactNode } from "react"
+import type { ReactNode, RefObject } from "react"
 import {
   createContext,
   useCallback,
@@ -36,10 +36,20 @@ import { SharedBackdrop } from "./SharedBackdrop.tsx"
 export type OverlayStackEntry = {
   id: string
   onClose: () => void
+  /** The panel element, so a closing panel can find the one under it. */
+  panelRef?: RefObject<HTMLElement | null>
 }
 
 export type OverlayStackValue = {
   depth: number
+  /**
+   * The panel that is the top once `id` has gone: the newest entry
+   * other than `id`. A closing panel sends focus into it. Read from
+   * the entries as they are when it is called, so it is right however
+   * the panels opened and whichever others have closed since. `null`
+   * when no other panel is open, and always without a provider.
+   */
+  findPanelBelow: (id: string) => HTMLElement | null
   /**
    * The open ids, oldest first. A panel reads its own index out of
    * this to cascade its z-index above the one below it.
@@ -60,6 +70,7 @@ export type OverlayStackValue = {
 
 const DEFAULT_STACK: OverlayStackValue = {
   depth: 0,
+  findPanelBelow: () => null,
   isProvided: false,
   orderedIds: [],
   register: () => {},
@@ -113,9 +124,17 @@ export const OverlayStackProvider = ({
     entriesRef.current.at(-1)?.onClose()
   }, [entriesRef])
 
+  const findPanelBelow = useCallback(
+    (id: string) =>
+      entriesRef.current.findLast((one) => one.id !== id)
+        ?.panelRef?.current ?? null,
+    [entriesRef],
+  )
+
   const value = useMemo<OverlayStackValue>(
     () => ({
       depth: entries.length,
+      findPanelBelow,
       isProvided: true,
       orderedIds: entries.map((one) => one.id),
       register,
@@ -123,7 +142,13 @@ export const OverlayStackProvider = ({
       topId: entries.at(-1)?.id ?? null,
       unregister,
     }),
-    [entries, register, requestCloseTop, unregister],
+    [
+      entries,
+      findPanelBelow,
+      register,
+      requestCloseTop,
+      unregister,
+    ],
   )
 
   return (
