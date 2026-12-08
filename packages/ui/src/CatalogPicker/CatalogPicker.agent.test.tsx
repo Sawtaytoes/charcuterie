@@ -491,11 +491,45 @@ const searchFor = async (query: string) => {
   })
 }
 
+test("while the picker searches, its clear button is a button entry, as in 4.33.0, named Clear search, with no place", async () => {
+  const page = await renderForAgent(<Model clearIcon="x" />)
+
+  const bridge = page.bridge()
+
+  expect(
+    readEntries(bridge).map(({ label }) => label),
+  ).toEqual(["Model"])
+
+  await openPanel(findTrigger(page.canvas))
+
+  await searchFor("be")
+
+  expect(
+    readEntries(bridge).map(({ label }) => label),
+  ).toEqual(["Model", "Clear search"])
+
+  expect(findEntry(bridge, "Clear search")).toEqual({
+    actions: ["press"],
+    component: "IconButton",
+    kind: "button",
+    label: "Clear search",
+    ref: expect.any(String),
+  })
+
+  await page.unmount()
+})
+
 test.each([
   {
     canRead: () => true,
     case: "visible",
-    expected: ["Model", "Clear search", "Save"],
+    // The picker's own, registered when the panel searches, comes last.
+    expected: [
+      "Model",
+      "Clear search",
+      "Save",
+      "Clear search",
+    ],
     isHidden: false,
   },
   {
@@ -508,11 +542,14 @@ test.each([
   {
     canRead: () => true,
     case: "hidden",
-    expected: ["Clear search", "Save"],
+    // The hidden picker's clear button is hidden with it, so its name
+    // joins the hidden phrases, and the button outside, which shares
+    // it, is named with no text while the hidden picker searches.
+    expected: ["", "Save"],
     isHidden: true,
   },
 ])(
-  "while a $case picker searches, its clear button is part of it, never a button of its own; a clear button outside it keeps its name",
+  "while a $case picker searches, its clear button goes where the picker's entry goes; a clear button outside it stays",
   async ({ canRead, expected, isHidden }) => {
     const picker = <Model clearIcon="x" />
 
@@ -534,15 +571,23 @@ test.each([
 
     await searchFor("be")
 
-    // The one "Clear search" is the button outside the picker.
     expect(
       readEntries(bridge).map(({ label }) => label),
     ).toEqual(expected)
 
-    expect(findEntry(bridge, "Clear search")).toMatchObject(
-      {
-        component: "IconButton",
-      },
+    expect(
+      readEntries(bridge)
+        .filter(
+          ({ label }) =>
+            label !== "Save" && label !== "Model",
+        )
+        .map(({ component }) => component),
+    ).toEqual(
+      expected
+        .filter(
+          (label) => label !== "Save" && label !== "Model",
+        )
+        .map(() => "IconButton"),
     )
 
     if (!isHidden && expected.includes("Model")) {

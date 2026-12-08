@@ -1622,6 +1622,7 @@ test("without a provider, a routed Tabs calls its pre-bridge hooks, passes its p
 
 const PICKERS = [
   {
+    entryHook: "useBuiltAgentEntry",
     name: "Picker",
     render: (ref: CallerRef, count: number) => (
       <Picker
@@ -1637,6 +1638,8 @@ const PICKERS = [
     ),
   },
   {
+    // Its node owns the search field's clear button.
+    entryHook: "useBuiltAgentEntryNode",
     name: "CatalogPicker",
     render: (ref: CallerRef, count: number) => (
       <CatalogPicker
@@ -1660,7 +1663,7 @@ const PICKERS = [
 
 test.each(PICKERS)(
   "without a provider, $name calls the seam's entry hook once a render with a builder it never calls, sets no ref callback of its own, passes the caller's ref to the trigger, and writes nothing",
-  async ({ render }) => {
+  async ({ entryHook, render }) => {
     for (const isCallerRef of [false, true]) {
       const attached: (Element | null)[] = []
 
@@ -1694,10 +1697,7 @@ test.each(PICKERS)(
       // Exactly one entry hook a render, for the whole picker: no
       // control hook for its trigger, and no other seam hook.
       expect(seamHooks).toEqual(
-        Array.from(
-          { length: renders },
-          () => "useBuiltAgentEntry",
-        ),
+        Array.from({ length: renders }, () => entryHook),
       )
 
       expect(controlCalls.calls).toEqual([])

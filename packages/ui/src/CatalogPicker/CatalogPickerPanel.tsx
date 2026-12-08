@@ -1,4 +1,6 @@
 import { useUniqueId } from "@charcuterie/logic"
+import type { AgentNode } from "@charcuterie/logic/agent/react"
+import { AgentOwnedPlaceScope } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -13,7 +15,6 @@ import {
   useState,
 } from "react"
 
-import { renderButtonElement } from "../Button/Button.tsx"
 import type { PickerAgentLink } from "../pickerAgent.ts"
 import { trackPickerChoice } from "../pickerAgent.ts"
 import { SearchInput } from "../SearchInput/SearchInput.tsx"
@@ -36,6 +37,14 @@ export type CatalogPickerPanelProps = {
    * for the picker's one agent entry. Without it, a row gets no ref.
    */
   agentLink?: PickerAgentLink | null
+  /**
+   * **Internal** to `CatalogPicker`: leave it unset. Inside an agent
+   * provider, the picker's entry, which owns the search field's clear
+   * button, so a picker that is hidden or read-denied takes the button
+   * along. Without it, the button registers as a button of
+   * its own, as in 4.33.0.
+   */
+  agentOwner?: AgentNode | null
   /** The glyph inside the search field's clear button. Without one there is no clear button; Escape clears. */
   clearIcon?: ReactNode
   /** The query the panel opens with. For the stories' boards; `CatalogPicker` always opens empty. */
@@ -132,6 +141,9 @@ const nextEnabledIndex = (
  * reseeded: to the chosen row if the view shows it, else the first
  * enabled row.
  */
+/** The search field's owned place adds no name to an entry's place. */
+const readNoLabel = () => ""
+
 export const CatalogPickerPanel = ({
   clearIcon,
   defaultQuery = "",
@@ -147,6 +159,7 @@ export const CatalogPickerPanel = ({
   onSelect,
   searchPlaceholder,
   agentLink,
+  agentOwner,
   value,
 }: CatalogPickerPanelProps): ReactNode => {
   const listId = useUniqueId()
@@ -593,7 +606,7 @@ export const CatalogPickerPanel = ({
   }
 
   /**
-   * Keys on the clear button, drawn beside the field: Tab goes on to
+   * Keys on the clear button, which `SearchInput` draws: Tab goes on to
    * the rail (Shift+Tab goes back to the field by itself), and Escape
    * does what it does in the field.
    */
@@ -632,6 +645,34 @@ export const CatalogPickerPanel = ({
   }
 
   const hasRows = rows.length > 0
+
+  const searchInput = (
+    <SearchInput
+      aria-activedescendant={activeRow?.id}
+      aria-autocomplete="list"
+      aria-controls={hasRows ? listId : undefined}
+      aria-expanded={hasRows}
+      aria-label={label}
+      autoCapitalize="off"
+      autoComplete="off"
+      autoCorrect="off"
+      clearIcon={clearIcon ?? null}
+      isClearVisible={
+        clearIcon !== undefined && query.length > 0
+      }
+      onChange={(changeEvent) => {
+        changeQuery(changeEvent.currentTarget.value)
+      }}
+      onClear={clearQuery}
+      onKeyDown={handleSearchKeyDown}
+      placeholder={searchPlaceholder}
+      ref={inputRef}
+      role="combobox"
+      size={SEARCH_SIZE[itemSize]}
+      spellCheck={false}
+      value={query}
+    />
+  )
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: only records which control inside took focus (see `lastFocusRef`); the controls themselves are the focusable elements.
@@ -676,65 +717,23 @@ export const CatalogPickerPanel = ({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for keys bubbling up from the clear button inside, which is the focusable control. */}
         <div
-          className="relative shrink-0 border-border-subtle border-b p-1.5"
+          className="shrink-0 border-border-subtle border-b p-1.5"
           onKeyDown={handleSearchBoxKeyDown}
           ref={searchBoxRef}
         >
-          <SearchInput
-            aria-activedescendant={activeRow?.id}
-            aria-autocomplete="list"
-            aria-controls={hasRows ? listId : undefined}
-            aria-expanded={hasRows}
-            aria-label={label}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            // The clear button is drawn below, not by `SearchInput`: it is
-            // part of this picker, so it never registers with the agent
-            // bridge as a button of its own.
-            clearIcon={null}
-            isClearVisible={false}
-            onChange={(changeEvent) => {
-              changeQuery(changeEvent.currentTarget.value)
-            }}
-            onClear={clearQuery}
-            onKeyDown={handleSearchKeyDown}
-            placeholder={searchPlaceholder}
-            ref={inputRef}
-            role="combobox"
-            size={SEARCH_SIZE[itemSize]}
-            spellCheck={false}
-            value={query}
-          />
-
-          {clearIcon !== undefined && query.length > 0 ? (
-            // Where `SearchInput` draws its own: at the field's inline
-            // end, inside this box's padding.
-            <span className="absolute inset-y-1.5 end-1.5 flex items-center">
-              {renderButtonElement({
-                appearance: "ghost",
-                "aria-label": "Clear search",
-                children: (
-                  <span
-                    aria-hidden="true"
-                    className="contents"
-                  >
-                    {clearIcon}
-                  </span>
-                ),
-                onClick: () => {
-                  clearQuery()
-
-                  inputRef.current?.focus()
-                },
-                onPointerDown: (pointerEvent) => {
-                  pointerEvent.preventDefault()
-                },
-                size: SEARCH_SIZE[itemSize],
-                sizing: "icon",
-              })}
-            </span>
-          ) : null}
+          {agentOwner === undefined ? (
+            searchInput
+          ) : (
+            // An owned place with no name: the clear button keeps the
+            // entry it had, with no place added, and goes with the
+            // picker's own entry wherever that entry is withheld.
+            <AgentOwnedPlaceScope
+              getLabel={readNoLabel}
+              owner={agentOwner}
+            >
+              {searchInput}
+            </AgentOwnedPlaceScope>
+          )}
         </div>
 
         {hasRows ? (

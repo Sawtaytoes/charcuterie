@@ -2071,11 +2071,16 @@ const PartOwner = ({
   )
 }
 
-/** A field around a child that is not a native control, as `Field` is. */
+/**
+ * A field around a child that is not a native control, as `Field` is,
+ * with a description and an error, or, without `hasParts`, neither.
+ */
 const PartHost = ({
   callerRef,
+  hasParts = true,
 }: {
   callerRef?: Ref<HTMLButtonElement>
+  hasParts?: boolean
 }) => {
   const child = createElement(PartOwner)
 
@@ -2084,9 +2089,18 @@ const PartHost = ({
     "Field",
     child,
     {},
+    hasParts,
   )
 
   hostRefs.push(ref)
+
+  if (!hasParts) {
+    return createElement(
+      "div",
+      null,
+      cloneElement(child, { ref }),
+    )
+  }
 
   return createElement(
     "div",
@@ -2170,6 +2184,44 @@ test("around a child that is not a native control, the hook registers nothing, a
     await page.unmount()
 
     expect(caller.current).toBeNull()
+  }
+})
+
+test("around a child that is not a native control, with no parts to track, the hook returns the caller's ref itself inside a provider too, as in 2.17.0", async () => {
+  const object = {
+    current: null as HTMLButtonElement | null,
+  }
+
+  const callback = (_element: HTMLButtonElement | null) =>
+    undefined
+
+  for (const callerRef of [object, callback, undefined]) {
+    const registry = createAgentRegistry({
+      generation: "test",
+    })
+
+    hostRefs.length = 0
+
+    const page = await mount(
+      createElement(PartHost, {
+        callerRef,
+        hasParts: false,
+      }),
+      registry,
+    )
+
+    expect(hostRefs.length).toBeGreaterThan(0)
+
+    expect(hostRefs.every((ref) => ref === callerRef)).toBe(
+      true,
+    )
+
+    // The child's own entry is there, with no parts.
+    expect(findEntry(registry, "Owner")).not.toHaveProperty(
+      "description",
+    )
+
+    await page.unmount()
   }
 })
 

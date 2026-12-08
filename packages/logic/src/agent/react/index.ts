@@ -31,6 +31,7 @@ export type { AgentName } from "../nameReader.ts"
 export {
   readAgentMark,
   readAgentName,
+  readAgentNameExcluding,
 } from "../nameReader.ts"
 export type {
   AgentChoice,

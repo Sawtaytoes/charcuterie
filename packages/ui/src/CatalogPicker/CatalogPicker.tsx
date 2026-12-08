@@ -1,5 +1,5 @@
 import { useVisibility } from "@charcuterie/logic"
-import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
+import { useBuiltAgentEntryNode } from "@charcuterie/logic/agent/react"
 import type { ControlSize } from "@charcuterie/tokens"
 import type { Placement } from "@floating-ui/react"
 import {
@@ -190,8 +190,11 @@ const TriggerButton = (props: ButtonProps): ReactNode =>
  * the rows the open panel lists, in the order it lists them, each named
  * by its own row's name. While the panel is closed, or does not list
  * the chosen row, the chosen choice is named by the label the trigger
- * shows. The panel's own controls, its search field, its clear button,
- * and its rail, are parts of the picker and never entries of their own.
+ * shows. The panel's search field and rail are parts of the picker and
+ * never entries of their own. Its clear button, while the panel
+ * searches, is a `button` entry, `Clear search`, as in 4.33.0, owned by
+ * the picker's entry: a picker that is hidden or read-denied takes it
+ * along.
  * Inside a `Field`, the field's description and error are the entry's.
  * Outside a provider, none of this runs.
  */
@@ -296,7 +299,8 @@ export const CatalogPicker = ({
   // Made only inside a provider, where the seam calls the builder.
   let agentLink: PickerAgentLink | null = null
 
-  useBuiltAgentEntry(() => {
+  // The entry's node owns the search field's clear button.
+  const agentNode = useBuiltAgentEntryNode(() => {
     agentLink = readPickerAgentLink(getState)
 
     return describePicker({
@@ -443,6 +447,7 @@ export const CatalogPicker = ({
                 onSelect={choose}
                 searchPlaceholder={searchPlaceholder}
                 agentLink={link}
+                agentOwner={link ? agentNode : undefined}
                 value={value}
               />
             </div>

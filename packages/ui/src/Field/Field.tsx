@@ -256,6 +256,9 @@ export const Field = ({
     "Field",
     children,
     receivedSlotProps,
+    // A child that registers its own entry, such as a `Picker`, reads
+    // the description and the error, when there are any.
+    description !== undefined || error !== undefined,
   )
 
   const clonedControl = useClonedChild(

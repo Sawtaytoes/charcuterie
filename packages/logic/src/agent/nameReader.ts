@@ -54,6 +54,19 @@ export const installNameReader = (reader: NameReader) => {
  *
  * A closed shadow root's slots are found through the roots its
  * region names: see `getShadowRoots` on `AgentRegion`.
+ */
+export const readAgentName = (
+  element: Element,
+): AgentName =>
+  // Before a bridge exists, nothing can be known, so it counts as
+  // hidden. A new object each call, so no caller can change another's.
+  installed
+    ? installed(element)
+    : { hasHiddenText: true, text: "" }
+
+/**
+ * `readAgentName`, leaving `excluding` out of the name whole: call it
+ * only from a descriptor callback, as `readAgentName`.
  *
  * `excluding` is an element strictly inside `element`, in the composed
  * tree, that the name leaves out whole. The name never reads it, or
@@ -72,12 +85,10 @@ export const installNameReader = (reader: NameReader) => {
  * which would otherwise make an option with no other text read as a
  * hidden choice.
  */
-export const readAgentName = (
+export const readAgentNameExcluding = (
   element: Element,
-  { excluding }: { excluding?: Element } = {},
+  excluding: Element,
 ): AgentName =>
-  // Before a bridge exists, nothing can be known, so it counts as
-  // hidden. A new object each call, so no caller can change another's.
   installed
     ? installed(element, excluding)
     : { hasHiddenText: true, text: "" }

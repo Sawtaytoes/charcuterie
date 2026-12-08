@@ -72,6 +72,7 @@ const useControlRegistration = <
   step?: number,
   native?: unknown,
   slotProps?: object,
+  hasParts?: boolean,
 ): Ref<ControlElement> | undefined => {
   const scope = useContext(AgentScopeContext)
 
@@ -105,11 +106,12 @@ const useControlRegistration = <
   const seam = active && readProvidedSeam()
 
   // A `Field` around a child that is not a native control, such as a
-  // `Picker`, registers nothing, but inside a provider it still holds
-  // the element its ref reaches, so the child's own entry can read the
-  // field's parts: see `readAgentControlParts`.
+  // `Picker`, registers nothing. Only when the field has a description
+  // or an error does it hold the element its ref reaches, inside a
+  // provider, so the child's own entry can read them: see
+  // `readAgentControlParts`. Otherwise the caller's ref comes back.
   const host =
-    scope && native !== undefined && !control
+    scope && native !== undefined && !control && hasParts
       ? readProvidedSeam()
       : null
 
@@ -206,11 +208,13 @@ export const useBuiltAgentControl = <
  * props, as `Field` does. It registers the element the clone renders:
  * a `<textarea>`, or an `<input>` of type `text`, `search`, `email`,
  * `url`, `tel`, or `password`, as `text`, and a number `<input>` as
- * `number`. Anything else registers nothing. Outside a provider the
- * hook then returns `ref`; inside one, it returns a ref callback that
- * passes the element on to `ref` and holds it, so the parts tracked
- * from it belong to that element, for a child that registers its own
- * entry, such as a `Picker`, to read through `readAgentControlParts`.
+ * `number`. Anything else registers nothing, and the hook returns
+ * `ref`, unless `hasParts` is `true`: the caller tracks a description
+ * or an error for the element, with `trackAgentControlPart`. Then,
+ * inside a provider, it returns a ref callback that passes the element
+ * on to `ref` and holds it, so those parts belong to that element, for
+ * a child that registers its own entry, such as a `Picker`, to read
+ * through `readAgentControlParts`.
  *
  * The type is the one the clone renders: `slotProps.type` whenever
  * `slotProps` has an **own, enumerable** `type` key, the one a spread
@@ -229,6 +233,7 @@ export const useNativeAgentControl = <
   component: string,
   control: unknown,
   slotProps: object,
+  hasParts?: boolean,
 ): Ref<ControlElement> | undefined =>
   useControlRegistration(
     ref,
@@ -237,6 +242,7 @@ export const useNativeAgentControl = <
     undefined,
     control,
     slotProps,
+    hasParts,
   )
 
 /**

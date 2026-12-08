@@ -1,9 +1,35 @@
 ---
-"@charcuterie/logic": minor
-"@charcuterie/ui": minor
+"@charcuterie/logic": major
+"@charcuterie/ui": major
 ---
 
 The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet.
+
+**Breaking changes**, for an app upgrading from `@charcuterie/logic` 2.17 and
+`@charcuterie/ui` 4.33. Each one makes the agent bridge hide more text, to keep private
+text out of what an agent reads. `@charcuterie/ui` takes them through `@charcuterie/logic`.
+
+- **Text alone in a `content-visibility: auto` region is hidden, onscreen too.** In 2.17,
+  `<div role="button" style="content-visibility:auto">Alpha</div>` is named `Alpha`; now
+  its name is `""`, with `hasHiddenText: true`. The bridge asks an element with a box in
+  the region whether the browser draws it, and text alone has none. To migrate, **put the
+  label inside an element, for example
+  `<li style="content-visibility:auto"><span>Label</span></li>`.** A wrapped label is named
+  while the browser draws the region, and hidden while it skips it offscreen.
+- **Under a closed panel, some labels are hidden that 2.17 kept.** A panel closed with
+  `hidden`, `display: none`, or `content-visibility: hidden` still hides the control, not
+  its name. But nothing in it is laid out, so the bridge decides from the DOM, and hides
+  what it cannot be sure the browser would draw: SVG content, such as an SVG `<text>`
+  label; anything in a closed `<details>` but its summary; an element no slot renders; and
+  text in a custom element, such as `<x-label>`, or in an element with a child named for a
+  slot, which may render in no slot. To migrate, give such a control an `aria-label`, or
+  put its label in plain HTML text.
+- **In a DOM with no layout engine, such as jsdom, names read from the DOM are empty.**
+  The bridge cannot tell what is drawn there, so every name it reads from the DOM is `""`,
+  in a closed panel or an open one. `hasHiddenText` is `true` wherever the element has
+  text; an element with no text, such as an empty `<button>`, gives `false`. An explicit
+  descriptor label, such as `label: "Alpha"`, is still published. To migrate, test agent
+  names in a real browser, as with Vitest's browser mode.
 
 - `@charcuterie/ui`: under an `AgentRegistryProvider`, each picker is one `singlePicker`
   entry, owned by its caller, with component `Picker` or `CatalogPicker`. It is anchored on
@@ -17,12 +43,15 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   the value is withheld. The portaled panel anchors its own part: under `data-agent-hidden` it
   gives no choices, and its secret mark is ignored; under `data-agent-secret` alone it makes
   the whole entry secret. Inside a `Field`, the entry has the field's description and error.
-  `CatalogPicker`'s "Clear search" button is part of the picker and no longer registers as a
-  button of its own. Outside a provider, a picker calls one seam hook and builds nothing; its
+  While `CatalogPicker`'s panel searches, its "Clear search" button registers as a `button`
+  entry, as in 4.33.0, owned by the picker's entry: a picker that is hidden or read-denied
+  takes it along. While a hidden picker searches, its hidden button's name joins the hidden
+  phrases, so another visible button named "Clear search" is named with no text. Outside a provider, a picker calls one seam hook and builds nothing; its
   trigger keeps the ref it had before, and a standalone `Listbox` does exactly what it did.
   `CatalogPickerOption` takes an optional `ref`. Internal to the pickers, and not public API:
   `Button.tsx`'s `renderButtonElement`, the same `<button>` with no hook; `Listbox.tsx`'s
-  `PickerListbox`; and `CatalogPickerPanel`'s `agentLink`. The package's `exports` refuses
+  `PickerListbox`; `CatalogPickerPanel`'s `agentLink` and `agentOwner`; and
+  `ListboxOptionProps`' `checkRef`, which holds an option's check mark. The package's `exports` refuses
   `./src/pickerAgent.ts`, the pickers' internal link. A `Picker` option whose label is
   truly empty, such as `""`, whitespace, an empty fragment, or an `aria-hidden` icon alone,
   is a choice named with no text, as Chromium names it, open or closed, and its value is
@@ -38,8 +67,9 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   element renders under a selector in the composed tree, as the engine's own mark checks read.
   It is for a composite whose part sits outside its anchor, such as a portaled panel. Call it
   only from a descriptor callback. Until a bridge exists it returns `true`.
-  `readAgentName(element, { excluding })` takes a new option: an element strictly inside
-  `element`, in the composed tree, that the name never reads, nor anything under it, by any
+  `readAgentName(element)` keeps its 2.17 signature. New
+  `readAgentNameExcluding(element, excluding)` is `readAgentName` with `excluding`, an
+  element strictly inside `element`, in the composed tree, that the name never reads, nor anything under it, by any
   route: `element`'s content, including through a slot forwarded into another slot, an
   `aria-labelledby` target, or a `<label>`. None of its text is
   shown, counts as hidden, withholds a value that spells it, or is checked again at the end
@@ -56,9 +86,9 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   once in each read, before any other callback. A read cannot see a closed root that one of
   its own callbacks attaches; callbacks must not attach shadow roots. Only an HTML `<slot>`
   forwards. A
-  source is shown only when the browser laid it out, as layout says: an element needs a
-  client rect, of any size, and must pass `checkVisibility`, with offscreen
-  `content-visibility: auto` content skipped. A `<title>`, a `<desc>`, and a
+  source is shown only when the browser laid it out, as layout says: an element must pass
+  `checkVisibility`, with offscreen `content-visibility: auto` content skipped; under SVG,
+  and where `checkVisibility` is missing, it needs a client rect, of any size. A `<title>`, a `<desc>`, and a
   `display: contents` element are judged by the element they render under, and text by its
   parent and its own client rect. So an SVG `defs`, an undrawn `<switch>` branch, a closed
   `<details>` but its summary, and light-DOM text no slot renders give nothing, their own
@@ -68,10 +98,8 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   `content-visibility: hidden`), nothing is laid out, so only there the DOM decides, failing
   closed: anything under SVG, anything in a closed `<details>` but its summary, an element no
   slot renders, and text a custom element, or an element with a child named for a slot,
-  may render in no slot are hidden. **Behavior change:** in a DOM with no layout engine,
-  such as jsdom, every name read from the DOM is empty and `hasHiddenText` is `true`, in a
-  closed panel or an open one. An explicit descriptor label, such as `label: "Alpha"`, is
-  still published. A `content-visibility: auto` region that skips its content, offscreen,
+  may render in no slot are hidden (see **Breaking changes**). In a DOM with no layout
+  engine, every name read from the DOM is empty (see **Breaking changes**). A `content-visibility: auto` region that skips its content, offscreen,
   hides every source in it, as Chromium's accessibility tree does; one that lays out its
   content, onscreen or near it, shows it, as long as an element with a box that it renders
   can say so, through `checkVisibility`, as Chromium lays it out now. Text in a region that
@@ -79,13 +107,18 @@ The agent bridge reads `Picker` and `CatalogPicker` (phase 5c). Nothing acts yet
   Chromium shows it. **In a `content-visibility: auto` region, put the label inside an
   element, for example `<li style="content-visibility:auto"><span>Label</span></li>`. A
   region that holds only text has no element the bridge can ask, so its text is hidden.**
-  A frame in a region that skips it hides everything in the frame. Chromium can keep a stale
-  name from the frame's last layout there; the engine hides the name on purpose. The content walk keeps its own stack,
+  A frame in a region that skips it hides every name read from the DOM in the frame;
+  explicit descriptor labels and values are still published. Chromium can keep a stale name
+  from the frame's last layout there; the engine hides the name on purpose. The content walk keeps its own stack,
   so a page thousands of levels deep no longer exhausts the call stack; a branch more than
-  4,096 levels deep gives no text and makes the name hidden. New
+  4,096 levels deep gives no text, and the name counts as hidden, though visible text beside
+  that branch can still name the control. New type `AgentControlParts`, and new
   `readAgentControlParts(element)` gives the description and error a `Field` tracks for an
   element, for a component that registers its own entry for it; call it from the entry's
-  `getElement`; it throws outside an agent read. Inside a provider, `useNativeAgentControl`
-  around a child that registers its own entry tracks that child's element for its parts and
-  registers nothing. It holds only a DOM element: a custom child's imperative handle, of any
+  `getElement`; it throws outside an agent read. `useNativeAgentControl` takes a new
+  optional fifth argument, `hasParts`. Around a child it does not register, such as a
+  `Picker`, it returns the caller's `ref`, as in 2.17; only with `hasParts`, inside a
+  provider, it returns a ref callback that holds the child's element, so the description
+  and error tracked from it are the child's. `Field` passes `hasParts` when it has a
+  description or an error. It holds only a DOM element: a custom child's imperative handle, of any
   shape, reaches the caller's ref unchanged, with its cleanup.

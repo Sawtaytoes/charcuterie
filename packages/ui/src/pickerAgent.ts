@@ -7,6 +7,7 @@ import type {
 import {
   readAgentControlParts,
   readAgentMark,
+  readAgentNameExcluding,
 } from "@charcuterie/logic/agent/react"
 import type { Ref } from "react"
 
@@ -15,6 +16,22 @@ import {
   requireAgentPart,
   toRenderedChoice,
 } from "./agentNames.ts"
+
+/**
+ * A rendered member's name, without `check`, its selected option's
+ * check mark, when there is one. A member with no element throws, as
+ * `readElementName` does.
+ */
+const readMemberName = (
+  element: Element | null | undefined,
+  check: Element | undefined,
+) =>
+  check
+    ? readAgentNameExcluding(
+        requireAgentPart(element),
+        check,
+      )
+    : readElementName(element)
 
 /**
  * **Internal** to `Picker` and `CatalogPicker`: not part of the public
@@ -282,7 +299,7 @@ export const describePicker = ({
                 isDisabled: item.isDisabled,
                 // Without the check mark: `aria-hidden`, so Chromium
                 // leaves it out, and no hidden text of the option's.
-                name: readElementName(
+                name: readMemberName(
                   element,
                   link.elements.get("check"),
                 ),

@@ -70,6 +70,14 @@ export const callPanelPlace = (
 export const readName: (element: Element) => AgentName =
   readAgentName
 
+/**
+ * `readAgentName` passed straight to `map`, which also passes each
+ * index and the array: it takes the element alone.
+ */
+export const readNames = (
+  elements: readonly Element[],
+): AgentName[] => elements.map(readAgentName)
+
 export const isNameHidden = (element: Element): boolean => {
   const { hasHiddenText, text }: AgentName =
     readAgentName(element)

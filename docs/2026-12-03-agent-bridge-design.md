@@ -2085,8 +2085,9 @@ registers nothing.
      choice named `""`, not a read failure, and one marked hidden, by its text or as a whole,
      is left out. The selected option's check mark is master's `aria-hidden` text node,
      unchanged. The list tracks it in the link, and the read names each option through
-     `readAgentName`'s new `excluding` option, as Chromium leaves it out of the option's
-     name. The name never reads the excluded element, or anything under it, by any route:
+     the new `readAgentNameExcluding(element, excluding)`, as Chromium leaves it out of the
+     option's name. It was an `excluding` option of `readAgentName` until the final SemVer
+     audit. The name never reads the excluded element, or anything under it, by any route:
      the option's content, an `aria-labelledby` target, or a `<label>`. So none of its text
      is shown, counts as hidden, withholds a value, or is checked again. The fifth review
      found that a target in it was still read, since only the content walk skipped it; now
@@ -2260,7 +2261,9 @@ registers nothing.
    - **A `Field` around it lends its description and error.** A `Field` tracks its
      description and error for the element its ref reaches, here the trigger. Inside a
      provider, `useNativeAgentControl` around a child that registers its own entry now
-     tracks that element as a part host, with no entry of its own. The picker reads the
+     tracks that element as a part host, with no entry of its own, when its new optional
+     `hasParts` argument is `true`; `Field` passes it when it has a description or an error.
+     Without it, the hook returns the caller's ref, as in 2.17.0. The picker reads the
      parts with `readAgentControlParts(trigger)`, new in `@charcuterie/logic/agent/react`,
      from its `getElement`, and reports them as a `Field`'s own text control does: a secret
      entry reports only `hasError`. Before, the picker's entry had no description and no
@@ -2275,7 +2278,10 @@ registers nothing.
      detach, and a `null` handle attaches. Before the second review, a number handle crashed
      the page inside a provider; before the third, so did a throwing `nodeType`, and a `null`
      handle reached a callback ref twice and lost its cleanup.
-   - **`CatalogPicker`'s clear button is part of the picker.** While the panel searches, its
+   - **`CatalogPicker`'s clear button belongs to the picker's entry.** (Superseded in the
+     final SemVer audit: the button registers again, as in 4.33.0, inside an owned place
+     with no name whose owner is the picker's entry, so a hidden or read-denied picker takes
+     it along. What follows is the first design.) While the panel searches, its
      "Clear search" button used to register as a `button` entry of its own, even when
      `canRead` denied the picker or the trigger was under `data-agent-hidden`. The panel now
      draws the same button with `renderButtonElement`, which registers nothing, in place of
@@ -2492,7 +2498,28 @@ registers nothing.
      released order again. The test of a closed root that `getChoices` attaches now
      checks the documented limit: the read that attaches it names the option without it,
      and the next read uses it. The test of a document change that the second call made
-     is gone. No other test depended on the second call. The test of a window with no layout fails against `ab71d62`; the test of a
+     is gone. No other test depended on the second call. A SemVer audit against
+     `logic-v2.17.0` and `ui-v4.33.0` then found five breaking changes. Two stay, so both
+     packages take a major: text alone in a `content-visibility: auto` region is hidden
+     onscreen too, and under a closed panel the DOM fallback hides SVG text and text in a
+     custom element that may render in no slot. The changeset lists them, and the empty
+     names in a DOM with no layout, under **Breaking changes**, with how to migrate. Three
+     are undone. `readAgentName` and `readElementName` take one argument again, as
+     `elements.map(readAgentName)` needs, and the excluding read is the new
+     `readAgentNameExcluding(element, excluding)`; `phase4Consumer.tsx` maps
+     `readAgentName` over elements, and `phase5cConsumer.tsx` pins both signatures.
+     `useNativeAgentControl` returns the caller's ref around a child it does not register,
+     as in 2.17.0, unless its new optional `hasParts` is `true`; `Field` passes it when it
+     has a description or an error, the only parts `readAgentControlParts` reads.
+     `phase5bConsumer.tsx` pins the widened signature. `CatalogPicker`'s "Clear search"
+     button registers again, as in 4.33.0. It sits in an `AgentOwnedPlaceScope` with no
+     name, owned by the picker's entry, so the entry has no place, and a hidden or
+     read-denied picker takes it along. While a hidden picker searches, its hidden button's
+     name joins the hidden phrases, so a visible "Clear search" elsewhere is named with no
+     text. `useAgentControl.browser.test.ts` checks that the hook returns the caller's
+     object ref, callback ref, or `undefined` around a child with no parts, inside a
+     provider; `CatalogPicker.agent.test.tsx` checks the button's entry while the picker
+     searches. Both fail against `f5b6c7b`. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps

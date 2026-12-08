@@ -465,6 +465,13 @@ const bridge = createAgentBridge(registry)
   now or read differently twice, throws the read away. The computation ships with the
   engine and is installed by `createAgentBridge`, so until a bridge exists the text is
   `""` and counts as hidden, and a page with no bridge does not pay for it.
+- **`readAgentNameExcluding(element, excluding)`** is `readAgentName`, with
+  `excluding`, an element strictly inside `element` in the composed tree, left out of
+  the name whole: none of its text is shown, none counts as hidden, and an
+  `aria-labelledby` target or `<label>` that is it or under it is dropped. It is for a
+  component's own decoration that Chromium leaves out of the name too, such as a
+  selected option's `aria-hidden` check mark. Any other `excluding` excludes nothing.
+  Call it only from a descriptor callback, as `readAgentName`.
 - **`readAgentMark(element, selectors)`** says whether `element`, or an element it
   renders under in the composed tree, matches `selectors`, as the engine's own mark
   checks read: across shadow roots, through slots, and up through a same-origin frame.

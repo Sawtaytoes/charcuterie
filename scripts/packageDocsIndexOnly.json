@@ -159,6 +159,7 @@
     "readAgentControlParts",
     "readAgentMark",
     "readAgentName",
+    "readAgentNameExcluding",
     "renderChartSvg",
     "requireAgentElement",
     "selectActiveIndex",
