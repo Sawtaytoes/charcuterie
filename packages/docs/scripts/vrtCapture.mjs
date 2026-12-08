@@ -333,8 +333,13 @@ const closeBrowser = () => {
   return browserClosing
 }
 
-// How long a stopped run may take to settle before the process exits anyway.
+// How long a stopped run may take to settle before the process exits anyway,
+// and how long that exit then waits for its own message to be written.
 const STOP_DEADLINE_MS = 60_000
+const EXIT_FLUSH_MS = 5_000
+
+// The error that stopped the run, once it has been reported.
+let stoppedWith
 
 // The moment the run stops: report the error and fail the job first, then
 // close the browser, which ends the shots still in flight. A shot on
@@ -342,24 +347,32 @@ const STOP_DEADLINE_MS = 60_000
 // without the close the run would never settle. And if the close itself
 // fails or hangs, the deadline still ends the process with code 1.
 const stopRun = (error) => {
+  stoppedWith = error
   console.error(
     `[vrt] stopping: ${error instanceof Error ? error.message : error}`,
   )
   process.exitCode = 1
 
   setTimeout(() => {
-    console.error(
-      `[vrt] the run did not settle within ${STOP_DEADLINE_MS / 1000} s of stopping; exiting.`,
+    // Exit once the message is written, or after EXIT_FLUSH_MS if stderr
+    // cannot take it, so a stuck reader cannot hold the job either.
+    const exit = () => process.exit(1)
+
+    setTimeout(exit, EXIT_FLUSH_MS)
+    process.stderr.write(
+      `[vrt] the run did not settle within ${STOP_DEADLINE_MS / 1000} s of stopping; exiting.\n`,
+      exit,
     )
-    process.exit(1)
   }, STOP_DEADLINE_MS).unref()
 
   return closeBrowser()
 }
 
 // A screenshot over the budget stops the run rather than failing one shot:
-// it is the one error that says the runner itself is at risk.
-const { failures, pagesOpened } = await drainShots({
+// it is the one error that says the runner itself is at risk. The stopping
+// error was already reported by `stopRun`, with exit code 1, so it is not
+// rethrown to be printed a second time.
+const result = await drainShots({
   capture,
   isRunStoppingError: (error) =>
     error instanceof ScreenshotBudgetError,
@@ -371,27 +384,43 @@ const { failures, pagesOpened } = await drainShots({
   shots,
   shotsPerPage: SHOTS_PER_PAGE,
   workerCount: contexts.length,
-}).finally(async () => {
-  await closeBrowser()
-  server.close()
 })
+  .finally(async () => {
+    await closeBrowser()
+    server.close()
+  })
+  .catch((error) => {
+    if (
+      stoppedWith !== undefined &&
+      error === stoppedWith
+    ) {
+      return null
+    }
 
-console.log(
-  `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${OUT_DIR} with ${pagesOpened} page(s)`,
-)
+    throw error
+  })
 
-if (largestCapture) {
-  const { fileName, height, pixels, width } = largestCapture
+if (result != null) {
+  const { failures, pagesOpened } = result
+
   console.log(
-    `[vrt] largest capture: ${fileName} (${width} × ${height}, ${pixels} pixels)`,
+    `[vrt] wrote ${shots.length - failures.length}/${shots.length} shots to ${OUT_DIR} with ${pagesOpened} page(s)`,
   )
-}
 
-if (failures.length > 0) {
-  // A story that never rendered is a capture bug, not a visual diff —
-  // fail loudly so a broken build can't masquerade as "no changes".
-  console.error(
-    `[vrt] ${failures.length} shot(s) failed to render`,
-  )
-  process.exitCode = 1
+  if (largestCapture) {
+    const { fileName, height, pixels, width } =
+      largestCapture
+    console.log(
+      `[vrt] largest capture: ${fileName} (${width} × ${height}, ${pixels} pixels)`,
+    )
+  }
+
+  if (failures.length > 0) {
+    // A story that never rendered is a capture bug, not a visual diff —
+    // fail loudly so a broken build can't masquerade as "no changes".
+    console.error(
+      `[vrt] ${failures.length} shot(s) failed to render`,
+    )
+    process.exitCode = 1
+  }
 }
