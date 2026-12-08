@@ -333,11 +333,32 @@ const closeBrowser = () => {
   return browserClosing
 }
 
+// How long a stopped run may take to settle before the process exits anyway.
+const STOP_DEADLINE_MS = 60_000
+
+// The moment the run stops: report the error and fail the job first, then
+// close the browser, which ends the shots still in flight. A shot on
+// another page can wait on `document.fonts.ready` with no timeout, so
+// without the close the run would never settle. And if the close itself
+// fails or hangs, the deadline still ends the process with code 1.
+const stopRun = (error) => {
+  console.error(
+    `[vrt] stopping: ${error instanceof Error ? error.message : error}`,
+  )
+  process.exitCode = 1
+
+  setTimeout(() => {
+    console.error(
+      `[vrt] the run did not settle within ${STOP_DEADLINE_MS / 1000} s of stopping; exiting.`,
+    )
+    process.exit(1)
+  }, STOP_DEADLINE_MS).unref()
+
+  return closeBrowser()
+}
+
 // A screenshot over the budget stops the run rather than failing one shot:
-// it is the one error that says the runner itself is at risk. The browser
-// closes the moment the run stops, because a shot still in flight on
-// another page can wait on `document.fonts.ready` with no timeout, and the
-// error would never be reported.
+// it is the one error that says the runner itself is at risk.
 const { failures, pagesOpened } = await drainShots({
   capture,
   isRunStoppingError: (error) =>
@@ -345,7 +366,7 @@ const { failures, pagesOpened } = await drainShots({
   onFailure: ({ fileName, message }) => {
     console.warn(`[vrt] FAILED ${fileName}: ${message}`)
   },
-  onStop: closeBrowser,
+  onStop: stopRun,
   openPage,
   shots,
   shotsPerPage: SHOTS_PER_PAGE,

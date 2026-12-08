@@ -139,7 +139,7 @@ const closeWithin = async (lease, timeoutMs) =>
  *   let go: its renderer is gone.
  *
  * By default, the other workers then finish the shot they are on and
- * claim no more. Each worker closes its page, waiting at most
+ * claim no more. Each worker attempts to close its page, waiting at most
  * `closeTimeoutMs`, and the run rejects with the error that stopped it,
  * not a later one. No shot is claimed and left unshot, and the pool never
  * tears the browser down under a worker that is still shooting.
@@ -305,6 +305,8 @@ export const drainShots = async ({
           .catch(() => {})
       }
     } finally {
+      // Best effort: a page that will not close after its last shot fails
+      // no shot, because those shots are already written.
       if (lease != null) {
         await closeWithin(lease, closeTimeoutMs)
       }
