@@ -1,7 +1,7 @@
-import { useLatestRef } from "@charcuterie/logic"
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react"
@@ -354,8 +354,18 @@ export const useBoardDrag = ({
    * render that started it, and a row removed mid-drag re-renders the
    * host, so a handler captured at grab would commit against the
    * host's old items.
+   *
+   * Refreshed in a layout effect, not `useLatestRef`'s passive one:
+   * the dragged item's index is corrected by a `MutationObserver`
+   * callback right after the host's commit, and a release before a
+   * passive effect ran would pair the new index with the handler of
+   * the old items.
    */
-  const onDropRef = useLatestRef(onDrop)
+  const onDropRef = useRef(onDrop)
+
+  useLayoutEffect(() => {
+    onDropRef.current = onDrop
+  })
 
   const [drag, setDrag] = useState<BoardDragState | null>(
     null,
@@ -731,7 +741,6 @@ export const useBoardDrag = ({
       itemSelector,
       locateItem,
       moveTo,
-      onDropRef,
       setDragState,
       takeSnapshot,
     ],

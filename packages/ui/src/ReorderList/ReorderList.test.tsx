@@ -682,6 +682,37 @@ test("a drag started while an earlier dragged row is still leaving is not ended 
 test("a drag abandoned with Escape leaves nothing watching the list", async () => {
   const list = mountLiveList({ exitMs: 50, slideMs: 50 })
 
+  // Each observer that started watching inside the list and has not
+  // disconnected. A drag order alone cannot show a leak: a leaked
+  // watcher does nothing visible until it is handed another drag.
+  const watching = new Set<MutationObserver>()
+
+  const { disconnect, observe } = MutationObserver.prototype
+
+  const observeSpy = vi
+    .spyOn(MutationObserver.prototype, "observe")
+    .mockImplementation(function observeAndCount(
+      this: MutationObserver,
+      target,
+      options,
+    ) {
+      if (list.host.contains(target)) {
+        watching.add(this)
+      }
+
+      observe.call(this, target, options)
+    })
+
+  const disconnectSpy = vi
+    .spyOn(MutationObserver.prototype, "disconnect")
+    .mockImplementation(function disconnectAndCount(
+      this: MutationObserver,
+    ) {
+      watching.delete(this)
+
+      disconnect.call(this)
+    })
+
   try {
     const user = userEvent.setup()
 
@@ -709,6 +740,8 @@ test("a drag abandoned with Escape leaves nothing watching the list", async () =
       "e",
     ])
 
+    expect(watching.size).toBe(0)
+
     const nextGrip = list.getGrip("d")
 
     const nextStart = nextGrip.getBoundingClientRect()
@@ -732,7 +765,13 @@ test("a drag abandoned with Escape leaves nothing watching the list", async () =
     ])
 
     expect(list.getOrder()).toEqual(["d", "b", "c", "e"])
+
+    expect(watching.size).toBe(0)
   } finally {
+    observeSpy.mockRestore()
+
+    disconnectSpy.mockRestore()
+
     list.cleanup()
   }
 })
