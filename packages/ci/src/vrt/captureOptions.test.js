@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  DEFAULT_SHOTS_PER_PAGE,
   isStoryIdMatch,
   parseCaptureArguments,
   parseConcurrency,
+  parseShotsPerPage,
   parseStorybookSource,
   parseStorybookSources,
   parseViewport,
@@ -118,6 +120,36 @@ describe("parseConcurrency", () => {
     expect(parseConcurrency("2")).toBe(2)
     expect(() => parseConcurrency("0")).toThrow()
     expect(() => parseConcurrency("1.5")).toThrow()
+  })
+})
+
+describe("parseShotsPerPage", () => {
+  it("defaults to a fresh page every DEFAULT_SHOTS_PER_PAGE shots", () => {
+    expect(parseShotsPerPage(undefined)).toBe(
+      DEFAULT_SHOTS_PER_PAGE,
+    )
+    expect(parseShotsPerPage(" ")).toBe(
+      DEFAULT_SHOTS_PER_PAGE,
+    )
+    expect(DEFAULT_SHOTS_PER_PAGE).toBeGreaterThan(0)
+  })
+
+  it("reads a whole number, and 0 as one page for the whole run", () => {
+    expect(parseShotsPerPage("25")).toBe(25)
+    expect(parseShotsPerPage(10)).toBe(10)
+    expect(parseShotsPerPage("0")).toBe(0)
+  })
+
+  it("refuses a negative or fractional count", () => {
+    expect(() => parseShotsPerPage("-1")).toThrow(
+      /not a whole number/,
+    )
+    expect(() => parseShotsPerPage("2.5")).toThrow(
+      /not a whole number/,
+    )
+    expect(() => parseShotsPerPage("many")).toThrow(
+      /not a whole number/,
+    )
   })
 })
 
@@ -319,12 +351,14 @@ describe("parseCaptureArguments", () => {
         "1280x900",
         "--out",
         "shots",
+        "--shots-per-page=20",
       ],
       {},
     )
 
     expect(options).toMatchObject({
       actualDir: "shots",
+      shotsPerPage: 20,
       schemeGlobal: "scheme",
       schemes: ["dark", "light"],
       sources: [
@@ -345,6 +379,7 @@ describe("parseCaptureArguments", () => {
       VRT_SCHEME_ATTRIBUTE: "data-scheme",
       VRT_SCHEME_GLOBAL: "scheme",
       VRT_SCHEMES: "dark light",
+      VRT_SHOTS_PER_PAGE: "0",
       VRT_STORYBOOK_STATIC_DIRS:
         "\n  web=packages/web/storybook-static\n  server=packages/server/storybook-static\n",
     })
@@ -355,6 +390,7 @@ describe("parseCaptureArguments", () => {
       exclude: ["flaky"],
       schemeAttribute: "data-scheme",
       schemes: ["dark", "light"],
+      shotsPerPage: 0,
     })
     expect(
       options.sources.map((source) => source.prefix),
@@ -370,6 +406,9 @@ describe("parseCaptureArguments", () => {
     expect(options.actualDir).toBe(".vrt-actual")
     expect(options.schemes).toEqual([null])
     expect(options.schemeGlobal).toBeNull()
+    expect(options.shotsPerPage).toBe(
+      DEFAULT_SHOTS_PER_PAGE,
+    )
     expect(options.viewport).toEqual({
       height: 800,
       width: 1280,
