@@ -105,6 +105,36 @@ const isTextEntry = (element: HTMLElement): boolean =>
     !KEYLESS_INPUT_TYPES.has(element.type))
 
 /**
+ * Whether `element` is an overlay panel that is still open: in the
+ * page, and not leaving.
+ */
+const isOpenPanel = (element: HTMLElement): boolean =>
+  element.isConnected &&
+  element.hasAttribute("data-overlay-panel") &&
+  element.closest("[data-overlay-exiting]") === null
+
+/**
+ * The overlay panel the user is working in, other than `panel`: the
+ * open panel that is not `inert`. Under an `OverlayStackProvider`
+ * only the top of the stack is not `inert`, and a panel that is
+ * opening is not on the stack yet, so this is the panel it is about
+ * to cover. `null` when no other panel is open.
+ */
+export const findLivePanel = (
+  panel: HTMLElement | null,
+): HTMLElement | null =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      "[data-overlay-panel]:not([inert])",
+    ),
+  ]
+    .filter(
+      (element) =>
+        element !== panel && isOpenPanel(element),
+    )
+    .at(-1) ?? null
+
+/**
  * Where a closing panel sends focus: the element that opened it if
  * that still can take focus; otherwise, if there was an opener, the
  * most recently focused element that can and is not a text field.
@@ -114,22 +144,49 @@ const isTextEntry = (element: HTMLElement): boolean =>
  * opener that has gone, not for a panel that never had one: sending
  * focus to a field the user left minutes ago would open the keyboard
  * on a phone.
+ *
+ * ### A panel opened over another panel
+ *
+ * `covered` is the panel that was live when this one opened. If it is
+ * still open, it is where the user goes back to, so the target must
+ * be inside it: the opener if it is in there, then the history inside
+ * it, and last the panel itself, which floating-ui turns into the
+ * panel's first tabbable element. Focus never goes out to the page
+ * behind the stack, even when the opener has gone, such as a confirm
+ * that deleted the row whose button opened it.
+ *
+ * The covered panel is turned back on without running its own initial
+ * focus (`OverlayPanel`), so nothing else would bring focus back into
+ * it.
  */
 export const findReturnFocusTarget = ({
+  covered,
   opener,
   panel,
 }: {
+  covered: HTMLElement | null
   opener: HTMLElement | null
   panel: HTMLElement | null
 }): HTMLElement | null => {
+  const container =
+    covered !== null && isOpenPanel(covered)
+      ? covered
+      : null
+
+  const isInContainer = (element: HTMLElement) =>
+    container === null || container.contains(element)
+
   if (
     opener === null ||
     opener === opener.ownerDocument.body
   ) {
-    return null
+    return container
   }
 
-  if (isReturnable(opener, panel)) {
+  if (
+    isReturnable(opener, panel) &&
+    isInContainer(opener)
+  ) {
     return opener
   }
 
@@ -142,11 +199,12 @@ export const findReturnFocusTarget = ({
 
     if (
       isReturnable(element, panel) &&
-      !isTextEntry(element)
+      !isTextEntry(element) &&
+      isInContainer(element)
     ) {
       return element
     }
   }
 
-  return null
+  return container
 }

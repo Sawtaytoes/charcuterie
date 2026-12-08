@@ -29,7 +29,10 @@ import {
   AnchoredOverlayScopeContext,
   useAnchoredOverlayScope,
 } from "./AnchoredOverlayScope.ts"
-import { findReturnFocusTarget } from "./focusHistory.ts"
+import {
+  findLivePanel,
+  findReturnFocusTarget,
+} from "./focusHistory.ts"
 import { lockScrollBehind } from "./lockScrollBehind.ts"
 import { useOverlayStack } from "./OverlayStack.tsx"
 import { SharedBackdrop } from "./SharedBackdrop.tsx"
@@ -80,6 +83,20 @@ import { SharedBackdrop } from "./SharedBackdrop.tsx"
  * `inert`, `aria-hidden`, and click-through. Under reduced motion and
  * in the automated suites the exit has no length, so it is removed in
  * the same commit exactly as before.
+ *
+ * ### Covering and uncovering keep focus where the user is
+ *
+ * A panel covered by another stays open, but its focus manager is
+ * turned off. floating-ui treats turning off as closing, so this
+ * panel's `returnFocus` answers `null` while it is covered, or focus
+ * would go out to this panel's opener on the page for a moment before
+ * the covering panel takes it.
+ *
+ * When the covering panel closes, it returns focus into this one
+ * (`findReturnFocusTarget`), and this panel's manager is turned back
+ * on with `initialFocus` of `-1`. Without that, the manager runs its
+ * initial focus again a frame later and moves focus from the button
+ * that opened the covering panel to this panel's first button.
  */
 export type OverlayPanelProps = {
   "aria-label"?: string
@@ -153,6 +170,10 @@ export const OverlayPanel = ({
   // that in a microtask.
   const openerRef = useRef<HTMLElement | null>(null)
 
+  // The panel this one opened over, if any: the one focus goes back
+  // into when this one closes.
+  const coveredPanelRef = useRef<HTMLElement | null>(null)
+
   const panelElementRef = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
@@ -164,23 +185,48 @@ export const OverlayPanel = ({
 
     openerRef.current =
       focused instanceof HTMLElement ? focused : null
+
+    // Read before this panel joins the stack, which happens in a
+    // layout effect below and so after this one: the panel under it
+    // is still the live one.
+    coveredPanelRef.current = findLivePanel(
+      panelElementRef.current,
+    )
   }, [isVisible])
 
   useLayoutEffect(() => {
     if (!isMounted) {
       openerRef.current = null
+
+      coveredPanelRef.current = null
     }
   }, [isMounted])
 
-  // The manager reads `returnFocus.current` as the panel closes, so a
+  // The manager reads `returnFocus.current` as it is turned off, so a
   // getter decides then, with the page as it is at that moment, rather
   // than in an earlier render.
+  //
+  // ⚠️ It is also turned off when another panel covers this one, and
+  // then this panel has not closed: the getter answers `null`, and
+  // focus stays put until the covering panel takes it. It reads
+  // `data-overlay-covered` from the panel element, not a ref written
+  // in an effect. The manager reads the getter in its layout-effect
+  // cleanup, which React runs after it has written the panel's new
+  // attributes and before any layout effect of this component, so an
+  // effect-written ref still holds the previous render's answer.
   const returnFocus = useMemo(
     () => ({
       get current() {
+        const panel = panelElementRef.current
+
+        if (panel?.hasAttribute("data-overlay-covered")) {
+          return null
+        }
+
         return findReturnFocusTarget({
+          covered: coveredPanelRef.current,
           opener: openerRef.current,
-          panel: panelElementRef.current,
+          panel,
         })
       },
     }),
@@ -255,6 +301,28 @@ export const OverlayPanel = ({
    */
   const registeredIndex = stack.orderedIds.indexOf(id)
 
+  // On the stack, still open, and not the top: another panel covers
+  // it. A panel that has just opened and is not on the stack yet is not
+  // covered, so this stays `false` until it has been the top once.
+  const isCovered =
+    isVisible && registeredIndex >= 0 && !isTop
+
+  // Whether this panel has been covered since it opened. When the
+  // covering panel closes, focus goes back to the button that opened
+  // it, and this panel must not run its initial focus again. A
+  // render-phase update, like `lastStackIndex` below, so the render
+  // that turns the manager back on already has it.
+  const [hasBeenCovered, setHasBeenCovered] =
+    useState(false)
+
+  if (isCovered && !hasBeenCovered) {
+    setHasBeenCovered(true)
+  }
+
+  if (!isVisible && hasBeenCovered) {
+    setHasBeenCovered(false)
+  }
+
   // A closing panel has already left the stack, so its own index is
   // gone. It keeps the layer it had, or the panel it is leaving would
   // be drawn under the one it was covering for the length of its exit.
@@ -282,7 +350,14 @@ export const OverlayPanel = ({
     panelElementRef,
   ])
 
-  useEffect(() => {
+  // A layout effect, so the stack's update renders before any focus
+  // moves. A closing panel returns focus in a microtask, often to a
+  // button in the panel under it, and that panel must already be off
+  // `inert` by then. From a passive effect that held only for a close
+  // from a key or a click, which React renders at once; a close from a
+  // timer or a finished request left the panel under it `inert` when
+  // focus arrived, and focus was lost.
+  useLayoutEffect(() => {
     if (!isVisible) {
       return
     }
@@ -360,8 +435,13 @@ export const OverlayPanel = ({
             context={context}
             // `undefined` keeps the manager's own default (the first
             // tabbable), so nothing changes for a panel that does not
-            // ask.
-            initialFocus={initialFocus ?? undefined}
+            // ask. `-1` skips it when the panel is turned back on after
+            // being covered: focus is already back where it was.
+            initialFocus={
+              hasBeenCovered
+                ? -1
+                : (initialFocus ?? undefined)
+            }
             // Only the top traps focus; a lower panel is `inert`
             // anyway, and two live traps fight over one caret.
             disabled={!isTop}
@@ -389,6 +469,10 @@ export const OverlayPanel = ({
               // does not send focus into another that is leaving, and
               // an `inert` overlay panel, unlike other `inert` content,
               // can still receive it once it is turned back on.
+              // Read by this panel's own `returnFocus`; see there.
+              data-overlay-covered={
+                isCovered ? "" : undefined
+              }
               data-overlay-exiting={
                 isExiting ? "" : undefined
               }
