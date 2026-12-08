@@ -4,7 +4,7 @@
 **Date:** 2026-11-17
 **Type:** Package / security
 **Supersedes:** —
-**Superseded by:** —
+**Superseded by:** in part, point 5 for Mail Sifter only, by Mail Sifter's record `2026-12-08-the-repo-names-no-household-host-and-the-email-viewer-is-a-committed-archive.md`: Mail Sifter installs the release archive from a copy committed in its own `vendor/` folder, not by URL. Other consumers still pin the archive by URL.
 
 ## Decision
 
