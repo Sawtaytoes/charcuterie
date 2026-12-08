@@ -7,8 +7,15 @@ on:
     types: [completed]
   # Publishing is idempotent (a package publishes only when no `<pkg>-v<version>`
   # tag exists yet), so a manual re-run is safe and is how a half-failed release
-  # is retried without an empty commit.
+  # is retried without an empty commit. Give it the release merge's SHA: master's
+  # head may already hold later commits, which would ship under the release's
+  # changelog.
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "The release merge to publish (a commit on master). Empty means the run's branch head."
+        required: false
+        default: ""
 
 # Turborepo sends anonymous usage telemetry to Vercel unless one of these is set.
 # Keep both on every workflow that runs `pnpm build` (decision:
@@ -19,7 +26,11 @@ env:
 
 jobs:
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # `branches: [master]` on `workflow_run` matches the HEAD branch of the CI
+    # run, so a fork's pull request from its own `master` would match it too.
+    # Only a green push to this repository's master may publish; the job
+    # builds the commit it names, so a fork's commit must never get here.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'master' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,13 +41,25 @@ jobs:
       # the deploy starts, so a merge that lands during CI is published under
       # the version the earlier commit named: `ui-v5.0.1` was tagged on the
       # commit after the #485 version merge, and 5.0.1 shipped a change its
-      # CHANGELOG lists under 5.0.2. A manual run has no tested commit and
-      # builds the branch it was started on. Depth 2 gives the guard below
-      # the parent commit.
+      # CHANGELOG lists under 5.0.2. A manual run builds its `sha` input, or
+      # the head of the branch it was started on. Depth 2 gives the guard
+      # below the parent commit.
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 2
+      # Nothing that is not on master is built here, whichever path chose it.
+      - name: Confirm the commit is on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${sha}...master" --jq .status)"
+          case "$status" in
+            ahead|identical) echo "${sha} is on master." ;;
+            *) echo "::error::${sha} is not on master (compare status: ${status}). Refusing to publish."; exit 1 ;;
+          esac
       - uses: actions/setup-node@v6
         with:
           node-version: 26
@@ -109,7 +132,7 @@ jobs:
               parent_json="$(git show "HEAD^:${dir}/package.json" 2>/dev/null || true)"
               parent_version="$(PARENT_JSON="$parent_json" node -p 'try { JSON.parse(process.env.PARENT_JSON).version } catch { "" }')"
               if [ "$parent_version" = "$version" ]; then
-                echo "· ${name}@${version} was not set by this commit — skipping; its version merge publishes it."
+                echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, re-run the release merge's CI, or run this workflow by hand with the release merge's SHA."
                 continue
               fi
             fi
