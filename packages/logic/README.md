@@ -447,7 +447,12 @@ const bridge = createAgentBridge(registry)
   under it has a hidden name. A computed `visibility` other than `visible` always hides a
   source, an SVG `visibility` attribute and an `<iframe>`'s own `visibility` included, so **a custom panel that closes with
   `visibility: hidden` has its DOM-derived names withheld until it opens. Close a
-  custom panel with `hidden` instead.** A control that is not in the document, sits in
+  custom panel with `hidden` instead.** Text in a `content-visibility: auto` region shows
+  only while the browser lays out the region's content, which an element with a box in
+  the region says through `checkVisibility`. **In a `content-visibility: auto` region,
+  put the label inside an element, for example
+  `<li style="content-visibility:auto"><span>Label</span></li>`. A region that holds
+  only text has no element the bridge can ask, so its text is hidden.** A control that is not in the document, sits in
   a removed frame, does not render, or sits under `data-agent-hidden`, has a hidden name, whatever names it
   from outside, and its entry is left out. This is stricter than accessible-name
   rules, which let an `aria-labelledby` target name a control while hidden. It

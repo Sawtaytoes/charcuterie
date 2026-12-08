@@ -7,7 +7,6 @@
  * without pulling in `snapshot` or `query`.
  */
 
-import { readRegionStateVersion } from "./regionStates.ts"
 import type { AgentElement } from "./types.ts"
 
 /** Closed shadow roots a component named, so their slots can be found. */
@@ -205,8 +204,6 @@ type PageLog = {
   memo: WeakMap<object, Map<string, unknown>>
   /** The closed roots the read's regions name, resolved once. */
   roots: readonly ShadowRoot[]
-  /** Region states recorded before the read, to compare at its end. */
-  regionStateVersion: number
 }
 
 /** What the running read sampled; `null` outside a read. */
@@ -579,7 +576,6 @@ export const watchPage = <Value>(
     memo: new WeakMap(),
     others: new Map(),
     partSink: null,
-    regionStateVersion: readRegionStateVersion(),
     roots: [],
   }
 
@@ -597,13 +593,8 @@ export const watchPage = <Value>(
     // changes in the document makes the read run again.
     const hasSampleChanged = getHasSampleChanged(current)
 
-    // A region state recorded during the read, which can be one the
-    // read saw before and after, counts as a change too.
     const hasPageChanged =
-      (takeChanges?.() ?? false) ||
-      hasSampleChanged ||
-      readRegionStateVersion() !==
-        current.regionStateVersion
+      (takeChanges?.() ?? false) || hasSampleChanged
 
     return { hasPageChanged, value }
   } finally {

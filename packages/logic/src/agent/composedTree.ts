@@ -31,10 +31,6 @@ import {
   samplePage,
 } from "./marks.ts"
 import { installMarkReader } from "./nameReader.ts"
-import {
-  listenToRegionStates,
-  readRegionSkipped,
-} from "./regionStates.ts"
 
 export type { ShadowRoots }
 
@@ -217,16 +213,10 @@ const getComposedParent = (
   }
 
   if (parent.nodeType === DOCUMENT_FRAGMENT_NODE) {
-    // Each root a node renders through holds the regions above it,
-    // whose states only a listener in that root hears.
-    listenToRegionStates(parent as ShadowRoot)
-
     return (parent as ShadowRoot).host ?? null
   }
 
   if (parent.nodeType === DOCUMENT_NODE) {
-    listenToRegionStates(parent as Document)
-
     const view = (parent as Document).defaultView
 
     // A document with no window, such as a removed frame's, shows
@@ -428,7 +418,9 @@ const getIsDrawnIn = (child: Node, parent: Element) => {
 
   return (
     readStyle(parent).contentVisibility !== "auto" ||
-    !getIsSkipping(parent)
+    !readOncePerRead(parent, "skipping", () =>
+      getIsSkipping(parent),
+    )
   )
 }
 
@@ -438,42 +430,42 @@ const getIsDrawnIn = (child: Node, parent: Element) => {
  * box, through `display: contents` elements, slots, and open roots,
  * answers: it passes `checkVisibility`, and fails it once skipped
  * content counts. The search stops at that element, so a nested
- * region, which skips on its own, is never entered. A region that
- * renders no such element, such as one holding text alone, is drawn
- * only when Chromium last said it does not skip (see
- * `regionStates.ts`); with no word from Chromium, it skips. Asked once
- * for each region in a read.
+ * region, which skips on its own, is never entered. A region with no
+ * element with a box in it cannot be asked, so it counts as skipping,
+ * and its text is hidden even where Chromium draws it: neither layout
+ * nor Chromium's `contentvisibilityautostatechange`, which can arrive
+ * late or not at all, says so exactly. A consumer puts such a label in
+ * an element: `<li style="content-visibility: auto"><span>Label</span></li>`.
  */
-const getIsSkipping = (region: Element): boolean =>
-  readOncePerRead(region, "skipping", () => {
-    const pending = getRenderedChildren(region).reverse()
+const getIsSkipping = (region: Element) => {
+  const pending = getRenderedChildren(region).reverse()
 
-    for (
-      let element = pending.pop();
-      element !== undefined;
-      element = pending.pop()
-    ) {
-      if (typeof element.checkVisibility !== "function") {
-        return true
-      }
-
-      if (element.checkVisibility()) {
-        return !element.checkVisibility({
-          contentVisibilityAuto: true,
-        })
-      }
-
-      // Only a `display: contents` element, which has no box,
-      // holds one below it.
-      if (readStyle(element).display === "contents") {
-        pending.push(
-          ...getRenderedChildren(element).reverse(),
-        )
-      }
+  for (
+    let element = pending.pop();
+    element !== undefined;
+    element = pending.pop()
+  ) {
+    if (typeof element.checkVisibility !== "function") {
+      break
     }
 
-    return readRegionSkipped(region) !== false
-  })
+    if (element.checkVisibility()) {
+      return !element.checkVisibility({
+        contentVisibilityAuto: true,
+      })
+    }
+
+    // Only a `display: contents` element, which has no box,
+    // holds one below it.
+    if (readStyle(element).display === "contents") {
+      pending.push(
+        ...getRenderedChildren(element).reverse(),
+      )
+    }
+  }
+
+  return true
+}
 
 /**
  * The elements `element` renders, as far as can be seen: an open
@@ -998,15 +990,8 @@ const getIsComposedHidden = (
   }
 }
 
-/**
- * Makes mark checks follow the composed tree, and listens to the
- * document's region states from the bridge's start. Idempotent.
- */
+/** Makes mark checks follow the composed tree. Idempotent. */
 export const installComposedTree = () => {
-  if (typeof document !== "undefined") {
-    listenToRegionStates(document)
-  }
-
   // Logged with the page's marks, so a mark a later callback in the
   // read sets, such as `inert` on a host inside a shadow root, which
   // the document's observer cannot see, throws the read away.

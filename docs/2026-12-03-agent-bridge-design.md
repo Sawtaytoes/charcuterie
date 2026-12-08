@@ -2211,28 +2211,22 @@ registers nothing.
      onscreen `<li style="content-visibility: auto">Label</li>`, a common long list, and a
      check that the region was strictly onscreen after every clip above it missed cases the
      fifteenth review found: a scroll during a read, which layout sees at once and Chromium
-     draws frames later; a mirrored frame; and `::details-content` as the clip. So the
-     engine no longer guesses from geometry: Chromium reports each region's state through
-     `contentvisibilityautostatechange`, with `skipped`, and a region with no element to ask
-     follows the state Chromium last gave it, kept for each region; with none, it skips.
-     Checked in Chromium: the event fires after a rendering update, in the frame in which
-     `checkVisibility` on an element in the region changes, each time the region starts or
-     stops skipping, and once for its first state, skipped or not, when it is inserted or
-     first gets `content-visibility: auto`; it fires nothing when the region is removed, or
-     when a reinsertion or a change of the property leaves its state as it was, so the last
-     state kept stays right. It is not composed, so a listener on the document never hears
-     a region in a shadow root. The bridge listens from its start in its document, and the
-     engine in every document and shadow root a composed chain climbs through, the first
-     time it does, which takes in every root that holds a region above a name source. Only
-     the browser's own events count: page code can dispatch one with any `skipped` during a
-     read. A state recorded during a read makes the read run again. The listeners are
-     never removed: the bridge has no end. A region that settled before its document or
-     root was listened to, and has not changed since, has no state, and its text stays
-     hidden until Chromium next changes it; the provider mounts before its lists, so this
-     is rare. Chromium's accessibility tree keeps the name it read while a region drew after
-     the region starts skipping, until its content changes, so a region drawn for a frame
-     and then skipped, as one under a clip path that hides it whole is, is hidden here and
-     still named there.
+     draws frames later; a mirrored frame; and `::details-content` as the clip. Chromium's
+     `contentvisibilityautostatechange` came next: a region with no element to ask followed
+     the state Chromium last reported. It fires after a rendering update, when a region
+     starts or stops skipping and once for its first state, and it is not composed. The
+     sixteenth review found that a kept state goes stale: a region moved into a shadow root
+     or a frame that was not yet listened to, a region made `hidden`, moved, and made
+     `auto` again, for which Chromium sends nothing, a page listener that stops the event,
+     and a panel closed with `display: none`. So no state is kept. A region that renders no
+     element with a box counts as skipping, always, and its text is hidden, even where
+     Chromium shows it. **In a `content-visibility: auto` region, put the label inside an
+     element, for example `<li style="content-visibility:auto"><span>Label</span></li>`. A
+     region that holds only text has no element the bridge can ask, so its text is hidden.**
+     A region with such an element follows `checkVisibility`, which Chromium answers as it
+     lays the region out at the moment of the call. Chromium's accessibility tree keeps the
+     name it read while a region drew after the region starts skipping, until its content
+     changes, so a region drawn and then skipped can be named there and hidden here.
      Each protocol round trip took about 0.6 to 1 s on CI, so the Chromium helper now sends
      every element's round trips in a batch at once, and the slowest parity tests, the
      words-apart one and the display-values one, which took up to 22 and 19.6 s there, are
@@ -2467,19 +2461,20 @@ registers nothing.
      or another region clips out, against Chromium; it fails against `19e8258`. Another
      checks a region in a shadow root that renders an element through its slot, onscreen
      and far below, against Chromium; it passes at `19e8258`, which guessed from the
-     viewport, and fails when the search does not follow the slot. These region tests
-     moved to `regionStates.browser.test.ts`, which also checks, against Chromium, an onscreen
-     list item that is a region holding its label alone; regions under an
-     `overflow-x: clip` element, an `overflow-clip-margin`, a `display: contents` element
-     with `overflow: hidden`, and a fixed element, and in a top-layer popover; a region in
-     the viewport that an open `<details>`' `::details-content` clips far away; a frame
-     mirrored upside down; a scroll during a read, which leaves the region hidden until
-     Chromium draws it; that Chromium's state agrees with `checkVisibility`; a region that
-     settled in a shadow root before any read listened there, which stays hidden until its
-     state changes; and that an event page code dispatches is ignored. The wrapper test now
-     expects every region to follow Chromium, just below the fold too. The tests of a
-     scroll during a read, the mirrored frame, `::details-content`, the clipped and
-     popover regions, and the wrapper test fail against `78b7c06`. The test of a window with no layout fails against `ab71d62`; the test of a
+     viewport, and fails when the search does not follow the slot. The region
+     tests are in `contentVisibilityRegions.browser.test.ts`. Each case has two options:
+     one whose region holds its label alone, which is always hidden, and one whose label is
+     in a `<span>`, named as Chromium names it: onscreen, just below the fold, and far
+     below; a list item that is a region; regions under an `overflow: clip` element, with
+     `overflow-clip-margin`, under `overflow-x: clip`, a `display: contents` element with
+     `overflow: hidden`, a fixed element, another region, and scrollers; in a top-layer
+     popover; clipped far away by `::details-content`; in a frame mirrored upside down; a
+     scroll during a read, named once Chromium draws the region; moved into an open root, a
+     closed root, or a frame far below, and back; made `hidden`, moved far below, and made
+     `auto` again; moved far below while a page listener stops the event; and in a panel
+     closed with `display: none`, where a closed panel keeps the wrapped label, as it keeps
+     every name. The moves, the `hidden` toggle, the stopped event, and the closed panel
+     each fail against `d7d8af9`. The test of a window with no layout fails against `ab71d62`; the test of a
      document with no browsing context passes at both, and guards the removal of `jsdom`. `Picker.test.tsx` checks that a `value` that matches no option
      opens the list on its first option, and that Arrow Down moves on. Every test added in
      the fourth review fails against `a6014ee`. `CatalogPicker` with such a `value` keeps
