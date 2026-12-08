@@ -41,10 +41,16 @@ const MERGE_TAG = "tag:yaml.org,2002:merge"
 // The rules `git check-ref-format` applies to a tag name: no `..`, `@{`,
 // control characters, space, or `~^:?*[\`; no empty, dot-led,
 // or `.lock` path component; no trailing `.` or `/`.
-const INVALID_REF_TEXT =
-  /\.\.|@\{|[\u0000-\u0020\u007f~^:?*[\\]/
+const INVALID_REF_TEXT = /\.\.|@\{|[~^:?*[\\]/
+// A control character (U+0000 to U+001F), space, or DEL.
+const isControlOrSpace = (character) => {
+  const code = character.codePointAt(0)
+
+  return code <= 0x20 || code === 0x7f
+}
 export const isTagName = (name) =>
   !INVALID_REF_TEXT.test(name) &&
+  ![...name].some(isControlOrSpace) &&
   !name.endsWith(".") &&
   name
     .split("/")
