@@ -79,9 +79,11 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   What is new:
   - Under a plain `data-agent-secret` around the trigger, the entry carries `isSecret`.
   - Under a plain `data-agent-secret` around the trigger, or a secret `AgentRegion` around
-    the picker, the "Clear search" entry also carries `isPlaceWithheld: true` in
-    `query({ within: "Clear search" })`. Under an agent place that is closed and has no
-    name, a snapshot shows it too, even where the label is unique.
+    the picker, the "Clear search" entry's place is now withheld. With no named place
+    around the picker, the entry carries `isPlaceWithheld: true` in
+    `query({ within: "Clear search" })`, and under an agent place that is closed and has no
+    name, a snapshot shows it too, even where the label is unique. Inside a named place,
+    the entry keeps `place` and carries `isPlacePartlyWithheld: true` instead.
   - Under a plain `data-agent-hidden` around the trigger, or when a `canRead` policy
     denies the picker, the entry is left out.
 - **"Clear search" can blank another control's name under a plain hidden mark.** While a
@@ -96,8 +98,9 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   makes the composite secret, whatever its kind. For example, a `link` composite that holds
   `<div data-agent-secret><Picker value="amber" … /></div>` and then
   `<TextLink href="#details">` published `value: "#details"` in 4.33; it now publishes
-  `value: "[redacted]"` and `isSecret: true`. The same is true of a `button` composite, a
-  composite with no kind of its own, and a composite nested in another. This is intended:
+  `value: "[redacted]"` and `isSecret: true`. The same is true of a composite with no kind
+  of its own, and of a composite nested in another. A `button` composite, which has no
+  value, gains `isSecret: true`. This is intended:
   a part's private mark keeps its text out of the composite. To migrate, keep a picker
   whose value is not private outside the secret mark, or outside the composite.
 
@@ -117,7 +120,8 @@ of what an agent reads. `@charcuterie/ui` takes the naming changes through
   entry, as in 4.33.0, filed under the picker's entry and under the marks on the picker's
   trigger (see **Breaking changes**); inside a composite, it is one more of the
   composite's parts, as in 4.33.0. Under a secret `AgentRegion`, the entry carries
-  `isSecret`, as in 4.33.0, and now `isPlaceWithheld` too (see **Breaking changes**).
+  `isSecret`, as in 4.33.0, and now `isPlaceWithheld`, or `isPlacePartlyWithheld` inside
+  a named place, too (see **Breaking changes**).
   Under an agent place that closes while the panel stays open, it carries
   `isShown: false`, as in 4.33.0. Inside an `AgentCompositeScope`, a picker gives its value, choices, label,
   and other fields only where they reach a `singlePicker` entry: when its composite, and
