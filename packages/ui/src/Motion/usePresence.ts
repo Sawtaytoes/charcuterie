@@ -74,20 +74,30 @@ const toMilliseconds = (value: string): number => {
  * The longest `delay + duration` across every animation on the
  * element, or `0` when it has none. CSS repeats the shorter of the two
  * lists to match the longer, so the delays are indexed the same way.
+ *
+ * With `onlyName`, only the animation of that name counts.
  */
 export const getAnimationLengthMs = (
   element: Element,
+  onlyName?: string,
 ): number => {
   const style = globalThis.getComputedStyle(element)
 
-  const names = style.animationName.split(",")
+  // `?? ""`: a DOM with no CSS engine may leave these undefined.
+  const names = (style.animationName ?? "").split(",")
 
-  const durations = style.animationDuration.split(",")
+  const durations = (style.animationDuration ?? "").split(
+    ",",
+  )
 
-  const delays = style.animationDelay.split(",")
+  const delays = (style.animationDelay ?? "").split(",")
 
   return names.reduce((longest, name, index) => {
-    if (name.trim() === "none" || name.trim() === "") {
+    if (
+      name.trim() === "none" ||
+      name.trim() === "" ||
+      (onlyName !== undefined && name.trim() !== onlyName)
+    ) {
       return longest
     }
 
@@ -103,6 +113,84 @@ export const getAnimationLengthMs = (
       ? longest
       : Math.max(longest, duration + Math.max(delay, 0))
   }, 0)
+}
+
+/**
+ * Whether `element`'s computed style gives the animation `name` any
+ * length of time. False under reduced motion and ePaper (no animation,
+ * or one `0ms` long), in the frozen suites (`0s`), in a DOM with no
+ * CSS engine, and when a class of the caller's replaced the animation.
+ * In each of those, no `animationend` that ends real motion will come.
+ *
+ * True for a `display: none` element too, which names the animation
+ * but runs none; `watchAnimationSettled` checks for that.
+ */
+export const hasAnimationLength = (
+  element: Element,
+  name: string,
+): boolean => getAnimationLengthMs(element, name) > 0
+
+/**
+ * Calls `onSettled` once, when the CSS animation `name` on `element`
+ * is over: at once when the browser runs none (see
+ * `hasAnimationLength`), and otherwise when it finishes or is
+ * cancelled. Returns a function that stops watching.
+ *
+ * ### Why the animation's `finished` promise, not `animationcancel`
+ *
+ * An animation can be cancelled before its first frame: reduced motion
+ * turned on, or the element hidden, in the same frame as the change
+ * that started it. Chromium then sends no `animationcancel` at all, but
+ * the animation's `finished` promise still rejects. A browser without
+ * `getAnimations` falls back on the caller's own `animationend`.
+ */
+export const watchAnimationSettled = (
+  element: Element,
+  name: string,
+  onSettled: () => void,
+): (() => void) => {
+  const hasLength = hasAnimationLength(element, name)
+
+  if (
+    hasLength &&
+    typeof element.getAnimations !== "function"
+  ) {
+    return () => {}
+  }
+
+  const animation = hasLength
+    ? element
+        .getAnimations()
+        .find(
+          (one) =>
+            "animationName" in one &&
+            one.animationName === name,
+        )
+    : undefined
+
+  // A `display: none` element names the animation in its computed
+  // style but runs none; it would replay when it is shown.
+  if (animation === undefined) {
+    onSettled()
+
+    return () => {}
+  }
+
+  let isWatching = true
+
+  const settle = () => {
+    if (isWatching) {
+      isWatching = false
+
+      onSettled()
+    }
+  }
+
+  animation.finished.then(settle, settle)
+
+  return () => {
+    isWatching = false
+  }
 }
 
 /**
