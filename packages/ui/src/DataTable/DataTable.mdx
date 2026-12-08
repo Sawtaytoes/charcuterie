@@ -85,8 +85,9 @@ in. Pass `getRowLabel` to name the rows, usually with the text the first column 
 Without it, the table uses `selection.getRowLabel`. A table with neither gives each row a
 key and no name, so an agent can tell its controls apart only by their refs. The name is
 author text, like a `label` prop: return text the row already shows, never a secret or
-text you hide from agents. A name that spells text the page keeps private is withheld, as
-a place's label is, and the row's controls say `isRowWithheld`. Two rows with the same
+text you hide from agents. A name that spells private text a control's name left out is
+withheld, as a place's label is, and the row's controls say `isRowWithheld`. That check
+does not search the rest of the page. Two rows with the same
 name are ambiguous. Outside a provider, the table never calls `getRowLabel`. Inside one,
 it calls it while the table renders, so a `getRowLabel` that throws breaks the table, as a
 `renderCell` that throws does.

@@ -2696,6 +2696,9 @@ decision.
    provider it reads one context and renders its children, and inside one it renders the
    row the provider installed, `Row` on `AgentProvidedSeam`. Its return type and what it
    registers are unchanged; its props gain only the optional `isLabelChecked` of item 2.
+   As with `AgentOwnedPlaceScope`, adding or removing a provider above a mounted row now
+   remounts the row's children, which follows the rule that the provider is present from
+   the first render.
    `useAgentRegistry` moved to its own module, so a list can ask whether a provider is
    there without the provider's code; its type is unchanged. `providerOnlyCode.test.ts` adds both to what a
    component reaches, and `optOutEffects.browser.test.ts` checks that each reads one

@@ -92,8 +92,9 @@ export type DataTableProps<Row> = {
    * row repeats it to the agent. **Return text the row already shows,
    * never a secret or text the page hides from agents.** Return the
    * whole name: an agent names a row by all of it, and two rows with
-   * one name are ambiguous. A name that spells text the page keeps
-   * private is withheld, and the row's controls say `isRowWithheld`.
+   * one name are ambiguous. A name that spells private text a control's
+   * name left out is withheld, and the row's controls say
+   * `isRowWithheld`. That check does not search the rest of the page.
    *
    * It runs while the table renders, and only inside a provider, so one
    * that throws breaks the table there, as a throwing `renderCell`

@@ -15,9 +15,10 @@ export type AgentRowScopeProps = {
   children?: ReactNode
   /**
    * `true` withholds `rowLabel` from every output, with
-   * `isRowWithheld`, when it spells text the page keeps private, under
-   * `data-agent-secret` or `data-agent-hidden`, as a place's label is
-   * withheld. A secret value in it is scrubbed either way. Off by
+   * `isRowWithheld`, when it spells private text that a control's name
+   * left out in the same read, as a place's label is withheld. It does
+   * not search the rest of the page, so never pass a secret or hidden
+   * text. A secret value in it is scrubbed either way. Off by
    * default, as in 3.0.0.
    * `@charcuterie/ui`'s `DataTable`, `GroupedList`, `Board`, and
    * `ReorderList` turn it on. The next major turns it on for every row.

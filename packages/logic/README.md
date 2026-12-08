@@ -417,10 +417,12 @@ const bridge = createAgentBridge(registry)
   and says `isPlacePartlyWithheld: true`; with none above it, `place` is left out and it
   says `isPlaceWithheld: true`, as in 2.14.0. **`AgentRowScope`** binds
   entries to a row's key, and names the row with `rowLabel`, author text like a
-  `label` prop. With `isLabelChecked`, a `rowLabel` that spells text the page keeps
-  private is withheld as a place's label is: the entry leaves out `row` and says
-  `isRowWithheld: true`. `@charcuterie/ui`'s `DataTable`, `GroupedList`, `Board`, and
-  `ReorderList` render one with `isLabelChecked` for each row inside a provider. Like
+  `label` prop. With `isLabelChecked`, a `rowLabel` that spells private text a
+  control's name left out in the same read is withheld as a place's label is: the
+  entry leaves out `row` and says `isRowWithheld: true`. The check does not search the
+  rest of the page, so never pass private text. `@charcuterie/ui`'s `DataTable`,
+  `GroupedList`, `Board`, and `ReorderList` render one with `isLabelChecked` for each
+  row inside a provider. Like
   `AgentOwnedPlaceScope`, it does no work outside a provider, and the provider brings
   the row's registration code. **`AgentCompositeScope`** makes one control one entry,
   marked by its own anchor element (`getElement`, required, such as the trigger's): inner

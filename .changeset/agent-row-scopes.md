@@ -22,13 +22,14 @@ The agent bridge reads the rows of `DataTable`, `GroupedList`, `Board`, and `Reo
     to the agent. Return text the row already shows, never a secret or text you hide from
     agents. Two rows with the same name are ambiguous.
   - Each list checks its rows' names, as a place's label is checked. A name that spells
-    text the page keeps private is left out of `row`, and the row's entries say
-    `isRowWithheld: true`. A row checkbox named by its own visible label keeps that name,
-    as before.
+    private text a control's name left out in the same read is left out of `row`, and the
+    row's entries say `isRowWithheld: true`. The check does not search the rest of the
+    page, so a row name must still never be private text. A row checkbox named by its
+    own visible label keeps that name, as before.
 - `@charcuterie/logic`: `AgentRowScope` and `AgentRowDescriptor` take a new optional
-  `isLabelChecked`. With it, a row name that spells text the page keeps private, under
-  `data-agent-secret` or `data-agent-hidden`, is withheld as a place's label is, and the
-  snapshot entry gets a new optional `isRowWithheld: true`. `canRead` still sees the
+  `isLabelChecked`. With it, a row name that spells private text a control's name left
+  out in the same read is withheld as a place's label is, and the snapshot entry gets a
+  new optional `isRowWithheld: true`. `canRead` still sees the
   page's own name. A row without the flag reads as in 3.0.0; the next major checks every
   row.
 - `@charcuterie/logic`: `AgentRowScope` now brings its work through the provider, as
@@ -36,4 +37,6 @@ The agent bridge reads the rows of `DataTable`, `GroupedList`, `Board`, and `Reo
   children. Inside one, it registers the row as before. A page with no provider therefore
   loads none of the row's registration code. `useAgentRegistry` moved to a module of its
   own, so a component can ask whether a provider is there without loading the provider.
-  Its type and `AgentRowScope`'s return type are unchanged.
+  Its type and `AgentRowScope`'s return type are unchanged. As with
+  `AgentOwnedPlaceScope`, adding or removing a provider above a mounted `AgentRowScope`
+  now remounts its children, so mount the provider from the first render.

@@ -159,9 +159,10 @@ export type AgentRowDescriptor = {
   getElement?: () => AgentElement | null
   /**
    * `true` withholds `rowLabel` from every output, with
-   * `isRowWithheld`, when it spells text the page keeps private, under
-   * `data-agent-secret` or `data-agent-hidden`, as a place's label is
-   * withheld. A secret value in it is scrubbed either way. Off by
+   * `isRowWithheld`, when it spells private text that a control's name
+   * left out in the same read, as a place's label is withheld. It does
+   * not search the rest of the page, so never pass a secret or hidden
+   * text. A secret value in it is scrubbed either way. Off by
    * default, as in 3.0.0; `@charcuterie/ui`'s lists turn it on.
    */
   isLabelChecked?: boolean
@@ -290,8 +291,8 @@ export type AgentSnapshotEntry = {
   isPlaceWithheld?: true
   isReadOnly?: true
   /**
-   * The row's name spelled text the page keeps private, so `row` is
-   * left out. Only for a row that checks its name: see
+   * The row's name spelled private text that a control's name left out
+   * in the same read, so `row` is left out. Only for a row that checks its name: see
    * `AgentRowDescriptor.isLabelChecked`. Never set together with `row`.
    */
   isRowWithheld?: true
