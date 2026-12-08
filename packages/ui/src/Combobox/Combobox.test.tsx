@@ -79,6 +79,41 @@ test("a button opens a combobox whose popup is a listbox", async () => {
     listbox.id,
   )
 
+  // A single Combobox selects one option, so the listbox does not claim
+  // more.
+  await expect(listbox).not.toHaveAttribute(
+    "aria-multiselectable",
+  )
+
+  await expectNoAxeViolations(listbox)
+})
+
+test("a multiple Combobox marks its listbox multiselectable", async () => {
+  const { body, canvas } = await openMulti()
+
+  const listbox = expectAgentDrivable(body, {
+    role: "listbox",
+  })
+
+  await expect(listbox).toHaveAttribute(
+    "aria-multiselectable",
+    "true",
+  )
+
+  // Two commits leave two options selected at the same time, which is
+  // what the attribute tells a screen reader to expect.
+  await userEvent.keyboard("{Enter}{ArrowDown}{Enter}")
+
+  await waitFor(() => {
+    expect(
+      body.getAllByRole("option", { selected: true }),
+    ).toHaveLength(2)
+  })
+
+  await expect(
+    canvas.getByText(/^Chosen: eng, /),
+  ).toBeInTheDocument()
+
   await expectNoAxeViolations(listbox)
 })
 

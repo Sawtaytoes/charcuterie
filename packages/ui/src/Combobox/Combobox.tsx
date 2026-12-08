@@ -963,6 +963,12 @@ export const Combobox = ({
                 aria-labelledby={
                   isAttached ? undefined : triggerId
                 }
+                // A multiple Combobox keeps several options selected at
+                // once, so its listbox says so. Single mode leaves the
+                // attribute off, which ARIA reads as `false`.
+                aria-multiselectable={
+                  isMultiple ? true : undefined
+                }
                 className="min-h-0 flex-1 overflow-auto p-1"
                 id={listboxId}
                 ref={attachListElement}
