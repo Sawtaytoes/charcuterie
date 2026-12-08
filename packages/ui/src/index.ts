@@ -387,6 +387,7 @@ export type {
 export { useListMotion } from "./Motion/useListMotion.ts"
 export type { UsePresenceResult } from "./Motion/usePresence.ts"
 export {
+  toDisclosureMotionClass,
   toFadeMotionClass,
   toOverlayMotionClass,
   usePresence,
