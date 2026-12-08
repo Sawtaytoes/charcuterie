@@ -1,19 +1,32 @@
 import { execFileSync } from "node:child_process"
-import { readFile } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises"
 import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { FREEZE_MOTION_CSS } from "./freezeMotion.js"
 import {
   buildComment,
   buildReportUrl,
+  buildRunUrl,
   commentMarker,
   countResult,
   decideVerdict,
+  describeReportLink,
   detectHost,
   parseRegSuitOutput,
+  reportStatus,
   requestHeaders,
+  resolveReportLinkMode,
+  selectTargetUrl,
   summarize,
 } from "./reportStatus.js"
 import {
@@ -330,7 +343,12 @@ describe("verdict", () => {
     const body = buildComment({
       context: "vrt",
       counts: countResult(out),
-      reportUrl: "https://b.test/k/index.html",
+      link: describeReportLink({
+        mode: "report",
+        reportUrl: "https://b.test/k/index.html",
+        runUrl: null,
+        snapshotKey: "k",
+      }),
       repository: "owner/app",
     })
 
@@ -344,6 +362,316 @@ describe("verdict", () => {
     expect(summarize(countResult(out))).toBe(
       "1 changed · 2 new · 0 deleted · 1 unchanged",
     )
+  })
+})
+
+describe("resolveReportLinkMode", () => {
+  it("links the run on a GitHub repository that is not known to be private", () => {
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "github",
+        mode: "auto",
+      }),
+    ).toBe("run")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "github",
+      }),
+    ).toBe("run")
+  })
+
+  it("links the report on a private GitHub repository and on Forgejo", () => {
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: true,
+        kind: "github",
+        mode: "auto",
+      }),
+    ).toBe("report")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "forgejo",
+        mode: "",
+      }),
+    ).toBe("report")
+  })
+
+  it("follows an explicit mode on either host", () => {
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: true,
+        kind: "github",
+        mode: "run",
+      }),
+    ).toBe("run")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "forgejo",
+        mode: " run ",
+      }),
+    ).toBe("run")
+    expect(
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "github",
+        mode: "report",
+      }),
+    ).toBe("report")
+  })
+
+  it("refuses an unknown mode", () => {
+    expect(() =>
+      resolveReportLinkMode({
+        isRepositoryPrivate: false,
+        kind: "github",
+        mode: "hidden",
+      }),
+    ).toThrow(/reportLink must be one of auto, report, run/)
+  })
+})
+
+describe("buildRunUrl", () => {
+  const env = {
+    GITHUB_REPOSITORY: "owner/app",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_RUN_ID: "123456",
+    GITHUB_RUN_NUMBER: "42",
+    GITHUB_SERVER_URL: "https://github.com/",
+  }
+
+  it("uses the run id on GitHub, and the attempt of a re-run", () => {
+    expect(buildRunUrl(env, "github")).toBe(
+      "https://github.com/owner/app/actions/runs/123456",
+    )
+    expect(
+      buildRunUrl(
+        { ...env, GITHUB_RUN_ATTEMPT: "3" },
+        "github",
+      ),
+    ).toBe(
+      "https://github.com/owner/app/actions/runs/123456/attempts/3",
+    )
+  })
+
+  it("uses the run number on Forgejo", () => {
+    expect(
+      buildRunUrl(
+        {
+          ...env,
+          GITHUB_SERVER_URL: "https://forge.example.test",
+        },
+        "forgejo",
+      ),
+    ).toBe(
+      "https://forge.example.test/owner/app/actions/runs/42",
+    )
+  })
+
+  it("returns null without a server, repository, or run", () => {
+    expect(
+      buildRunUrl(
+        { ...env, GITHUB_SERVER_URL: "" },
+        "github",
+      ),
+    ).toBeNull()
+    expect(
+      buildRunUrl(
+        { ...env, GITHUB_RUN_ID: undefined },
+        "github",
+      ),
+    ).toBeNull()
+  })
+})
+
+describe("describeReportLink", () => {
+  const parts = {
+    reportUrl: "https://reports.example.test/k/index.html",
+    runUrl: "https://github.com/owner/app/actions/runs/1",
+    snapshotKey: "k",
+  }
+
+  it("links the report in report mode", () => {
+    expect(
+      describeReportLink({ ...parts, mode: "report" }),
+    ).toBe(
+      "[Open the full diff report](https://reports.example.test/k/index.html)",
+    )
+    expect(
+      describeReportLink({
+        ...parts,
+        mode: "report",
+        reportUrl: null,
+      }),
+    ).toContain("could not be determined")
+  })
+
+  it("names the key and links the run in run mode, never the report", () => {
+    const line = describeReportLink({
+      ...parts,
+      mode: "run",
+    })
+
+    expect(line).toContain("`k`")
+    expect(line).toContain(
+      "(https://github.com/owner/app/actions/runs/1)",
+    )
+    expect(line).not.toContain("reports.example.test")
+    expect(
+      describeReportLink({
+        ...parts,
+        mode: "run",
+        runUrl: null,
+        snapshotKey: null,
+      }),
+    ).toBe(
+      "The full diff report is on the private report host, which this repository does not link. See the job log.",
+    )
+  })
+
+  it("points the status at the same place", () => {
+    expect(
+      selectTargetUrl({ ...parts, mode: "report" }),
+    ).toBe(parts.reportUrl)
+    expect(selectTargetUrl({ ...parts, mode: "run" })).toBe(
+      parts.runUrl,
+    )
+  })
+})
+
+describe("reportStatus", () => {
+  const privateHost = "reports.private.example.test"
+  /** @type {string[]} */
+  const temporaryDirs = []
+
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    await Promise.all(
+      temporaryDirs
+        .splice(0)
+        .map((dir) =>
+          rm(dir, { force: true, recursive: true }),
+        ),
+    )
+  })
+
+  /**
+   * Run reportStatus against a stubbed API and return every request body.
+   *
+   * @param {Record<string, string>} extraEnvironment
+   */
+  const runReport = async (extraEnvironment) => {
+    const dir = await mkdtemp(join(tmpdir(), "vrt-report-"))
+    temporaryDirs.push(dir)
+    const workingDir = join(dir, ".reg")
+    await mkdir(workingDir)
+    await writeFile(
+      join(workingDir, "out.json"),
+      JSON.stringify({
+        deletedItems: [],
+        failedItems: [],
+        newItems: [],
+        passedItems: ["a.png"],
+      }),
+    )
+    const regOutput = join(dir, "reg-suit-output.txt")
+    await writeFile(
+      regOutput,
+      [
+        "[reg-suit] info The current snapshot key: 'abc123'",
+        `[reg-suit] info Report URL: https://${privateHost}/abc123/index.html`,
+      ].join("\n"),
+    )
+
+    /** @type {{ method: string, url: string, body: unknown }[]} */
+    const requests = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(init.body) : null,
+          method: init?.method ?? "GET",
+          url: String(url),
+        })
+
+        return new Response(
+          init?.method === "GET" ? "[]" : "{}",
+          { status: 200 },
+        )
+      }),
+    )
+    vi.spyOn(console, "log").mockImplementation(() => {})
+
+    const code = await reportStatus({
+      GITHUB_API_URL: "https://api.github.com",
+      GITHUB_REPOSITORY: "owner/app",
+      GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_RUN_ID: "777",
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_TOKEN: "t",
+      VRT_PR_NUMBER: "5",
+      VRT_REG_OUTPUT: regOutput,
+      VRT_REPORT_BASE_URL: `https://${privateHost}`,
+      VRT_STATUS_SHA: "deadbeef",
+      VRT_WORKING_DIR: workingDir,
+      ...extraEnvironment,
+    })
+
+    return { code, requests }
+  }
+
+  it("keeps the report host out of a public GitHub repository's status and comment", async () => {
+    const { code, requests } = await runReport({
+      VRT_REPOSITORY_PRIVATE: "false",
+    })
+
+    expect(code).toBe(0)
+    expect(JSON.stringify(requests)).not.toContain(
+      privateHost,
+    )
+
+    expect(
+      requests.find(({ url }) => url.includes("/statuses/"))
+        ?.body,
+    ).toMatchObject({
+      target_url:
+        "https://github.com/owner/app/actions/runs/777",
+    })
+    expect(
+      requests.find(
+        ({ method, url }) =>
+          method === "POST" && url.endsWith("/5/comments"),
+      )?.body,
+    ).toMatchObject({
+      body: expect.stringContaining(
+        "Its snapshot key is `abc123`. [Open the CI run](https://github.com/owner/app/actions/runs/777).",
+      ),
+    })
+  })
+
+  it("treats a payload with no privacy flag as public", async () => {
+    const { requests } = await runReport({})
+
+    expect(JSON.stringify(requests)).not.toContain(
+      privateHost,
+    )
+  })
+
+  it("links the report on a private GitHub repository", async () => {
+    const { requests } = await runReport({
+      VRT_REPOSITORY_PRIVATE: "true",
+    })
+
+    expect(
+      requests.find(({ url }) => url.includes("/statuses/"))
+        ?.body,
+    ).toMatchObject({
+      target_url: `https://${privateHost}/abc123/index.html`,
+    })
   })
 })
 

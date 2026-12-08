@@ -1,0 +1,71 @@
+# A public repository links the VRT run, not the private report
+
+- **Status:** Accepted
+- **Date:** 2026-12-07
+- **Type:** CI · Privacy
+- **Supersedes:** in part, [VRT gates the pull request, not the push to master](2026-08-20-vrt-gates-the-pull-request-not-the-push-to-master.md) (2026-08-20): its push-build status no longer carries "the same report link" on a public repository; it links the run. The gating rule is unchanged.
+- **Superseded by:** —
+
+## Decision
+
+**On a public repository, the VRT commit status and pull request comment link the CI run
+and name the snapshot key. They never link the reg-suit report.** The report host is private,
+and a public repository's statuses and comments can be read by anyone.
+
+The shared workflow's `reportLink` input sets this. It takes `auto`, `report`, or `run`, and
+the default is `auto`:
+
+- `auto` links the report on Forgejo, and on a GitHub repository whose event payload has
+  `repository.private: true`. Every other GitHub repository gets `run`. That includes a
+  payload with no privacy flag, so an unknown repository keeps the host off the page.
+- `run` links `<server>/<owner>/<repo>/actions/runs/<id>` (the attempt is added for a
+  re-run; Forgejo uses the run number). The comment says that the report is on the private
+  report host and gives the snapshot key, so a reader on the private network can open it.
+- `report` links the report, as before.
+
+The rule lives in `resolveReportLinkMode` in `packages/ci/src/vrt/reportStatus.js`.
+Charcuterie's own `vrt` job (`packages/docs/scripts/vrtReportStatus.mjs`) imports it, because
+Charcuterie is public too. An unknown `reportLink` value fails the job's first step, not
+after the capture.
+
+## Context
+
+The shared comment linked `https://<repo>.reg-suit.<private domain>/<key>/index.html` on every
+pull request, and the commit status used the same URL as its `target_url`. Six repositories
+that call the workflow, Charcuterie among them, are public on GitHub. So each VRT run published
+the private host on a public page.
+
+Job logs were not affected. GitHub masks the report host secrets in public logs.
+
+## Why
+
+- **The default must be safe without a caller change.** Each public caller imports the
+  workflow by the moving tag `workflows-v1`. With `auto`, moving the tag fixes all of them
+  at once, and a new public caller is safe from its first run.
+- **The payload, not a list of repository names.** `github.event.repository.private` comes
+  with every pull request and push event, on both hosts. A list would need an edit for each
+  new repository, and a missing name would leak.
+- **Forgejo keeps the report link.** Its pull requests are on the same private network as the report host,
+  and the link is how a reviewer opens the diff.
+
+## Consequences
+
+- A reviewer on a public pull request opens the report from the private network with the
+  snapshot key that the comment names. The comment still gives the counts and the verdict.
+- Editing an old comment does not remove the old link: GitHub keeps each earlier version in
+  the comment's public edit history. Only deleting the comment, or deleting each revision in
+  the web UI, removes it.
+- Commit statuses cannot be edited or deleted. Old statuses keep their `target_url`.
+
+## Evidence
+
+- Found by the independent review of a QueuePilot pull request (queuepilot #393, 2026-11-28).
+- A search of the conversation comments on the six public callers on 2026-12-07 found
+  772 bot VRT comments that link the private report host: castkit 275, charcuterie 362
+  (`<!-- vrt-charcuterie-report -->`), image-viewer 26, mux-magic 28, queuepilot 55, and
+  rip-deck 26 (`<!-- shared-vrt-report:vrt -->`).
+- The VRT comment on queuepilot #393 was edited by hand on 2026-12-02 to drop the link. Its
+  GraphQL `userContentEdits` on 2026-12-07 still listed 42 revisions, and the 41 before the
+  hand edit still contain the host.
+- Public job logs from queuepilot, charcuterie, and castkit on 2026-12-07 do not contain the
+  host; every report-host secret prints as `***`.

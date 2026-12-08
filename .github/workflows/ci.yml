@@ -435,4 +435,8 @@ jobs:
           VRT_PR_NUMBER: ${{ github.event.pull_request.number }}
           VRT_REPORT_URL: ${{ steps.regsuit.outputs.url }}
           VRT_REPORT_KEY: ${{ steps.regsuit.outputs.key }}
+          # This repository is public and the report host is private, so the
+          # status and the comment link this run instead (`reportLink: auto`
+          # in the shared workflow follows the same rule).
+          VRT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: node scripts/vrtReportStatus.mjs

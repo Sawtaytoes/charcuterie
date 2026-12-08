@@ -18,6 +18,13 @@
  *   VRT_REPORT_KEY        S3 key the report was published under (fallback)
  *   VRT_REPORT_BASE_URL   report host (used when reg-suit omits the URL)
  *   VRT_STATUS_CONTEXT    default vrt/charcuterie
+ *   VRT_REPORT_LINK       auto (default), report, or run
+ *   VRT_REPOSITORY_PRIVATE  the event payload's `repository.private`
+ *
+ * The report host is private and this repository is public, so with
+ * `auto` the status and the comment link the CI run and name the snapshot
+ * key instead of linking the report. The rule is the shared workflow's
+ * (`packages/ci/src/vrt/reportStatus.js`, `resolveReportLinkMode`).
  *
  * Exits non-zero when a story changed against its baseline **on a pull
  * request**, so the job goes red on a regression while there is still
@@ -33,6 +40,14 @@
 
 import { readFile } from "node:fs/promises"
 
+import {
+  buildRunUrl,
+  describeReportLink,
+  detectHost,
+  resolveReportLinkMode,
+  selectTargetUrl,
+} from "../../ci/src/vrt/reportStatus.js"
+
 const {
   GITHUB_TOKEN,
   GITHUB_REPOSITORY,
@@ -42,6 +57,8 @@ const {
   VRT_REPORT_KEY,
   VRT_REPORT_BASE_URL,
   VRT_STATUS_CONTEXT = "vrt/charcuterie",
+  VRT_REPORT_LINK,
+  VRT_REPOSITORY_PRIVATE,
 } = process.env
 
 const COMMENT_MARKER = "<!-- vrt-charcuterie-report -->"
@@ -97,17 +114,31 @@ const isRegression = changed > 0 && isPullRequest
 const state = isRegression ? "failure" : "success"
 const summary = `${changed} changed · ${added} new · ${deleted} deleted · ${passed} unchanged`
 
+const { kind } = detectHost(process.env)
+const linkMode = resolveReportLinkMode({
+  isRepositoryPrivate: VRT_REPOSITORY_PRIVATE === "true",
+  kind,
+  mode: VRT_REPORT_LINK,
+})
+
 const reportUrl =
   VRT_REPORT_URL ||
-  (() => {
-    if (!VRT_REPORT_BASE_URL || !VRT_REPORT_KEY) {
-      throw new Error(
-        "VRT_REPORT_BASE_URL and VRT_REPORT_KEY are required when reg-suit omits the report URL.",
-      )
-    }
+  (VRT_REPORT_BASE_URL && VRT_REPORT_KEY
+    ? `${VRT_REPORT_BASE_URL.replace(/\/$/, "")}/${VRT_REPORT_KEY}/index.html`
+    : null)
 
-    return `${VRT_REPORT_BASE_URL.replace(/\/$/, "")}/${VRT_REPORT_KEY}/index.html`
-  })()
+if (linkMode === "report" && reportUrl == null) {
+  throw new Error(
+    "VRT_REPORT_BASE_URL and VRT_REPORT_KEY are required when reg-suit omits the report URL.",
+  )
+}
+
+const runUrl = buildRunUrl(process.env, kind)
+const targetUrl = selectTargetUrl({
+  mode: linkMode,
+  reportUrl,
+  runUrl,
+})
 
 if (GITHUB_REPOSITORY && VRT_STATUS_SHA) {
   await api(
@@ -117,12 +148,14 @@ if (GITHUB_REPOSITORY && VRT_STATUS_SHA) {
       context: VRT_STATUS_CONTEXT,
       description: summary.slice(0, 140),
       state,
-      target_url: reportUrl,
+      ...(targetUrl == null
+        ? {}
+        : { target_url: targetUrl }),
     },
   )
   console.log(
     changed > 0 && !isPullRequest
-      ? `[vrt] status ${state}: ${summary} — push build, recorded not gated (${reportUrl})`
+      ? `[vrt] status ${state}: ${summary} — push build, recorded not gated (${targetUrl ?? "no link"})`
       : `[vrt] status ${state}: ${summary}`,
   )
 }
@@ -139,7 +172,12 @@ if (GITHUB_REPOSITORY && VRT_PR_NUMBER) {
     `${COMMENT_MARKER}\n### Visual regression — charcuterie\n\n${verdict}\n\n` +
     `| changed | new | deleted | unchanged |\n|--:|--:|--:|--:|\n` +
     `| ${changed} | ${added} | ${deleted} | ${passed} |\n\n` +
-    `[📊 Open the full diff report](${reportUrl})\n`
+    `${describeReportLink({
+      mode: linkMode,
+      reportUrl,
+      runUrl,
+      snapshotKey: VRT_REPORT_KEY || null,
+    })}\n`
 
   // Upsert: one comment per PR, edited in place, so re-runs don't spam.
   const existing = await (
