@@ -112,6 +112,11 @@ const watchLayout = (
 ): (() => void) => {
   let frame: number | null = null
 
+  // A change can stop the watcher from inside `onChange` (the dragged
+  // card left, so the drag ended), and the loop must not schedule
+  // another frame after that: nothing would hold its id to cancel it.
+  let isStopped = false
+
   const getIsAnimating = () =>
     lanes.some((lane) =>
       (lane.getAnimations?.({ subtree: true }) ?? []).some(
@@ -125,7 +130,7 @@ const watchLayout = (
     )
 
   const followAnimations = () => {
-    if (frame !== null || !getIsAnimating()) {
+    if (isStopped || frame !== null || !getIsAnimating()) {
       return
     }
 
@@ -160,6 +165,8 @@ const watchLayout = (
   }
 
   return () => {
+    isStopped = true
+
     mutationObserver.disconnect()
 
     resizeObserver.disconnect()
@@ -517,7 +524,13 @@ export const useBoardDrag = ({
       const remeasure = () => {
         const live = dragRef.current
 
-        if (!live) {
+        // Only the gesture in progress may touch the drag state. A
+        // gesture replaced by a second press has stopped watching, but
+        // a callback already queued must not act on the new drag.
+        if (
+          !live ||
+          stopGestureRef.current !== stopGesture
+        ) {
           return
         }
 
@@ -526,7 +539,14 @@ export const useBoardDrag = ({
         if (draggedItem !== null && grabbedAt !== null) {
           const now = locateItem(draggedItem)
 
-          if (now === null) {
+          // Gone, no longer an item, or in another lane. React does
+          // not move an element between parents, so a card that a
+          // host moved to another lane is a new element, and the one
+          // being dragged has left.
+          if (
+            now === null ||
+            now.laneKey !== grabbedAt.laneKey
+          ) {
             stopGesture()
 
             setDragState(null)
@@ -538,20 +558,12 @@ export const useBoardDrag = ({
           // difference, rather than the new index, so a host whose
           // own index was never the DOM's is not re-numbered.
           const fromIndex =
-            now.laneKey === grabbedAt.laneKey
-              ? origin.fromIndex +
-                now.index -
-                grabbedAt.index
-              : now.index
+            origin.fromIndex + now.index - grabbedAt.index
 
-          if (
-            fromIndex !== live.fromIndex ||
-            now.laneKey !== live.fromLaneKey
-          ) {
+          if (fromIndex !== live.fromIndex) {
             setDragState({
               ...live,
               fromIndex,
-              fromLaneKey: now.laneKey,
             })
           }
         }
@@ -592,6 +604,10 @@ export const useBoardDrag = ({
             indicatorOffset: null,
             target: null,
           })
+
+          // Escape clears the drag but not the gesture, so moving on
+          // starts the drag again; the watcher of the first start goes.
+          stopWatching?.()
 
           stopWatching = watchLayout(
             Array.from(laneElements.current.values()),

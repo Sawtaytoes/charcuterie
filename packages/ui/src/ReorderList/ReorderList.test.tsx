@@ -597,3 +597,142 @@ test("removing the dragged row ends its drag and moves nothing", async () => {
     list.cleanup()
   }
 })
+
+/**
+ * The drag that ended because its row left must not reach the next
+ * one. The leaving row is still animating, and a watcher that kept
+ * following that animation would end every drag started before the
+ * animation finished.
+ */
+test("a drag started while an earlier dragged row is still leaving is not ended by it", async () => {
+  const list = mountLiveList({ exitMs: 5000, slideMs: 50 })
+
+  try {
+    const grip = list.getGrip("b")
+
+    const start = grip.getBoundingClientRect()
+
+    let pointerId = 0
+
+    grip.addEventListener("pointerdown", (event) => {
+      pointerId = event.pointerId
+    })
+
+    await userEvent
+      .setup()
+      .pointer([
+        { keys: "[MouseLeft>]", target: grip },
+        { coords: { x: start.x + 2, y: start.y + 10 } },
+      ])
+
+    list.removeRow("b")
+
+    await nextFrame()
+
+    globalThis.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        clientX: start.x + 2,
+        clientY: start.y + 10,
+        pointerId,
+      }),
+    )
+
+    expect(
+      list
+        .getRow("b")
+        .classList.contains("charcuterie-item-exit"),
+    ).toBe(true)
+
+    const user = userEvent.setup()
+
+    const nextGrip = list.getGrip("d")
+
+    const nextStart = nextGrip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: nextGrip },
+      {
+        coords: { x: nextStart.x + 2, y: nextStart.y - 10 },
+      },
+    ])
+
+    await nextFrame()
+
+    await nextFrame()
+
+    const to = list.getRow("a").getBoundingClientRect()
+
+    await user.pointer([
+      { coords: { x: to.x + 2, y: to.top + 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual(["d", "a", "c", "e"])
+  } finally {
+    list.cleanup()
+  }
+})
+
+/**
+ * Escape ends a drag, and moving on starts it again. The first start's
+ * watcher must go with it, or it stays on the list and acts on every
+ * drag after it.
+ */
+test("a drag abandoned with Escape leaves nothing watching the list", async () => {
+  const list = mountLiveList({ exitMs: 50, slideMs: 50 })
+
+  try {
+    const user = userEvent.setup()
+
+    const grip = list.getGrip("a")
+
+    const start = grip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      { coords: { x: start.x + 2, y: start.y + 10 } },
+    ])
+
+    await user.keyboard("{Escape}")
+
+    await user.pointer([
+      { coords: { x: start.x + 2, y: start.y + 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+    ])
+
+    const nextGrip = list.getGrip("d")
+
+    const nextStart = nextGrip.getBoundingClientRect()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: nextGrip },
+      {
+        coords: { x: nextStart.x + 2, y: nextStart.y - 10 },
+      },
+    ])
+
+    list.removeRow("a")
+
+    await waitForStillness(list.host)
+
+    const to = list.getRow("b").getBoundingClientRect()
+
+    await user.pointer([
+      { coords: { x: to.x + 2, y: to.top + 2 } },
+      { keys: "[/MouseLeft]" },
+    ])
+
+    expect(list.getOrder()).toEqual(["d", "b", "c", "e"])
+  } finally {
+    list.cleanup()
+  }
+})
