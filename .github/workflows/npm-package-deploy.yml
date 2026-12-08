@@ -7,13 +7,14 @@ on:
     types: [completed]
   # Publishing is idempotent (a package publishes only when no `<pkg>-v<version>`
   # tag exists yet), so a manual re-run is safe and is how a half-failed release
-  # is retried without an empty commit. It needs the release merge's SHA: master's
-  # head may already hold later commits, which would ship under the release's
-  # changelog, so a manual run never defaults to it.
+  # is retried without an empty commit. Start it on a ref that points at the
+  # release merge, and give that merge's SHA as `sha`: the run builds and
+  # signs its own commit, so it refuses when the two differ. See the release
+  # section of AGENTS.md.
   workflow_dispatch:
     inputs:
       sha:
-        description: "The release merge to publish: its full 40-character commit SHA on master."
+        description: "The release merge to publish: its full 40-character commit SHA on master. Start the run on a ref that points at it."
         required: true
 
 # Turborepo sends anonymous usage telemetry to Vercel unless one of these is set.
@@ -42,31 +43,42 @@ jobs:
       contents: write
       id-token: write # OIDC trusted publishing + provenance; no npm token secret.
     steps:
-      # Build the commit CI tested, never master's current head. A
-      # `workflow_run` checkout without `ref:` takes whatever master is when
-      # the deploy starts, so a merge that lands during CI is published under
+      # Build and publish the commit CI tested, and only from a run whose
+      # own commit it is. A `workflow_run` deploy runs on master's head when
+      # it starts, so a merge that lands during CI used to be published under
       # the version the earlier commit named: `ui-v5.0.1` was tagged on the
       # commit after the #485 version merge, and 5.0.1 shipped a change its
-      # CHANGELOG lists under 5.0.2. A manual run builds its `sha` input.
-      # Depth 2 gives the guard below the parent commit.
-      #
-      # `actions/checkout` reads only a full 40-character hex string as a
-      # commit; anything else is looked up as a branch or tag. So a manual
-      # run's input is checked first, with a message that says why.
-      - name: Check the manual run's SHA
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      # CHANGELOG lists under 5.0.2. Checking out the tested commit instead is
+      # not enough, because npm's provenance records the run's `GITHUB_SHA`
+      # and nothing can change that: the package would be signed as built from
+      # the later commit. So the run builds `GITHUB_SHA` and refuses when that
+      # is not the commit to publish. Depth 2 gives the guard below the
+      # parent commit.
+      - name: Confirm the run's commit is the one to publish
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_SHA: ${{ inputs.sha }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            # The input's length, not its text: a value with a newline would
-            # otherwise be read as its own workflow command.
-            echo "::error::sha must be a full 40-character lowercase commit SHA; the input had ${#INPUT_SHA} characters."
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              # The input's length, not its text: a value with a newline would
+              # otherwise be read as its own workflow command.
+              echo "::error::sha must be a full 40-character lowercase commit SHA; the input had ${#INPUT_SHA} characters."
+              exit 1
+            fi
+            target="$INPUT_SHA"
+          else
+            target="$TESTED_SHA"
+          fi
+          if [ "$target" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is on ${GITHUB_SHA}, but the commit to publish is ${target}. Master moved while CI ran, and npm's provenance can name only the run's own commit, so nothing is published. If ${target} is a release merge, publish it by hand: point a branch at it, start this workflow on that branch with sha=${target}, then delete the branch (AGENTS.md, release section)."
             exit 1
           fi
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 2
       # Nothing that is not on master is built here, whichever path chose it.
       - name: Confirm the commit is on master
@@ -138,6 +150,30 @@ jobs:
           # costs only itself at the end — at the front it would block every
           # other release, failing with npm's 404 mask for an unconfigured
           # trusted publisher.
+          # Ask npm what it already has. Only a 404 means "nothing yet"; any
+          # other failure, or an answer of an unexpected shape, stops the run,
+          # because guessing could publish twice or move `latest`.
+          npm_view() {
+            local out
+            if out="$(npm view "$1" "$2" --json 2>/dev/null)"; then
+              VIEW="$out" node -e '
+                const value = JSON.parse(process.env.VIEW || "\"\"")
+                const single = Array.isArray(value) && value.length === 1 ? value[0] : value
+                if (typeof single !== "string") {
+                  console.error("::error::npm answered with an unexpected value: " + process.env.VIEW)
+                  process.exit(1)
+                }
+                console.log(single)
+              '
+            elif printf '%s' "$out" | grep -q '"E404"'; then
+              echo ""
+            else
+              reason="$(VIEW="$out" node -p 'try { const { error } = JSON.parse(process.env.VIEW); `${error.code}: ${error.summary}` } catch { "no readable answer" }')"
+              echo "::error::npm could not be read for $1 $2 (${reason}), so nothing more is published. Re-run this deploy." >&2
+              return 1
+            fi
+          }
+
           for pkg in tokens logic ui eslint-config biome-config storybook-config tsconfig vitest-config vite-config playwright-config server; do
             dir="packages/$pkg"
             name="$(node -p "require('./$dir/package.json').name")"
@@ -166,23 +202,9 @@ jobs:
               parent_version=""
             fi
             if [ "$parent_version" = "$version" ]; then
-              echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, re-run the release merge's CI, or run this workflow by hand with the release merge's full SHA."
+              echo "::warning::${name}@${version} has no tag, and this commit did not set it, so it is skipped. Its release merge's deploy publishes it; if that deploy failed, publish it by hand from a branch at the release merge (AGENTS.md, release section)."
               continue
             fi
-
-            # Ask npm what it already has. Only a 404 means "nothing yet"; any
-            # other failure stops the run, because guessing could move `latest`.
-            npm_view() {
-              local out
-              if out="$(npm view "$1" "$2" --json 2>/dev/null)"; then
-                VIEW="$out" node -p 'const value = JSON.parse(process.env.VIEW || "\"\""); typeof value === "string" ? value : ""'
-              elif printf '%s' "$out" | grep -q '"E404"'; then
-                echo ""
-              else
-                echo "::error::npm could not be read for $1 $2, so nothing more is published. Re-run this deploy." >&2
-                return 1
-              fi
-            }
 
             # The version may be on npm already: a run that published it but
             # failed to push the tag. Push the tag now, so retries skip it.
@@ -196,10 +218,12 @@ jobs:
             fi
 
             # Release merges can deploy out of order now that each builds its
-            # own commit. npm refuses a plain publish of a version below the
+            # own commit. npm refuses a plain publish of a version below its
             # highest release, which would stop this loop and strand every
-            # package after it. Such a version publishes under a `backport`
-            # tag, and `latest` stays on the newer one. Every other publish
+            # package after it. A version below `latest` publishes under a
+            # `backport` tag, and `latest` stays on the newer one. (npm compares
+            # with its highest release, not `latest`; they differ only if
+            # someone moves `latest` by hand, and then npm refuses loudly.) Every other publish
             # passes no `--tag`, because an explicit tag turns off npm's own
             # checks: a prerelease with no tag, and a version below `latest`.
             publish_args=(--provenance --access public --ignore-scripts)

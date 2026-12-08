@@ -141,15 +141,26 @@ Waiting longer does not help — measured 2026-09-18 on `#272`, which sat at zer
 for 21 minutes and ran to green in 7 as soon as it was approved. **Merging the release
 pull request is what ships the library**; a merged feature pull request publishes nothing.
 
-**After CI, only the release merge itself publishes.** `npm-package-deploy.yml` builds the
-commit CI tested, and it publishes a version only from the commit that set it. A later
-commit whose CI finishes first skips, so its code never ships under the earlier changelog.
-So if CI fails on the release merge, a later green commit does **not** publish it; its
-deploy prints a warning instead. Re-run that merge's CI, or start **NPM Package Deploy** by
-hand with the release merge's full 40-character SHA as `sha`, which is required. A
-manual run applies the same rule, so a SHA after the release merge publishes nothing.
-Only a green **push** to this repository's `master` deploys; a fork's pull request never
-does.
+**After CI, only the release merge itself publishes, from a run on that commit.**
+`npm-package-deploy.yml` builds its run's own commit, because npm's provenance names that
+commit and nothing can change it. It publishes when that commit is the one CI tested, and
+a version only from the commit that set it. So when another merge lands while the release
+merge's CI runs, the release merge's deploy fails red and publishes nothing, and the later
+commit's deploy skips with a warning. Its code never ships under the earlier changelog.
+To publish a release merge by hand (after that race, or after a failed deploy):
+
+```sh
+sha=<the release merge's full 40-character SHA>
+gh api repos/Sawtaytoes/charcuterie/git/refs -f ref="refs/heads/npm-deploy/$sha" -f sha="$sha"
+gh workflow run npm-package-deploy.yml --repo Sawtaytoes/charcuterie --ref "npm-deploy/$sha" -f sha="$sha"
+# after the run finishes:
+gh api -X DELETE "repos/Sawtaytoes/charcuterie/git/refs/heads/npm-deploy/$sha"
+```
+
+The run checks that `sha` is its own commit and is on `master`, so a run started on
+`master` after it moved refuses. Re-running the failed jobs of the release merge's CI also
+works, but only while `master` is still at the release merge. Only a green **push** to
+this repository's `master` deploys automatically; a fork's pull request never does.
 
 ## House rules that bite
 
