@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import {
   hostNamesToMask,
   hostSpellingsOf,
+  redactHosts,
 } from "./maskReportHost.js"
 
 /**
@@ -108,6 +109,29 @@ describe("hostNamesToMask", () => {
   })
 })
 
+describe("redactHosts", () => {
+  it("removes a host in any letter case, including in a TLS error", () => {
+    const hosts = hostNamesToMask({
+      VRT_S3_ENDPOINT: "https://reports.example.test",
+    })
+
+    expect(
+      redactHosts(
+        "Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: Host: reports.example.test. is not in the cert's altnames: DNS:REPORTS.EXAMPLE.TEST",
+        hosts,
+      ),
+    ).toBe(
+      "Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: Host: ***. is not in the cert's altnames: DNS:***",
+    )
+  })
+
+  it("treats a host as text, not as a pattern", () => {
+    expect(
+      redactHosts("10.0.0.5 10x0y0z5", ["10.0.0.5"]),
+    ).toBe("*** 10x0y0z5")
+  })
+})
+
 describe("maskReportHost.js", () => {
   it("prints only add-mask commands", () => {
     const output = execFileSync(
@@ -130,6 +154,31 @@ describe("maskReportHost.js", () => {
 
     expect(output).toBe(
       "::add-mask::reports.example.test\n::add-mask::s3.example.test\n",
+    )
+  })
+
+  it("redacts standard input with --redact", () => {
+    const output = execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(
+          new URL("./maskReportHost.js", import.meta.url),
+        ),
+        "--redact",
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH ?? "",
+          VRT_S3_PUBLIC_URL: "reports.example.test",
+        },
+        input:
+          "Report URL: https://Reports.Example.Test/k/index.html\nok\n",
+      },
+    )
+
+    expect(output).toBe(
+      "Report URL: https://***/k/index.html\nok\n",
     )
   })
 })

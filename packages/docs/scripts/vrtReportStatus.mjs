@@ -19,11 +19,10 @@
  *   VRT_REPORT_BASE_URL   report host (used when reg-suit omits the URL)
  *   VRT_STATUS_CONTEXT    default vrt/charcuterie
  *   VRT_REPORT_LINK       auto (default), report, or run
- *   VRT_REPOSITORY_PRIVATE  the event payload's `repository.private`
  *
- * The report host is private and this repository is public, so with
- * `auto` the status and the comment link the CI run and name the snapshot
- * key instead of linking the report. The rule is the shared workflow's
+ * The report host is private and this repository is public on GitHub, so
+ * the status and the comment link the CI run and name the snapshot key
+ * instead of linking the report. The rule is the shared workflow's
  * (`packages/ci/src/vrt/reportStatus.js`, `resolveReportLinkMode`).
  *
  * Exits non-zero when a story changed against its baseline **on a pull
@@ -58,7 +57,6 @@ const {
   VRT_REPORT_BASE_URL,
   VRT_STATUS_CONTEXT = "vrt/charcuterie",
   VRT_REPORT_LINK,
-  VRT_REPOSITORY_PRIVATE,
 } = process.env
 
 const COMMENT_MARKER = "<!-- vrt-charcuterie-report -->"
@@ -116,7 +114,6 @@ const summary = `${changed} changed · ${added} new · ${deleted} deleted · ${p
 
 const { kind } = detectHost(process.env)
 const linkMode = resolveReportLinkMode({
-  isRepositoryPrivate: VRT_REPOSITORY_PRIVATE === "true",
   kind,
   mode: VRT_REPORT_LINK,
 })

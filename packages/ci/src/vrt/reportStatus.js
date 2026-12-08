@@ -31,14 +31,13 @@
  *   VRT_REPORT_BASE_URL   report host the key is joined onto
  *   VRT_REPORT_LINK       `auto` (default), `report`, or `run`; see
  *                         `resolveReportLinkMode`
- *   VRT_REPOSITORY_PRIVATE  the event payload's `repository.private`
  *   GITHUB_RUN_ID, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT
  *                         used to link the run instead of the report
  *   VRT_WORKING_DIR       reg-suit's working directory (default .reg)
  *
- * The report host is private. A public repository's pull requests and
- * commit statuses are public, so there the comment and the status link the
- * CI run and name the snapshot key instead of linking the report.
+ * The report host is private, and every GitHub repository in the fleet is
+ * public, so on GitHub the comment and the status link the CI run and name
+ * the snapshot key instead of linking the report.
  *
  * The exit code, and why a push build never fails: reg-keygen resolves a
  * pull request and the commit it merges as to the SAME baseline, so the push
@@ -188,14 +187,14 @@ export const REPORT_LINK_MODES = Object.freeze([
  * Whether the comment and the commit status link the report itself
  * (`report`) or the CI run (`run`).
  *
- * The report lives on a private host, and a public repository's pull
- * requests and commit statuses are readable by anyone, so a link there
- * publishes that host. On GitHub the report is therefore linked only when
- * the event payload says the repository is private, whatever the caller
- * asked for: `report` on a public repository, or on one whose payload does
- * not say, still gets `run`. `run` is honored everywhere. `auto` links the
- * report on Forgejo, whose pull requests are on the same private network
- * as the report host, and on a private GitHub repository.
+ * The report lives on a private host, and a GitHub pull request or commit
+ * status is readable by anyone when the repository is public, which every
+ * GitHub repository in the fleet is. So GitHub always gets `run`, whatever
+ * the caller asked for. It does not trust the event payload's
+ * `repository.private`: a repository made public during a run would still
+ * carry `true` there. Forgejo's pull requests are on the same private
+ * network as the report host, so `auto` and `report` link the report there,
+ * and `run` links the run.
  *
  * The value must be exactly one of `REPORT_LINK_MODES`, or empty for
  * `auto`. The workflow checks it with the same rule before the capture.
@@ -203,15 +202,10 @@ export const REPORT_LINK_MODES = Object.freeze([
  * @param {{
  *   mode?: string | null,
  *   kind: "github" | "forgejo",
- *   isRepositoryPrivate: boolean,
  * }} options
  * @returns {"report" | "run"}
  */
-export const resolveReportLinkMode = ({
-  mode,
-  kind,
-  isRepositoryPrivate,
-}) => {
+export const resolveReportLinkMode = ({ mode, kind }) => {
   const requested = mode || "auto"
 
   if (!REPORT_LINK_MODES.includes(requested)) {
@@ -220,15 +214,9 @@ export const resolveReportLinkMode = ({
     )
   }
 
-  if (requested === "run") {
-    return "run"
-  }
-
-  if (kind === "github" && !isRepositoryPrivate) {
-    return "run"
-  }
-
-  return "report"
+  return kind === "github" || requested === "run"
+    ? "run"
+    : "report"
 }
 
 /**
@@ -457,8 +445,6 @@ export const reportStatus = async (env) => {
     reportUrl: env.VRT_REPORT_URL || parsed.url,
   })
   const linkMode = resolveReportLinkMode({
-    isRepositoryPrivate:
-      env.VRT_REPOSITORY_PRIVATE === "true",
     kind,
     mode: env.VRT_REPORT_LINK,
   })

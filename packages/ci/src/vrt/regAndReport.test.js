@@ -367,76 +367,30 @@ describe("verdict", () => {
 })
 
 describe("resolveReportLinkMode", () => {
-  it("links the run on a GitHub repository that is not known to be private", () => {
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "github",
-        mode: "auto",
-      }),
-    ).toBe("run")
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "github",
-      }),
-    ).toBe("run")
+  it("always links the run on GitHub, whatever is asked", () => {
+    for (const mode of [
+      undefined,
+      "",
+      "auto",
+      "report",
+      "run",
+    ]) {
+      expect(
+        resolveReportLinkMode({ kind: "github", mode }),
+      ).toBe("run")
+    }
   })
 
-  it("links the report on a private GitHub repository and on Forgejo", () => {
+  it("links the report on Forgejo unless run is asked", () => {
+    for (const mode of [undefined, "", "auto", "report"]) {
+      expect(
+        resolveReportLinkMode({ kind: "forgejo", mode }),
+      ).toBe("report")
+    }
     expect(
       resolveReportLinkMode({
-        isRepositoryPrivate: true,
-        kind: "github",
-        mode: "auto",
-      }),
-    ).toBe("report")
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "forgejo",
-        mode: "",
-      }),
-    ).toBe("report")
-  })
-
-  it("honors run everywhere, and report only where the report host is private", () => {
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: true,
-        kind: "github",
-        mode: "run",
-      }),
-    ).toBe("run")
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
         kind: "forgejo",
         mode: "run",
-      }),
-    ).toBe("run")
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: true,
-        kind: "github",
-        mode: "report",
-      }),
-    ).toBe("report")
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "forgejo",
-        mode: "report",
-      }),
-    ).toBe("report")
-  })
-
-  it("never links the report on a public GitHub repository, even when asked", () => {
-    expect(
-      resolveReportLinkMode({
-        isRepositoryPrivate: false,
-        kind: "github",
-        mode: "report",
       }),
     ).toBe("run")
   })
@@ -445,7 +399,6 @@ describe("resolveReportLinkMode", () => {
     for (const mode of ["hidden", " run ", "Run"]) {
       expect(() =>
         resolveReportLinkMode({
-          isRepositoryPrivate: false,
           kind: "github",
           mode,
         }),
@@ -652,10 +605,8 @@ describe("reportStatus", () => {
     return { code, requests }
   }
 
-  it("keeps the report host out of a public GitHub repository's status and comment", async () => {
-    const { code, requests } = await runReport({
-      VRT_REPOSITORY_PRIVATE: "false",
-    })
+  it("keeps the report host out of a GitHub repository's status and comment", async () => {
+    const { code, requests } = await runReport({})
 
     expect(code).toBe(0)
     expect(JSON.stringify(requests)).not.toContain(
@@ -681,18 +632,9 @@ describe("reportStatus", () => {
     })
   })
 
-  it("treats a payload with no privacy flag as public", async () => {
-    const { requests } = await runReport({})
-
-    expect(JSON.stringify(requests)).not.toContain(
-      privateHost,
-    )
-  })
-
   it("keeps a public push build's status clean", async () => {
     const { requests } = await runReport({
       VRT_PR_NUMBER: "",
-      VRT_REPOSITORY_PRIVATE: "false",
     })
 
     expect(requests).toHaveLength(1)
@@ -706,15 +648,12 @@ describe("reportStatus", () => {
   })
 
   it("replaces an old comment that linked the report with a clean body", async () => {
-    const { requests } = await runReport(
-      { VRT_REPOSITORY_PRIVATE: "false" },
-      [
-        {
-          body: `${commentMarker("vrt")}\n[Open the full diff report](https://${privateHost}/old/index.html)\n`,
-          id: 99,
-        },
-      ],
-    )
+    const { requests } = await runReport({}, [
+      {
+        body: `${commentMarker("vrt")}\n[Open the full diff report](https://${privateHost}/old/index.html)\n`,
+        id: 99,
+      },
+    ])
     const patch = requests.find(
       ({ method }) => method === "PATCH",
     )
@@ -742,10 +681,9 @@ describe("reportStatus", () => {
     })
   })
 
-  it("links the run when a public GitHub caller asks for the report", async () => {
+  it("links the run when a GitHub caller asks for the report", async () => {
     const { requests } = await runReport({
       VRT_REPORT_LINK: "report",
-      VRT_REPOSITORY_PRIVATE: "false",
     })
 
     expect(JSON.stringify(requests)).not.toContain(
@@ -753,17 +691,14 @@ describe("reportStatus", () => {
     )
   })
 
-  it("links the report on a private GitHub repository", async () => {
+  it("ignores a payload that still says the repository is private", async () => {
     const { requests } = await runReport({
       VRT_REPOSITORY_PRIVATE: "true",
     })
 
-    expect(
-      requests.find(({ url }) => url.includes("/statuses/"))
-        ?.body,
-    ).toMatchObject({
-      target_url: `https://${privateHost}/abc123/index.html`,
-    })
+    expect(JSON.stringify(requests)).not.toContain(
+      privateHost,
+    )
   })
 })
 
@@ -834,9 +769,10 @@ describe("Charcuterie's own vrtReportStatus.mjs", () => {
     }
   }
 
-  it("links the run and names the key on a public repository", async () => {
+  it("links the run and names the key", async () => {
     const requests = await runScript({
-      VRT_REPOSITORY_PRIVATE: "false",
+      VRT_REPORT_LINK: "report",
+      VRT_REPOSITORY_PRIVATE: "true",
     })
 
     expect(requests).not.toContain(privateHost)
@@ -844,14 +780,6 @@ describe("Charcuterie's own vrtReportStatus.mjs", () => {
       "https://github.com/owner/charcuterie/actions/runs/888",
     )
     expect(requests).toContain("abc123")
-  })
-
-  it("links the report on a private repository", async () => {
-    const requests = await runScript({
-      VRT_REPOSITORY_PRIVATE: "true",
-    })
-
-    expect(requests).toContain(privateHost)
   })
 })
 

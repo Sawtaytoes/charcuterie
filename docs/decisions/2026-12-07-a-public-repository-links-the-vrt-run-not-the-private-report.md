@@ -8,37 +8,40 @@
 
 ## Decision
 
-**On a public repository, the VRT commit status links the CI run, and the pull request
-comment links the CI run and names the snapshot key. Neither links the reg-suit report.**
-The report host is private, and a public repository's statuses and comments can be read by
-anyone.
+**On GitHub, the VRT commit status links the CI run, and the pull request comment links the
+CI run and names the snapshot key. Neither links the reg-suit report.** The report host is
+private, and every GitHub repository in the fleet is public, so its statuses and comments can
+be read by anyone.
 
-The shared workflow's `reportLink` input sets this. It takes exactly `auto`, `report`, or
-`run`, and the default is `auto`:
+The shared workflow's `reportLink` input takes exactly `auto`, `report`, or `run`, and the
+default is `auto`:
 
-- On GitHub, the report is linked only when the event payload has
-  `repository.private: true`. Every other GitHub repository gets `run`, whatever the caller
-  asked for. That includes a payload with no privacy flag, such as a scheduled run, so an
-  unknown repository keeps the host off the page.
-- On Forgejo, `auto` and `report` link the report. Its pull requests are on the same private
-  network as the report host.
-- `run` is honored on both hosts. The status links
-  `<server>/<owner>/<repo>/actions/runs/<id>` (with the attempt for a re-run; Forgejo uses
-  the run number). The comment says that the report is on the private report host and gives
-  the snapshot key, so a reader on the private network can open it.
+- **On GitHub, every value gives `run`.** The rule does not read the event payload's
+  `repository.private`: a repository made public during a run would still carry `true` there,
+  and no GitHub repository in the fleet is private.
+- **On Forgejo, `auto` and `report` link the report.** Its pull requests are on the same
+  private network as the report host. `run` links the run there too.
+- `run` sets the status `target_url` to `<server>/<owner>/<repo>/actions/runs/<id>` (with the
+  attempt for a re-run; Forgejo uses the run number). The comment says that the report is on
+  the private report host and gives the snapshot key, so a reader on the private network can
+  open it.
 
 The rule lives in `resolveReportLinkMode` in `packages/ci/src/vrt/reportStatus.js`.
 Charcuterie's own `vrt` job (`packages/docs/scripts/vrtReportStatus.mjs`) does not use the
-shared workflow, but it imports the same rule, because Charcuterie is public too. The
-workflow refuses an unknown `reportLink` value before the capture, with the same exact
-values as the function.
+shared workflow, but it imports the same rule. The workflow refuses an unknown `reportLink`
+value before the capture, with the same exact values as the function.
 
-Both jobs also mask the host of the report URL, the public report host, and the S3 endpoint
-in their logs (`maskReportHost.js` prints an `::add-mask::` for each spelling), before any
-step that talks to the store. GitHub masks only a secret's exact value, case-sensitively,
-and reg-suit, the S3 client, and a DNS error print a host with another scheme, with none,
-without its port, in lower case, or as an IPv6 literal without brackets. So the job masks the
-host as written, in lower case, and an IPv6 literal with and without its brackets.
+**Both jobs also keep the private host names out of their logs**, with
+`packages/ci/src/vrt/maskReportHost.js`:
+
+- Before any step that talks to the store, it prints an `::add-mask::` for each spelling of
+  the report URL's host, the public report host, and the S3 endpoint: as written, in lower
+  case, and an IPv6 literal with and without its brackets. GitHub masks only a secret's exact
+  value, case-sensitively.
+- The baseline preflight and the reg-suit compare pipe their output (stdout and stderr)
+  through `maskReportHost.js --redact`, which replaces each host in any letter case. An error
+  from those steps can name a host in a case that no mask matches, such as a certificate's
+  name in a TLS error. The compare's raw output still goes to the file that the reporter reads.
 
 ## Context
 
@@ -57,11 +60,11 @@ exactly, so the jobs now mask the host spellings themselves.
 - **The default must be safe without a caller change.** Each public caller imports the
   workflow by the moving tag `workflows-v1`. With `auto`, moving the tag fixes all of them
   at once, and a new public caller is safe from its first run.
-- **A caller cannot turn the leak back on.** `report` on a public GitHub repository still
-  gives `run`, so a copied caller block cannot publish the host.
-- **The payload, not a list of repository names.** `github.event.repository.private` comes
-  with every pull request and push event, on both hosts. A list would need an edit for each
-  new repository, and a missing name would leak.
+- **A caller cannot turn the leak back on.** `report` on GitHub still gives `run`, so a
+  copied caller block cannot publish the host.
+- **The host, not the repository's visibility.** Every GitHub repository in the fleet is
+  public, and the payload's privacy flag can be out of date by the time the reporter posts.
+  The host is known for certain, so the rule needs no lookup that could fail or be stale.
 - **Forgejo keeps the report link.** Its pull requests are on the same private network as the report host,
   and the link is how a reviewer opens the diff.
 

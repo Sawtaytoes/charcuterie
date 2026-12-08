@@ -277,7 +277,7 @@ vrt:
 | `actualDir` | `.vrt-actual` | Where the shots go, relative to the repo root. |
 | `thresholdRate` | `0.02` | Share of a shot's pixels, 0 to 1, that may differ before it counts as changed. The default absorbs browser rendering jitter. A capture that is byte-identical from run to run should pass `0`: one theme color changed in a game menu moved 0.1% and 0.4% of the pixels of two shots, and both passed at `0.02`. |
 | `statusContext` | `vrt` | Commit-status context of the verdict. |
-| `reportLink` | `auto` | What the comment and the commit status link. `report` links the reg-suit report, whose host is private. `run` links the CI run and names the snapshot key. `auto` is `report` on Forgejo and on a GitHub repository whose payload says it is private, and `run` on every other GitHub repository. On a GitHub repository that the payload does not mark private, `report` also gives `run`, so a public page never names the report host ([decision](../../docs/decisions/2026-12-07-a-public-repository-links-the-vrt-run-not-the-private-report.md)). |
+| `reportLink` | `auto` | What the comment and the commit status link. `report` links the reg-suit report, whose host is private. `run` links the CI run and names the snapshot key. On GitHub every value gives `run`, because every fleet repository there is public. On Forgejo, `auto` and `report` link the report ([decision](../../docs/decisions/2026-12-07-a-public-repository-links-the-vrt-run-not-the-private-report.md)). |
 | `timeoutMinutes` | `60` | Job timeout. |
 | `charcuterieRepository` | `Sawtaytoes/charcuterie` | Where the tools come from. **A Forgejo caller sets `sawtaytoes/charcuterie`.** |
 | `charcuterieRef` | `workflows-v1` | Keep it equal to the ref in `uses:`. |

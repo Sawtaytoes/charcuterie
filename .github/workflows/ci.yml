@@ -411,7 +411,10 @@ jobs:
           set -euo pipefail
           export VRT_BASELINE_FILE="$RUNNER_TEMP/vrt-baseline-selection.json"
           echo "VRT_BASELINE_FILE=$VRT_BASELINE_FILE" >> "$GITHUB_ENV"
-          VRT_DEPENDENCY_ROOT="$PWD" node ../ci/src/vrt/selectPublishedBaseline.js
+          # Through the redactor: an error can name a private host in a
+          # letter case that no mask matches.
+          VRT_DEPENDENCY_ROOT="$PWD" node ../ci/src/vrt/selectPublishedBaseline.js 2>&1 \
+            | node ../ci/src/vrt/maskReportHost.js --redact
       - run: pnpm --filter @charcuterie/docs exec playwright install chromium
       - run: pnpm build:storybook
       - run: pnpm --filter @charcuterie/docs vrt:capture
@@ -427,7 +430,9 @@ jobs:
           AWS_REGION: ${{ secrets.VRT_S3_REGION }}
         run: |
           set -o pipefail
-          pnpm vrt:compare | tee reg-out.txt
+          # The raw output goes to reg-out.txt for the key and URL; the log
+          # gets it through the redactor.
+          pnpm vrt:compare 2>&1 | tee reg-out.txt | node ../ci/src/vrt/maskReportHost.js --redact
           echo "key=$(grep -oP "current snapshot key: '\K[0-9a-f]+" reg-out.txt | tail -1)" >> "$GITHUB_OUTPUT"
           echo "url=$(grep -oP 'Report URL: \K\S+' reg-out.txt | tail -1)" >> "$GITHUB_OUTPUT"
 
@@ -440,8 +445,4 @@ jobs:
           VRT_PR_NUMBER: ${{ github.event.pull_request.number }}
           VRT_REPORT_URL: ${{ steps.regsuit.outputs.url }}
           VRT_REPORT_KEY: ${{ steps.regsuit.outputs.key }}
-          # This repository is public and the report host is private, so the
-          # status and the comment link this run instead (`reportLink: auto`
-          # in the shared workflow follows the same rule).
-          VRT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: node scripts/vrtReportStatus.mjs

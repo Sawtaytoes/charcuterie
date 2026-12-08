@@ -3,9 +3,9 @@
 # Visual regression: the repo produces PNG shots into ONE directory,
 # reg-suit compares them against the baseline in the repo's own S3 bucket,
 # publishes the report there, and the verdict comes back as a commit status
-# and one pull-request comment. The report host is private: on a public
-# repository the status and the comment link the CI run, not the report
-# (`reportLink`).
+# and one pull-request comment. The report host is private: on GitHub, where
+# every fleet repository is public, the status and the comment link the CI
+# run, not the report (`reportLink`).
 #
 #   # a GitHub repo
 #   vrt:
@@ -172,10 +172,9 @@ on:
           What the PR comment and the commit status link. `report` links
           the reg-suit report, whose host is private. `run` links this CI
           run and names the snapshot key instead, so a public page never
-          names the report host. `auto` picks `report` on Forgejo and on a
-          GitHub repository whose event payload says it is private, and
-          `run` on every other GitHub repository. On a GitHub repository
-          that the payload does not mark private, `report` also gives `run`.
+          names the report host. On GitHub every value gives `run`: every
+          GitHub repository in the fleet is public. On Forgejo, `auto` and
+          `report` link the report.
         type: string
         required: false
         default: auto
@@ -393,7 +392,12 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_S3_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_S3_SECRET_KEY }}
           AWS_REGION: ${{ secrets.VRT_S3_REGION }}
-        run: node "$VRT_TOOLS/selectPublishedBaseline.js"
+        # Output goes through the redactor: an error can name a private host
+        # in a letter case that no mask matches.
+        run: |
+          set -euo pipefail
+          node "$VRT_TOOLS/selectPublishedBaseline.js" 2>&1 \
+            | node "$VRT_TOOLS/maskReportHost.js" --redact
 
       - name: Set up with the repo's package manager
         if: ${{ inputs.setupCommand == 'auto' }}
@@ -452,9 +456,13 @@ jobs:
           # reg-suit resolves its plugins from the repo root. They live with
           # the tools, and NODE_PATH is how a `require.resolve` with `paths`
           # still finds them. Scoped to this step only.
+          # The raw output goes to the file the reporter reads; the log gets
+          # it through the redactor, since an error can name a private host
+          # in a letter case that no mask matches.
           NODE_PATH="$VRT_TOOLS/node_modules" \
-            "$VRT_TOOLS/node_modules/.bin/reg-suit" --config .regconfig.json run \
-            | tee "$RUNNER_TEMP/reg-suit-output.txt"
+            "$VRT_TOOLS/node_modules/.bin/reg-suit" --config .regconfig.json run 2>&1 \
+            | tee "$RUNNER_TEMP/reg-suit-output.txt" \
+            | node "$VRT_TOOLS/maskReportHost.js" --redact
 
       - name: Post the commit status and PR comment
         env:
@@ -464,9 +472,6 @@ jobs:
           VRT_STATUS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           VRT_PR_NUMBER: ${{ github.event.pull_request.number }}
           VRT_REG_OUTPUT: ${{ runner.temp }}/reg-suit-output.txt
-          # `true` only when the payload says so; an absent value counts as
-          # public, so `reportLink: auto` keeps the report host off the page.
-          VRT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         run: node "$VRT_TOOLS/reportStatus.js"
 
       # Last, while this job's `node_modules` (the repo's and the tools')

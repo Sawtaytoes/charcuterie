@@ -9,6 +9,12 @@
  * literal without brackets. So each of those spellings is masked as well.
  * GitHub and Forgejo do not print the `::add-mask::` line itself.
  *
+ * With `--redact`, it instead copies standard input to standard output with
+ * every host spelling replaced by `***`, ignoring letter case. The steps
+ * that talk to the store pipe their output through it, because an error
+ * can name a host in a case that no mask matches (a certificate's name in
+ * a TLS error, for example), and a mask is case-sensitive.
+ *
  * Environment (from the job):
  *   VRT_REPORT_BASE_URL   report host, a URL
  *   VRT_S3_PUBLIC_URL     report host, a URL or a bare host
@@ -16,6 +22,7 @@
  */
 
 import { resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
 export const MASKED_VARIABLES = Object.freeze([
@@ -93,13 +100,46 @@ export const hostNamesToMask = (env) => [
   ),
 ]
 
+/**
+ * Replace every occurrence of each host, in any letter case, with `***`.
+ *
+ * @param {string} text
+ * @param {string[]} hosts
+ * @returns {string}
+ */
+export const redactHosts = (text, hosts) =>
+  [...hosts]
+    .sort((a, b) => b.length - a.length)
+    .reduce(
+      (redacted, host) =>
+        redacted.replace(
+          new RegExp(
+            host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+            "gi",
+          ),
+          "***",
+        ),
+      text,
+    )
+
 const isMain =
   process.argv[1] != null &&
   resolve(process.argv[1]) ===
     fileURLToPath(import.meta.url)
 
 if (isMain) {
-  for (const host of hostNamesToMask(process.env)) {
-    console.log(`::add-mask::${host}`)
+  const hosts = hostNamesToMask(process.env)
+
+  if (process.argv.includes("--redact")) {
+    for await (const line of createInterface({
+      crlfDelay: Number.POSITIVE_INFINITY,
+      input: process.stdin,
+    })) {
+      process.stdout.write(`${redactHosts(line, hosts)}\n`)
+    }
+  } else {
+    for (const host of hosts) {
+      console.log(`::add-mask::${host}`)
+    }
   }
 }
