@@ -33,7 +33,7 @@ import { commandFor } from "./config.js"
  *   status: "active" | "pending",
  *   tags?: string[],
  *   steps: string[],
- *   examples?: string[][],
+ *   examples?: string[][][],
  *   code: string[],
  * }} LockedRequirement
  *
@@ -276,7 +276,10 @@ export const buildLock = (analysis, previous) => {
               `${step.keyword} ${step.text}${step.argument ? `\n${step.argument}` : ""}`,
           ) ?? []
 
-      const [examples] = scenario.examples
+      const examples = scenario.examples.map((table) => [
+        table.header,
+        ...table.rows,
+      ])
       // Every tag that changes how or where the scenario runs, such
       // as `@responsive`, which moves it to the four-window project.
       const tags = scenario.tags
@@ -303,11 +306,7 @@ export const buildLock = (analysis, previous) => {
           ...backgroundSteps,
           ...scenario.templateSteps,
         ],
-        ...(examples
-          ? {
-              examples: [examples.header, ...examples.rows],
-            }
-          : {}),
+        ...(examples.length > 0 ? { examples } : {}),
         code: [...code].sort(),
       }
     }
