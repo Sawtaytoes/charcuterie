@@ -9,9 +9,14 @@ import {
 import type {
   BoardDropLane,
   BoardDropTarget,
+  BoardGridIndicator,
   BoardRect,
 } from "./boardMove.ts"
-import { chooseDropTarget } from "./boardMove.ts"
+import {
+  chooseDropTarget,
+  chooseGridSlot,
+  getGridIndicator,
+} from "./boardMove.ts"
 
 /**
  * Pointer dragging for the board — **on Pointer Events, with no
@@ -80,17 +85,79 @@ export type BoardDragOrigin = {
 
 export type BoardDragState = BoardDragOrigin & {
   /**
+   * Where a grid's indicator is drawn: a bar in the gap beside the
+   * slot, in the lane's own box. `null` in the `list` layout, and
+   * while the pointer is over no lane the snapshot knows about.
+   */
+  gridIndicator: BoardGridIndicator | null
+  /**
    * Where the indicator is drawn, in pixels from the top of the
    * target lane's list box. `null` while the pointer is over no
-   * lane the snapshot knows about.
+   * lane the snapshot knows about, and in the `grid` layout, which
+   * draws `gridIndicator` instead.
    */
   indicatorOffset: number | null
   target: BoardDropTarget | null
 }
 
 type LaneSnapshot = BoardDropLane & {
+  columnGap: number
   gap: number
   listTop: number
+}
+
+/**
+ * The controls a press inside a whole-card handle belongs to rather
+ * than to the drag.
+ *
+ * A host may spread the grip onto a whole card, and a card holds
+ * buttons, links and fields. A press on one of those starting a drag
+ * would capture the pointer onto the card, so the control's own
+ * click never arrives, and a field could never be selected into.
+ * Checked only BETWEEN the press and the handle: a handle that is
+ * itself a button, as `Board`'s is, still drags.
+ */
+const INTERACTIVE_SELECTOR = [
+  "a[href]",
+  "button",
+  "input",
+  "label",
+  "select",
+  "summary",
+  "textarea",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[role='button']",
+  "[role='checkbox']",
+  "[role='combobox']",
+  "[role='link']",
+  "[role='menuitem']",
+  "[role='option']",
+  "[role='radio']",
+  "[role='slider']",
+  "[role='switch']",
+  "[role='tab']",
+  "[role='textbox']",
+].join(",")
+
+/**
+ * Whether a press began on a control inside the handle, rather than
+ * on the handle itself.
+ */
+export const getIsPressOnInnerControl = (
+  target: EventTarget | null | undefined,
+  handle: Element,
+): boolean => {
+  if (!(target instanceof Element)) {
+    return false
+  }
+
+  const control = target.closest(INTERACTIVE_SELECTOR)
+
+  return (
+    control !== null &&
+    control !== handle &&
+    handle.contains(control)
+  )
 }
 
 /**
@@ -308,6 +375,7 @@ const blockNextClick = (handle: Element) => {
 
 export const useBoardDrag = ({
   itemSelector = "[data-board-card]",
+  layout = "list",
   onDrop,
 }: {
   /**
@@ -324,6 +392,14 @@ export const useBoardDrag = ({
    * contract with a hit test.
    */
   itemSelector?: string
+  /**
+   * `grid` when the items wrap into rows, as in a multi-column CSS
+   * grid: the drop index then follows reading order through the
+   * rows, and the indicator is `gridIndicator`, a bar beside the
+   * slot. `list`, the default, is one column, which every lane
+   * `Board` draws.
+   */
+  layout?: "grid" | "list"
   onDrop: (
     origin: BoardDragOrigin,
     target: BoardDropTarget,
@@ -339,6 +415,7 @@ export const useBoardDrag = ({
       clientY: number
       currentTarget: EventTarget & Element
       pointerId: number
+      target?: EventTarget | null
     },
     origin: BoardDragOrigin,
   ) => void
@@ -420,19 +497,22 @@ export const useBoardDrag = ({
           element.querySelectorAll(itemSelector),
         )
 
+        const style = globalThis.getComputedStyle(element)
+
         return {
           cardRects: cardElements.map(toRect),
-          gap:
-            Number.parseFloat(
-              globalThis.getComputedStyle(element).rowGap,
-            ) || 0,
+          columnGap:
+            Number.parseFloat(style.columnGap) || 0,
+          gap: Number.parseFloat(style.rowGap) || 0,
+          isGrid: layout === "grid",
+          isRightToLeft: style.direction === "rtl",
           key,
           listTop: element.getBoundingClientRect().top,
           rect: toRect(element),
         }
       },
     )
-  }, [itemSelector])
+  }, [itemSelector, layout])
 
   /**
    * Where the item is now: its lane, and its index among that lane's
@@ -477,8 +557,20 @@ export const useBoardDrag = ({
       )
 
       const indicatorOffset =
-        lane && target
+        lane && target && !lane.isGrid
           ? getIndicatorOffset(lane, target.index)
+          : null
+
+      const gridIndicator =
+        lane && target && lane.isGrid
+          ? getGridIndicator(
+              lane,
+              chooseGridSlot(
+                lane.cardRects,
+                point,
+                lane.isRightToLeft,
+              ),
+            )
           : null
 
       // The layout watcher calls this after every DOM change, and the
@@ -486,6 +578,12 @@ export const useBoardDrag = ({
       // render again.
       if (
         indicatorOffset === origin.indicatorOffset &&
+        gridIndicator?.blockOffset ===
+          origin.gridIndicator?.blockOffset &&
+        gridIndicator?.blockSize ===
+          origin.gridIndicator?.blockSize &&
+        gridIndicator?.inlineOffset ===
+          origin.gridIndicator?.inlineOffset &&
         target?.index === origin.target?.index &&
         target?.laneKey === origin.target?.laneKey
       ) {
@@ -494,6 +592,7 @@ export const useBoardDrag = ({
 
       setDragState({
         ...origin,
+        gridIndicator,
         indicatorOffset,
         target,
       })
@@ -508,10 +607,20 @@ export const useBoardDrag = ({
         clientY: number
         currentTarget: EventTarget & Element
         pointerId: number
+        target?: EventTarget | null
       },
       origin: BoardDragOrigin,
     ) => {
       const handle = pointerEvent.currentTarget
+
+      if (
+        getIsPressOnInnerControl(
+          pointerEvent.target,
+          handle,
+        )
+      ) {
+        return
+      }
 
       const startX = pointerEvent.clientX
 
@@ -611,6 +720,7 @@ export const useBoardDrag = ({
 
           setDragState({
             ...origin,
+            gridIndicator: null,
             indicatorOffset: null,
             target: null,
           })

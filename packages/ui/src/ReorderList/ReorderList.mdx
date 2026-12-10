@@ -6,7 +6,8 @@ import * as ReorderListStories from "./ReorderList.stories";
 
 # ReorderList
 
-A vertical list put in a different order — by two buttons, or by dragging a handle.
+A vertical list, or a wrapping grid of cards, put in a different order — by two buttons, or
+by dragging a handle.
 
 <Canvas of={ReorderListStories.Playground} />
 
@@ -51,6 +52,54 @@ Pointer Events cost the same — nothing — and are one code path for mouse, to
 The handle carries `touch-action: none`. Without it the browser claims the gesture for a
 scroll and the `pointermove` stream stops one frame in, which reads as "the drag works on my
 desktop and not on my tablet".
+
+## A wrapping grid of cards
+
+<Canvas of={ReorderListStories.Grid} />
+
+Pass `layout="grid"` when the host lays the items out in rows that wrap, as a multi-column
+CSS grid does. The grid itself stays the host's: its classes go on `className`, exactly as a
+list's `flex flex-col` does. The prop only tells the drag how to read what it measures.
+
+```tsx
+<ReorderList
+  className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3"
+  items={cards}
+  label="Cards"
+  layout="grid"
+  onReorder={reorder}
+  renderItem={({ gripProps, item, moveBy, isFirst, isLast }) => (
+    <article {...(isFinePointer ? gripProps : {})}>
+      {item.label}
+      <button disabled={isFirst} onClick={() => moveBy(-1)}>Earlier</button>
+      <button disabled={isLast} onClick={() => moveBy(1)}>Later</button>
+    </article>
+  )}
+/>
+```
+
+In a grid, a drop follows **reading order**. The row is chosen by the pointer's height, with
+the gap between two rows split at its middle; within the row, the card goes before or after
+another by that card's **horizontal** middle. A right-to-left container is read from its
+right edge, from its computed `direction`, with no prop. The indicator is an upright bar
+in the gap beside the slot, as tall as the row.
+
+The end of one row and the start of the next are the same index, and the indicator is drawn
+in the row the pointer is over, so the bar never jumps to a row the person is not looking at.
+
+`moveBy(-1)` and `moveBy(1)` still move one place in reading order, so the buttons read
+"earlier" and "later" rather than "up" and "down".
+
+## The whole card, or a grip
+
+`gripProps` can go on a small grip or on the whole card. A press that starts on a button,
+link, field, label or other control **inside** the element that carries `gripProps` never
+starts a drag, so a card's own controls keep working when the card is the handle.
+
+Spread it on the whole card only on a fine pointer, as the grid story does with
+`useMediaQuery` over `(pointer: fine)`. `gripProps` carries `touch-action: none`, and a card
+that fills a phone's width would then leave the thumb nothing to scroll the page with. On a
+coarse pointer, put `gripProps` on a grip.
 
 ## One row gets no controls
 

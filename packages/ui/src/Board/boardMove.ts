@@ -22,6 +22,19 @@
  */
 export type BoardDropLane = {
   cardRects: readonly BoardRect[]
+  /**
+   * The cards wrap into rows, as in a multi-column CSS grid, so the
+   * drop index follows reading order through the rows rather than
+   * the cards' vertical midpoints alone. Absent is a single column,
+   * which is every lane `Board` draws.
+   */
+  isGrid?: boolean
+  /**
+   * The lane reads right to left, so a row's first card is its
+   * rightmost one. Read only when `isGrid` is set: a single column
+   * has no inline order to reverse.
+   */
+  isRightToLeft?: boolean
   key: string
   rect: BoardRect
 }
@@ -115,6 +128,193 @@ export const chooseDropIndex = (
   ).length
 
 /**
+ * One wrapped row of a grid: the index of its first card, and the
+ * rectangles of the cards in it, in reading order.
+ */
+export type BoardGridRow = {
+  /** The lowest edge of any card in the row. */
+  bottom: number
+  rects: readonly BoardRect[]
+  startIndex: number
+  /** The highest edge of any card in the row. */
+  top: number
+}
+
+/**
+ * The rows a grid's cards have wrapped into, in reading order.
+ *
+ * The cards arrive in DOM order, which is reading order for a grid
+ * that auto-places them, so a row is a run of consecutive cards. A
+ * card starts a new row when its vertical midpoint is below the
+ * bottom of the row so far. Midpoint against bottom, rather than an
+ * equal `top`, so a row whose cards are aligned to the start and are
+ * of different heights is still one row.
+ */
+export const groupIntoRows = (
+  cardRects: readonly BoardRect[],
+): BoardGridRow[] =>
+  cardRects.reduce<
+    (BoardGridRow & { rects: BoardRect[] })[]
+  >((rows, rect, index) => {
+    const row = rows.at(-1)
+
+    const bottom = rect.top + rect.height
+
+    if (row && rect.top + rect.height / 2 < row.bottom) {
+      row.rects.push(rect)
+
+      row.bottom = Math.max(row.bottom, bottom)
+
+      row.top = Math.min(row.top, rect.top)
+
+      return rows
+    }
+
+    rows.push({
+      bottom,
+      rects: [rect],
+      startIndex: index,
+      top: rect.top,
+    })
+
+    return rows
+  }, [])
+
+/**
+ * The row and slot a point lands on in a grid.
+ *
+ * `rowIndex` is returned with `index` because the two ends of a
+ * wrap are the same index and are not the same place: "after the
+ * last card of row one" and "before the first card of row two" both
+ * insert at the same position, and the indicator belongs in the row
+ * the pointer is over.
+ */
+export type BoardGridSlot = {
+  index: number
+  rowIndex: number
+}
+
+/**
+ * Where in a grid a point lands.
+ *
+ * The row first, by the pointer's height: each row owns its own
+ * band, and the gap between two rows is split at its middle. Above
+ * the first row is the first row, below the last is the last. Then
+ * the slot within that row, by the same midpoint rule as a single
+ * column, turned on its side: the number of the row's cards whose
+ * horizontal midpoint the pointer has passed in reading direction.
+ */
+export const chooseGridSlot = (
+  cardRects: readonly BoardRect[],
+  point: BoardPoint,
+  isRightToLeft = false,
+): BoardGridSlot => {
+  const rows = groupIntoRows(cardRects)
+
+  const rowIndex = rows.filter((row, index) => {
+    const next = rows[index + 1]
+
+    return (
+      next !== undefined &&
+      point.y > (row.bottom + next.top) / 2
+    )
+  }).length
+
+  const row = rows[rowIndex]
+
+  if (!row) {
+    return { index: 0, rowIndex: 0 }
+  }
+
+  const passed = row.rects.filter((rect) => {
+    const middle = rect.left + rect.width / 2
+
+    return isRightToLeft
+      ? point.x < middle
+      : point.x > middle
+  }).length
+
+  return { index: row.startIndex + passed, rowIndex }
+}
+
+/**
+ * Where a grid's drop indicator goes: a bar standing in the gap
+ * beside the slot, as tall as the row it is in.
+ *
+ * Every number is in the lane's own box: `blockOffset` from its top
+ * edge, and `inlineOffset` from its inline-start edge — the left in
+ * a left-to-right lane, the right in a right-to-left one — so a host
+ * positions the bar with `inset-block-start` and `inset-inline-start`
+ * and never asks which way the text runs.
+ *
+ * The bar sits halfway across the gap between two cards. At either
+ * end of a row there is no second card, so it sits half a column gap
+ * outside the card it is beside, which is where the gap would be.
+ */
+export type BoardGridIndicator = {
+  blockOffset: number
+  blockSize: number
+  inlineOffset: number
+}
+
+export const getGridIndicator = (
+  {
+    cardRects,
+    columnGap,
+    isRightToLeft = false,
+    rect: laneRect,
+  }: Pick<
+    BoardDropLane,
+    "cardRects" | "isRightToLeft" | "rect"
+  > & {
+    columnGap: number
+  },
+  slot: BoardGridSlot,
+): BoardGridIndicator => {
+  const row = groupIntoRows(cardRects)[slot.rowIndex]
+
+  if (!row) {
+    return { blockOffset: 0, blockSize: 0, inlineOffset: 0 }
+  }
+
+  const laneStart = isRightToLeft
+    ? laneRect.left + laneRect.width
+    : laneRect.left
+
+  // Distances along the reading direction, from the lane's
+  // inline-start edge.
+  const getStart = (rect: BoardRect) =>
+    isRightToLeft
+      ? laneStart - (rect.left + rect.width)
+      : rect.left - laneStart
+
+  const getEnd = (rect: BoardRect) =>
+    isRightToLeft
+      ? laneStart - rect.left
+      : rect.left + rect.width - laneStart
+
+  const previous =
+    row.rects[slot.index - row.startIndex - 1]
+
+  const next = row.rects[slot.index - row.startIndex]
+
+  const inlineOffset =
+    previous && next
+      ? (getEnd(previous) + getStart(next)) / 2
+      : previous
+        ? getEnd(previous) + columnGap / 2
+        : next
+          ? getStart(next) - columnGap / 2
+          : 0
+
+  return {
+    blockOffset: row.top - laneRect.top,
+    blockSize: row.bottom - row.top,
+    inlineOffset,
+  }
+}
+
+/**
  * The lane and index a pointer is currently over.
  *
  * Hit test first, nearest-lane second, and `null` only when there
@@ -142,7 +342,13 @@ export const chooseDropTarget = (
     )
 
   return {
-    index: chooseDropIndex(lane.cardRects, point),
+    index: lane.isGrid
+      ? chooseGridSlot(
+          lane.cardRects,
+          point,
+          lane.isRightToLeft,
+        ).index
+      : chooseDropIndex(lane.cardRects, point),
     laneKey: lane.key,
   }
 }

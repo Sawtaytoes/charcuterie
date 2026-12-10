@@ -48,8 +48,13 @@ export type ReorderListRenderArguments<
    * Absent — as an empty object — when the list is too short to
    * reorder, so a one-row list has no dead handle on it.
    *
-   * It is a **handle**, never the whole row: a row holds links,
-   * and a link is draggable already.
+   * A grip, or the whole card. A press on a button, link, field or
+   * other control INSIDE the element never starts a drag, so the
+   * whole card can carry it and its controls still work. Spread it on
+   * the whole card only on a fine pointer, though: it carries
+   * `touch-action: none`, and a card that fills a phone's screen
+   * would then leave nothing to scroll the page with. On a coarse
+   * pointer, put it on a grip.
    */
   gripProps: {
     onPointerDown?: (event: {
@@ -57,6 +62,7 @@ export type ReorderListRenderArguments<
       clientY: number
       currentTarget: EventTarget & Element
       pointerId: number
+      target?: EventTarget | null
     }) => void
     style?: { touchAction: "none" }
     title?: string
@@ -109,6 +115,18 @@ export type ReorderListProps<
   /** The list's accessible name. */
   label: string
   /**
+   * `grid` when the host lays the items out in wrapping rows, as a
+   * multi-column CSS grid does. A drag then drops in reading order —
+   * row by row, and before or after a card by its horizontal middle —
+   * and the indicator is a bar standing in the gap beside the slot,
+   * as tall as the row. Right-to-left is read from the container's
+   * `direction`. `list`, the default, is one column.
+   *
+   * The layout itself is the host's: put the grid's classes on
+   * `className`. This only tells the drag how to read it.
+   */
+  layout?: "grid" | "list"
+  /**
    * `fromIndex` and `toIndex` are both indexes into `items`, and
    * `toIndex` is already corrected for the row's own removal — so
    * a handler is `splice(from, 1)` then `splice(to, 0, row)` with
@@ -121,8 +139,8 @@ export type ReorderListProps<
 }
 
 /**
- * A vertical list whose rows can be put in a different order — by
- * two buttons, or by dragging a handle.
+ * A vertical list, or a wrapping grid of cards, whose items can be
+ * put in a different order — by two buttons, or by dragging a handle.
  *
  * ### Why it is not a fourth hand-rolled reorder
  *
@@ -177,6 +195,7 @@ export const ReorderList = <TItem extends ReorderListItem>({
   itemClassName,
   items,
   label,
+  layout = "list",
   onReorder,
   renderItem,
 }: ReorderListProps<TItem>): ReactNode => {
@@ -203,6 +222,7 @@ export const ReorderList = <TItem extends ReorderListItem>({
 
   const { drag, registerLane, startDrag } = useBoardDrag({
     itemSelector: `[${ITEM_ATTRIBUTE}]`,
+    layout,
     onDrop: (origin, target) => {
       if (
         !getIsMoveMeaningful({
@@ -365,6 +385,23 @@ export const ReorderList = <TItem extends ReorderListItem>({
             className="pointer-events-none absolute end-0 start-0 h-0.5 rounded-full bg-intent-accent-solid"
             style={{
               insetBlockStart: `${String(drag.indicatorOffset)}px`,
+            }}
+          />
+        )}
+
+        {/*
+         * The grid's indicator stands upright in the gap, as tall as
+         * the row, and `-ms-px` centres its two pixels on the gap's
+         * middle in either reading direction.
+         */}
+        {drag?.gridIndicator == null ? null : (
+          <ItemElement
+            aria-hidden="true"
+            className="pointer-events-none absolute -ms-px w-0.5 rounded-full bg-intent-accent-solid"
+            style={{
+              blockSize: `${String(drag.gridIndicator.blockSize)}px`,
+              insetBlockStart: `${String(drag.gridIndicator.blockOffset)}px`,
+              insetInlineStart: `${String(drag.gridIndicator.inlineOffset)}px`,
             }}
           />
         )}
