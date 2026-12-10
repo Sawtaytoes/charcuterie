@@ -87,8 +87,9 @@ Feature: Button
   visible." "The button named X has been activated 1 time" counts only X's own handler.
 - **Keep a sequence when the sequence is the requirement.** "Enter, then Space" on one
   mounted button also proves the second activation works; two fresh outline rows do not.
-- **One `Examples` table per outline, with no tags on it.** QuickPickle 1.11 runs only the
-  first table and ignores Examples tags.
+- **No tags on an `Examples` table.** Put `@responsive` or `@todo` on the Scenario Outline
+  so each requirement keeps one status and one window set. Outlines may have multiple
+  `Examples` tables (QuickPickle 1.12+).
 - **Start with Given, When, or Then, and never write `*`.** A leading `And` or a `*` step
   has no reliable type, so the keyword check cannot run.
 - **Keep `@` out of names.** Tags are part of the test title, and the window projects
