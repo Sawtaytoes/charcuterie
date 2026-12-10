@@ -15,7 +15,8 @@ import * as stories from "./ReorderList.stories.tsx"
 import type { ReorderListItem } from "./ReorderList.tsx"
 import { ReorderList } from "./ReorderList.tsx"
 
-const { Playground, SingleItem } = composeStories(stories)
+const { Grid, Playground, SingleItem } =
+  composeStories(stories)
 
 /**
  * The rows come back in the DOM order the list draws them, which is
@@ -186,6 +187,182 @@ test("a press with no movement reorders nothing", async () => {
       name: "Shelf build activity",
     }),
   ).toHaveTextContent("")
+})
+
+/**
+ * The grid's rows, as the cards are laid out on screen: the first
+ * card whose top is below the first card's starts the second row.
+ */
+const getGridCards = (
+  canvas: ReturnType<typeof within>,
+) => {
+  const cards = canvas
+    .getAllByRole("listitem")
+    .filter((card: HTMLElement) => card.textContent !== "")
+
+  const firstTop =
+    cards[0]?.getBoundingClientRect().top ?? 0
+
+  const secondRowStart = cards.findIndex(
+    (card: HTMLElement) =>
+      card.getBoundingClientRect().top > firstTop + 1,
+  )
+
+  return { cards, secondRowStart }
+}
+
+test("a grid card dropped before the second row's first card lands there, in reading order", async () => {
+  const { canvas } = await mountStory(Grid)
+
+  const { cards, secondRowStart } = getGridCards(canvas)
+
+  // The story's grid must actually wrap, or this proves nothing.
+  expect(secondRowStart).toBeGreaterThan(1)
+
+  const grip = canvas.getAllByTitle("Drag to reorder")[0]
+
+  const target = cards[secondRowStart]
+
+  if (!grip || !target) {
+    throw new Error("The story drew no grid to drag in.")
+  }
+
+  const targetLabel = target.textContent ?? ""
+
+  const to = target.getBoundingClientRect()
+
+  // One session for the whole gesture, so the release below is the
+  // same press, held across the indicator check.
+  const user = userEvent.setup()
+
+  await user.pointer([
+    { keys: "[MouseLeft>]", target: grip },
+    {
+      coords: {
+        x: to.x + to.width / 4,
+        y: to.y + to.height / 2,
+      },
+    },
+  ])
+
+  /*
+   * The indicator is an upright bar beside the slot, as tall as the
+   * row, standing in the gap before the target card.
+   */
+  const indicator = canvas
+    .getAllByRole("listitem", { hidden: true })
+    .find(
+      (element: HTMLElement) =>
+        element.getAttribute("aria-hidden") === "true",
+    )
+
+  if (!indicator) {
+    throw new Error("The drag drew no indicator.")
+  }
+
+  const bar = indicator.getBoundingClientRect()
+
+  expect(bar.height).toBeCloseTo(to.height, 0)
+
+  expect(bar.width).toBeLessThan(4)
+
+  expect(bar.left).toBeLessThanOrEqual(to.left)
+
+  expect(bar.right).toBeGreaterThan(to.left - 16)
+
+  await user.pointer([{ keys: "[/MouseLeft]" }])
+
+  const labels = getRowLabels(canvas)
+
+  // The first card left its place, so the target's row start moved up
+  // one, and the dragged card sits just before the target.
+  expect(labels[secondRowStart - 1]).toContain(
+    "Runner beans",
+  )
+
+  expect(labels[secondRowStart]).toBe(targetLabel)
+})
+
+test("a grid card dropped past the end of the first row lands at that row's end", async () => {
+  const { canvas } = await mountStory(Grid)
+
+  const { cards, secondRowStart } = getGridCards(canvas)
+
+  const grip = canvas.getAllByTitle("Drag to reorder")[0]
+
+  const rowEnd = cards[secondRowStart - 1]
+
+  if (!grip || !rowEnd) {
+    throw new Error("The story drew no grid to drag in.")
+  }
+
+  const to = rowEnd.getBoundingClientRect()
+
+  await userEvent.pointer([
+    { keys: "[MouseLeft>]", target: grip },
+    {
+      coords: {
+        x: to.x + (to.width * 3) / 4,
+        y: to.y + to.height / 2,
+      },
+    },
+    { keys: "[/MouseLeft]" },
+  ])
+
+  expect(
+    getRowLabels(canvas)[secondRowStart - 1],
+  ).toContain("Runner beans")
+
+  expect(
+    canvas.getByRole("status", {
+      name: "Garden plots activity",
+    }),
+  ).toHaveTextContent(
+    `Moved Runner beans to position ${String(secondRowStart)} of 7.`,
+  )
+})
+
+/*
+ * On a fine pointer the story spreads the grip on the whole card,
+ * and a card holds buttons. A press on one must stay a press: no
+ * drag, no pointer capture taking its click away.
+ */
+test("a press that starts on a button inside a whole-card handle is the button's, not a drag", async () => {
+  const { canvas } = await mountStory(Grid)
+
+  const later = canvas.getByRole("button", {
+    name: "Move Runner beans later",
+  })
+
+  const elsewhere = canvas.getByText("Kale")
+
+  const to = elsewhere.getBoundingClientRect()
+
+  const coords = {
+    x: to.x + to.width / 2,
+    y: to.y + to.height / 2,
+  }
+
+  // Pressed on the button and dragged onto the last card, released
+  // there: not a drag, and not the button's click either.
+  await userEvent.pointer([
+    { keys: "[MouseLeft>]", target: later },
+    { coords, target: elsewhere },
+    { coords, keys: "[/MouseLeft]", target: elsewhere },
+  ])
+
+  expect(getRowLabels(canvas)[0]).toContain("Runner beans")
+
+  // And a plain click on it still moves the card.
+  await userEvent.click(later)
+
+  expect(getRowLabels(canvas)[1]).toContain("Runner beans")
+})
+
+test("the grid story has no axe violations", async () => {
+  const { canvasElement } = await mountStory(Grid)
+
+  await expectNoAxeViolations(canvasElement)
 })
 
 test("has no axe violations", async () => {
