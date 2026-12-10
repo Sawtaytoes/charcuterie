@@ -998,3 +998,418 @@ test("a name that fits several entries answers with every ref it fits, as data",
     await bridge.query({ within: "Missing" }),
   ).not.toHaveProperty("refs")
 })
+
+test("query never matches a secret through a redacted label, place, row, or choice", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register(
+    describe({
+      isSecret: true,
+      kind: "text",
+      label: "API token",
+      read: () => "tok9ABCD1234",
+    }),
+  )
+
+  registry.register(
+    describe({
+      kind: "button",
+      label: "Revoke tok9ABCD1234",
+    }),
+  )
+
+  const place = registry.registerPlace({
+    label: "Keys tok9ABCD1234",
+  })
+
+  registry.register(
+    describe({ kind: "button", label: "Copy" }),
+    { parent: place.node },
+  )
+
+  const row = registry.registerRow({
+    rowKey: "one",
+    rowLabel: "Row tok9ABCD1234",
+  })
+
+  registry.register(
+    describe({ kind: "button", label: "Rename" }),
+    { parent: row.node },
+  )
+
+  registry.register(
+    describe({
+      getChoices: () => [
+        { label: "Use tok9ABCD1234", value: "a" },
+        { label: "Use none", value: "b" },
+      ],
+      kind: "singlePicker",
+      label: "Default key",
+      read: () => "b",
+    }),
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  expect(JSON.stringify(bridge.snapshot())).not.toContain(
+    "tok9ABCD1234",
+  )
+
+  expect(
+    await bridge.query({ text: "tok9ABCD1234" }),
+  ).toEqual([])
+
+  expect(
+    await bridge.query({ place: "tok9ABCD1234" }),
+  ).toEqual([])
+
+  expect(
+    await bridge.query({ within: "Revoke tok9ABCD1234" }),
+  ).toEqual({
+    error: "Nothing on this page has that name.",
+  })
+
+  expect(
+    await bridge.query({
+      text: "tok9ABCD1234",
+      within: "Default key",
+    }),
+  ).toMatchObject([
+    { choiceCount: 0, label: "Default key" },
+  ])
+})
+
+test("a secret entry whose own name holds its value, at any length, has its name withheld", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register(
+    describe({
+      isSecret: true,
+      kind: "text",
+      label: "PIN 482",
+      read: () => "482",
+    }),
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  const output = bridge.snapshot()
+
+  expect(JSON.stringify(output)).not.toContain("482")
+
+  expect(getEntries(output)).toMatchObject([
+    { isNameWithheld: true, label: "", ref: "testc1" },
+  ])
+
+  expect(await bridge.query({ within: "PIN" })).toEqual({
+    error: "Nothing on this page has that name.",
+  })
+})
+
+test("callbacks that throw never leak their messages, and canRead that throws denies", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const leak = (text: string) => () => {
+    throw new Error(`boom ${text}`)
+  }
+
+  registry.register(
+    describe({
+      getChoices: leak("CHOICE1"),
+      getDescription: leak("DESCRIPTION1"),
+      getError: leak("ERROR1"),
+      kind: "singlePicker",
+      label: "Region",
+      read: leak("VALUE1"),
+    }),
+  )
+
+  registry.register(
+    describe({
+      getElement: leak("ELEMENT1"),
+      kind: "text",
+      label: "Unknown marks",
+    }),
+  )
+
+  registry.register(
+    describe({ kind: "text", label: "Denied by a throw" }),
+  )
+
+  const bridge = createAgentBridge(registry, {
+    canRead: (entry) => {
+      if (entry.label === "Denied by a throw") {
+        throw new Error("boom POLICY1")
+      }
+
+      return true
+    },
+  })
+
+  const snapshot = bridge.snapshot()
+
+  const queried = await bridge.query({ text: "region" })
+
+  expect(JSON.stringify([snapshot, queried])).not.toMatch(
+    /boom|CHOICE1|DESCRIPTION1|ERROR1|VALUE1|ELEMENT1|POLICY1/,
+  )
+
+  expect(getEntries(snapshot)).toMatchObject([
+    { hasReadFailure: true, label: "Region" },
+  ])
+})
+
+test("an entry under a released or foreign parent handle is left out", () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const other = createAgentRegistry({ generation: "othr" })
+
+  const hiddenPlace = registry.registerPlace(
+    { label: "Recovery" },
+    { marks: { isHidden: true } },
+  )
+
+  hiddenPlace.release()
+
+  registry.register(
+    describe({ kind: "text", label: "Recovery code" }),
+    { parent: hiddenPlace.node },
+  )
+
+  const foreign = other.registerPlace({
+    label: "Elsewhere",
+  })
+
+  registry.register(
+    describe({ kind: "text", label: "Foreign child" }),
+    { parent: foreign.node },
+  )
+
+  registry.register(
+    describe({ kind: "text", label: "Root" }),
+  )
+
+  expect(
+    getEntries(createAgentBridge(registry).snapshot()).map(
+      (entry) => entry.label,
+    ),
+  ).toEqual(["Root"])
+})
+
+test("every cc- autocomplete token makes a field secret, and shared hidden choice values are withheld", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  for (const autocomplete of [
+    "section-payment billing cc-name",
+    "CC-GIVEN-NAME",
+  ]) {
+    registry.register(
+      describe({
+        getElement: () => createElement({ autocomplete }),
+        kind: "text",
+        label: autocomplete,
+        read: () => "Sam Rivera",
+      }),
+    )
+  }
+
+  registry.register(
+    describe({
+      getChoices: () => [
+        { label: "Everyone", value: "all" },
+        {
+          isHidden: true,
+          label: "Staff only",
+          value: "staff",
+        },
+        { label: "Team", value: "staff" },
+      ],
+      kind: "singlePicker",
+      label: "Audience",
+      read: () => "staff",
+    }),
+  )
+
+  const bridge = createAgentBridge(registry)
+
+  const output = bridge.snapshot()
+
+  expect(JSON.stringify(output)).not.toMatch(
+    /Sam Rivera|staff|Team/i,
+  )
+
+  expect(
+    getEntries(output).find(
+      ({ label }) => label === "Audience",
+    ),
+  ).toMatchObject({
+    choices: [{ label: "Everyone", value: "all" }],
+    isValueWithheld: true,
+  })
+})
+
+test("canRead sees the real place even when an unrelated secret shares its name", () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register(
+    describe({
+      isSecret: true,
+      kind: "text",
+      label: "Recovery phrase",
+      read: () => "Billing",
+    }),
+  )
+
+  const billing = registry.registerPlace({
+    label: "Billing",
+  })
+
+  registry.register(
+    describe({
+      kind: "text",
+      label: "Card holder",
+      read: () => "Sam Rivera",
+    }),
+    { parent: billing.node },
+  )
+
+  const snapshot = createAgentBridge(registry, {
+    canRead: (entry) => entry.place !== "Billing",
+  }).snapshot()
+
+  expect(JSON.stringify(snapshot)).not.toContain(
+    "Card holder",
+  )
+})
+
+test("a secret never calls getError or getTransitions, and a secret status hides its state", () => {
+  let errorCalls = 0
+
+  let transitionCalls = 0
+
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  registry.register(
+    describe({
+      getError: () => {
+        errorCalls += 1
+
+        return "Wrong PIN"
+      },
+      isSecret: true,
+      kind: "text",
+      label: "PIN",
+      read: () => "4821",
+    }),
+  )
+
+  registry.register(
+    describe({
+      getTransitions: () => {
+        transitionCalls += 1
+
+        return { DONE: [], OTP: ["DONE"] }
+      },
+      isMovable: true,
+      isSecret: true,
+      kind: "status",
+      label: "Second factor",
+      read: () => "OTP",
+    }),
+  )
+
+  const entries = getEntries(
+    createAgentBridge(registry).snapshot(),
+  )
+
+  expect(errorCalls).toBe(0)
+
+  expect(transitionCalls).toBe(0)
+
+  expect(entries[1]).not.toHaveProperty("next")
+
+  expect(entries[1]).not.toHaveProperty("states")
+})
+
+test("a read outside its kind's wire shape is a read failure, and getElement and getChoices run once per read", () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  let elementCalls = 0
+
+  let choiceCalls = 0
+
+  registry.register(
+    describe({
+      kind: "text",
+      label: "Notes",
+      read: () => ({ secretKey: 1 }),
+    }),
+  )
+
+  registry.register(
+    describe({
+      getElement: () => {
+        elementCalls += 1
+
+        return createElement(
+          elementCalls === 1 ? { type: "password" } : {},
+        )
+      },
+      kind: "text",
+      label: "Password",
+      read: () => "hunter2-value",
+    }),
+  )
+
+  registry.register(
+    describe({
+      getChoices: () => {
+        choiceCalls += 1
+
+        return [
+          {
+            isHidden: choiceCalls % 2 === 1,
+            label: "Secret plan",
+            value: "secret-plan",
+          },
+          { label: "Public plan", value: "public-plan" },
+        ]
+      },
+      kind: "singlePicker",
+      label: "Plan",
+      read: () => "secret-plan",
+    }),
+  )
+
+  const output = createAgentBridge(registry).snapshot()
+
+  const entries = getEntries(output)
+
+  expect(entries[0]).toMatchObject({ hasReadFailure: true })
+
+  expect(entries[0]).not.toHaveProperty("value")
+
+  expect(JSON.stringify(output)).not.toMatch(
+    /secretKey|hunter2|secret-plan|Secret plan/,
+  )
+
+  expect(elementCalls).toBe(1)
+
+  expect(choiceCalls).toBe(1)
+})

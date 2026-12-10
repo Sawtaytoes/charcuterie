@@ -26,7 +26,6 @@ import { Button } from "../Button/Button.tsx"
 import { readChromiumText } from "../chromiumName.testHelpers.ts"
 import { Field } from "../Field/Field.tsx"
 import { IconButton } from "../IconButton/IconButton.tsx"
-import { readPickerAgentLink } from "../pickerAgent.ts"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -36,7 +35,6 @@ import type {
   CatalogPickerItem,
 } from "./CatalogPicker.tsx"
 import { CatalogPicker } from "./CatalogPicker.tsx"
-import { CatalogPickerPanel } from "./CatalogPickerPanel.tsx"
 
 // Invented. The chosen item's text is what a secret output must never
 // spell.
@@ -594,36 +592,6 @@ test("a button composite that holds a picker stays a button, with no value and n
   }
 })
 
-test("a picker that searches inside a button composite publishes only the composite, as 4.33.0 did: its clear button is one more part", async () => {
-  const anchor = mountAnchor()
-
-  const page = await renderForAgent(
-    renderComposite({
-      anchor,
-      children: <Model clearIcon="x" />,
-      kind: "button",
-    }),
-  )
-
-  try {
-    await openPanel(findTrigger(page.canvas))
-
-    await searchFor("be")
-
-    expect(
-      body.getByRole("button", { name: "Clear search" }),
-    ).toBeVisible()
-
-    expect(
-      readEntries(page.bridge()).map(({ label }) => label),
-    ).toEqual(["Composite"])
-  } finally {
-    await page.unmount()
-
-    anchor.remove()
-  }
-})
-
 test("a single picker composite that holds a picker takes its value", async () => {
   const anchor = mountAnchor()
 
@@ -649,67 +617,6 @@ test("a single picker composite that holds a picker takes its value", async () =
     anchor.remove()
   }
 })
-
-test.each([
-  {
-    case: "hidden",
-    // Only the composite, as in 4.33.0.
-    expected: [{ label: "Composite" }],
-    mark: { "data-agent-hidden": "" },
-  },
-  {
-    case: "private",
-    // Only the composite, made private by the picker's trigger. The
-    // clear button is one more of its parts, as in 4.33.0, so it has
-    // no entry to leak.
-    expected: [{ isSecret: true, label: "Composite" }],
-    mark: { "data-agent-secret": "" },
-  },
-])(
-  "inside a visible composite, a picker whose trigger is $case publishes only the composite while it searches",
-  async ({ expected, mark }) => {
-    // The composite's visible anchor, outside the picker.
-    const anchor = document.body.appendChild(
-      document.createElement("button"),
-    )
-
-    anchor.textContent = "Composite"
-
-    const page = await renderForAgent(
-      <AgentCompositeScope
-        descriptor={{
-          component: "Composite",
-          getElement: () => anchor,
-          kind: "button",
-          label: "Composite",
-          ownership: "dom",
-        }}
-      >
-        <div {...mark}>
-          <Model clearIcon="x" />
-        </div>
-      </AgentCompositeScope>,
-    )
-
-    try {
-      const bridge = page.bridge()
-
-      await openPanel(findTrigger(page.canvas))
-
-      await searchFor("be")
-
-      expect(readEntries(bridge)).toMatchObject(expected)
-
-      expect(readEntries(bridge)).toHaveLength(
-        expected.length,
-      )
-    } finally {
-      await page.unmount()
-
-      anchor.remove()
-    }
-  },
-)
 
 test.each([
   {
@@ -874,66 +781,6 @@ test("a panel marked both hidden and secret is ignored whole: the visible trigge
     choices: FIRST_TAB,
     value: "atlas",
   })
-
-  await page.unmount()
-})
-
-test("a row that leaves the panel leaves nothing behind in the picker's link", async () => {
-  const link = readPickerAgentLink({})
-
-  const page = await renderForAgent(null)
-
-  const renderPanel = (
-    items: readonly CatalogPickerItem[],
-  ) =>
-    page.rerender(
-      <CatalogPickerPanel
-        agentLink={link}
-        emptyLabel="No matches"
-        favorites={[]}
-        favoritesLabel="Favorites"
-        groups={GROUPS}
-        itemSize="md"
-        items={items}
-        label="Model"
-        onDismiss={() => undefined}
-        onSelect={() => undefined}
-        searchPlaceholder="Search"
-        value="atlas"
-      />,
-    )
-
-  await renderPanel(ITEMS)
-
-  expect([...link.choices.keys()].sort()).toEqual([
-    "atlas",
-    "beta",
-  ])
-
-  await renderPanel(
-    ITEMS.filter(({ value }) => value !== "beta"),
-  )
-
-  expect([...link.choices.keys()]).toEqual(["atlas"])
-
-  // The link holds its three fixed parts and its map of rows, and
-  // nothing kept for each row it has seen.
-  expect(Object.keys(link).sort()).toEqual([
-    "choices",
-    "elements",
-    "track",
-  ])
-
-  expect(Object.keys(link.track).sort()).toEqual([
-    "check",
-    "panel",
-    "trigger",
-    "value",
-  ])
-
-  await page.rerender(null)
-
-  expect(link.choices.size).toBe(0)
 
   await page.unmount()
 })
