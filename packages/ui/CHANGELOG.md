@@ -1,5 +1,16 @@
 # @charcuterie/ui
 
+## 5.3.0
+
+### Minor Changes
+
+- 0cfa1d0: `BadgeButton` registers a `button` entry with the agent bridge, as `Button` does. Under an
+  `AgentRegistryProvider`, an agent reads it by its text and can press it. Outside a provider,
+  nothing changes.
+- 0cfa1d0: Each of `Nav`'s destinations registers a `link` entry with the agent bridge, `NavLink`, named by
+  its label, whose value is its `href`. `Nav` mounts a destination once, in the bar or in the
+  folded panel, so it is one entry in every layout. Outside a provider, nothing changes.
+
 ## 5.2.0
 
 ### Minor Changes
