@@ -3,9 +3,14 @@
  * mode, as an app would ship it, and prints its JavaScript's size,
  * uncompressed and gzipped at level 9. With `--source`, the library
  * packages resolve to their `src`, so a size taken after editing one
- * component needs no library build.
+ * component needs no library build. With `--without-seam`,
+ * `@charcuterie/logic/agent/react` resolves to `size/noSeam.ts`, which
+ * does nothing, so the difference from a plain build is what the seam,
+ * and the agent code only the seam's calls reach, cost a page that
+ * renders no provider.
  *
  *   node size/measure.ts index.html size/controls.html
+ *   node size/measure.ts --without-seam index.html
  */
 
 import {
@@ -24,9 +29,13 @@ const root = resolve(import.meta.dirname, "..")
 
 const isSource = process.argv.includes("--source")
 
+const isWithoutSeam = process.argv.includes(
+  "--without-seam",
+)
+
 const screens = process.argv
   .slice(2)
-  .filter((argument) => argument !== "--source")
+  .filter((argument) => !argument.startsWith("--"))
 
 if (screens.length === 0) {
   throw new Error(
@@ -50,16 +59,26 @@ const measure = async (screen: string) => {
       logLevel: "error",
       mode: "production",
       plugins: [tailwindcss()],
-      ...(isSource
-        ? {
-            resolve: {
+      resolve: {
+        ...(isWithoutSeam
+          ? {
+              alias: {
+                "@charcuterie/logic/agent/react": resolve(
+                  root,
+                  "size/noSeam.ts",
+                ),
+              },
+            }
+          : {}),
+        ...(isSource
+          ? {
               conditions: [
                 "source",
                 ...defaultClientConditions,
               ],
-            },
-          }
-        : {}),
+            }
+          : {}),
+      },
       root,
     })
 
@@ -84,6 +103,7 @@ const measure = async (screen: string) => {
         0,
       ),
       screen,
+      ...(isWithoutSeam ? { isWithoutSeam } : {}),
     }
   } finally {
     await rm(outDir, { force: true, recursive: true })
