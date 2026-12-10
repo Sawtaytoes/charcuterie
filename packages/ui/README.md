@@ -368,6 +368,27 @@ The sibling `.test.tsx` convention below still applies to components that have n
    shows up in a screenshot, which is how it shipped in M3's `LiveStatusIndicator`
    board. `sourceRules.test.ts` now derives the container-declaring components from
    source and fails on this, so the component M4 adds joins the rule automatically.
+8. **If it calls a state-kind hook or renders a control, it registers for the agent
+   bridge, or it is listed with a reason.** `agentSourceRule.test.ts` reads the source and
+   fails on a module that calls `useVisibility`, `useVisibilityGroup`, `useSinglePicker`,
+   `useMultiplePicker`, or `useStatus`, or renders a `<button>`, an `<input>`, a link, or an
+   element with a widget role. It passes a module that registers through
+   `@charcuterie/logic/agent/react`, hands an element or a part to another component's entry,
+   or only renders other `ui` components, which goes in `composesOnly`. Otherwise, add the
+   module to `exemptions` with one of these reasons, each with the check the test makes:
+   - `part`: the module that renders it registers, and the part calls no state-kind hook.
+   - `phase`: a later phase that the kinds table's Phase column lists for the entry's kind.
+   - `overdue`: a built phase that the Phase column lists for the entry's kind.
+   - `noEntry`: no entry in the design. If the kinds table lists the component, it must
+     render, as a tag, a registering module that the table lists under the same kind.
+   - `unscheduled`: no phase yet. The delivery list must not name the component.
+
+   Every module that hands an element or a part to another component's entry goes in
+   `contributors`, with the module that renders it and registers. The test checks that
+   the owner renders it and registers, not that the element reaches the owner's entry.
+
+   See the [design](../../docs/2026-12-03-agent-bridge-design.md), "What changed when phase
+   5e was built".
 
 **`Chart`** provides responsive bar and line plots, negative values, gaps for missing data, and an optional semantic values table. TanStack provides hover/touch tooltips, keyboard navigation, and transitions with reduced-motion support. Set `renderer="portable"` for the lightweight fallback. The `@charcuterie/logic/charts`, `/charts/preact`, and `/charts/react` subpaths expose static and framework-specific surfaces; `/core` remains dependency-free. Apps supply their own series, labels, and semantic colors.
 

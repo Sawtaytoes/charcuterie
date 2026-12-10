@@ -108,7 +108,7 @@ pull request named beside it, and that pull request records the method.
 | --- | --- | --- |
 | `castkit`'s slatecast (Preact, 60 KB gzip budget) | Expected **0 bytes**: it imports `logic/core` and `logic/preact`, and neither changes before phase 12 | Phase 12 measures slatecast's gzip size before and after its Preact change. |
 | Satori rendering in castkit's views (no DOM) | Expected **0 bytes, no behavior**: it uses `tokens`, and registration runs in an effect, which Satori and server renders never run | Phase 3 adds a server-render test that registers nothing. |
-| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,724 bytes gzip after its eighth review (1,527 after the fifth, 1,247 before the first). Phase 5a's size pass brought it to 1,014 bytes gzip, after its first review's fixes.** See "What changed when phase 5a was built" | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
+| A React app that uses `ui` but no bridge | **The seam only**, estimated under 1 KB gzip. **Measured in phase 4: 1,724 bytes gzip after its eighth review (1,527 after the fifth, 1,247 before the first). Phase 5a's size pass brought it to 1,014 bytes gzip, after its first review's fixes. At the end of phase 5, the phases' measured increments sum to 2,297 bytes gzip, and a build with the seam replaced by one that does nothing is 468 bytes gzip smaller. That 468 is the seam's code plus what the bundler drops with it, so it is a lower bound on the bridge's cost, not its whole cost.** See "What changed when phase 5a was built" and "What changed when phase 5e was built" | Phases 4 and 5 each measure one representative `ui` consumer, the benchmark's settings screen, with and without the seam. |
 | An app that opts in | **The engine**, estimated 10–15 KB gzip | Phase 9 measures it. The UI SDK's React agent entry is 18.2 KB gzip. |
 
 The engine can load **late**. The provider holds a small registry from the first render. An
@@ -215,19 +215,22 @@ one harness parent that accepts the change and one that ignores it.
 
 ### The kinds and their value types
 
-| Kind | Components | `value` | Verbs |
-| --- | --- | --- | --- |
-| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog` | `isOpen: boolean` | `close`; `open` only when a real opener exists; `toggle` likewise |
-| `visibilityGroup` | `Accordion` (single) | open section label, or `null` | `open(section)`, `close(section)`, `toggle(section)` |
-| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup` (component-owned); `Picker`, `CatalogPicker` (caller-owned) | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) |
-| `multiplePicker` | `Accordion` (multiple) | open section labels, in mount order | `open(section)`, `close(section)`, `toggle(section)`, `setValue(list)` |
-| `status` | an app's own `useStatus`; `Toast` and `MediaTile` report theirs read only | the state name | none by default; `transitionTo(state)` and `reset` by opt-in |
-| `text` | `Field` around an `<input>` or `<textarea>`, `SearchInput`, `MarkdownEditor` | `string` | `setValue(text)`, `clear` |
-| `checkbox` | `Checkbox`, `Switch` | `isChecked: boolean` | `setChecked(boolean)`, `toggle` |
-| `number` | `Slider`, `RangeSlider`, a number `Field` | `number`, or `[number, number]` | `setValue(number)`, with `min`, `max`, and `step` |
-| `option` | a rendered option or menu item in an open list or menu | none | `press` |
-| `button` | `Button`, `IconButton`, `CopyButton`, `BadgeButton` | none | `press` |
-| `link` | `TextLink`, `ButtonLink`, `RouterLink`, a routed `Tabs` | `href` | `press` |
+| Kind | Components | `value` | Verbs | Phase |
+| --- | --- | --- | --- | --- |
+| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog` | `isOpen: boolean` | `close`; `open` only when a real opener exists; `toggle` likewise | 8 |
+| `visibilityGroup` | `Accordion` (single) | open section label, or `null` | `open(section)`, `close(section)`, `toggle(section)` | 4 |
+| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup` (component-owned); `Picker`, `CatalogPicker` (caller-owned) | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) | 4, 5 |
+| `multiplePicker` | `Accordion` (multiple) | open section labels, in mount order | `open(section)`, `close(section)`, `toggle(section)`, `setValue(list)` | 4 |
+| `status` | an app's own `useStatus`; `Toast` and `MediaTile` report theirs read only | the state name | none by default; `transitionTo(state)` and `reset` by opt-in | none |
+| `text` | `Field` around an `<input>` or `<textarea>`, `SearchInput`, `MarkdownEditor` | `string` | `setValue(text)`, `clear` | 5 |
+| `checkbox` | `Checkbox`, `Switch` | `isChecked: boolean` | `setChecked(boolean)`, `toggle` | 5 |
+| `number` | `Slider`, `RangeSlider`, a number `Field` | `number`, or `[number, number]` | `setValue(number)`, with `min`, `max`, and `step` | 5 |
+| `option` | a rendered option or menu item in an open list or menu | none | `press` | 8 |
+| `button` | `Button`, `IconButton`, `CopyButton`, `BadgeButton` | none | `press` | 5 |
+| `link` | `TextLink`, `ButtonLink`, `RouterLink`, a routed `Tabs` | `href` | `press` | 5 |
+
+The Phase column names the delivery phases that build each kind's entries. The source rule
+reads it to check an exemption's phase and kind, so keep it in step with the delivery list.
 
 `expect(value)` works on every entry. It checks the authoritative read and changes nothing.
 
@@ -1619,7 +1622,7 @@ not, an entry in its panel still says the panel is not shown.
 acceptance check: every `ui` component that calls a state-kind hook or renders a control
 registers, contributes, or is on an exemption list with a reason. With four components
 registered, the list would hold nearly every other component, so it lands with the phase
-that registers most of them.
+that registers most of them. Phase 5e added it: see "What changed when phase 5e was built".
 
 ## What changed when phase 5a was built
 
@@ -2740,6 +2743,253 @@ decision.
    `useAgentRegistry`. Every new test fails against `master` except those that guard
    behavior `master` already had: the hidden-list check, the opt-out check, and the checks
    of a row whose name is shown as given.
+
+## What changed when phase 5e was built
+
+Phase 5e adds the source rule from "The components and the stories" as an acceptance check,
+and measures the settings screen for the last time in phase 5. Its reviews found that
+`BadgeButton` and `NavLink` were left out of phase 5, so phase 5e registers them. It changes
+no other published code. None of it changes a decision.
+
+1. **The rule is a test that reads the source.** `packages/ui/src/agentSourceRule.test.ts`
+   holds the rule and its lists. `packages/ui/scripts/agentSourceRule.ts` reads `ui`'s
+   source with the TypeScript compiler and its type checker. It sits outside `src`, so the
+   package does not ship it.
+   - **A story could not prove it.** A check that renders stories sees only what some
+     story renders, so a control that no story shows would pass. The source has every
+     path, so the check reads that.
+   - **The unit is a module that renders**: a file with JSX or a React `createElement`
+     call, or one that calls a function that renders, as `IconButton` calls
+     `useButtonElement`. A module that holds only hooks or helpers is not a unit. Its
+     facts reach the modules that call it.
+   - **A state-kind hook** is `use<Kind>` or `create<Kind>` from `@charcuterie/logic`, for
+     each kind in the engine's `AgentKind` that has one. The test reads `AgentKind` from
+     `logic`'s source, so a new kind with a hook joins the rule with no edit. Today that
+     is `useVisibility`, `useVisibilityGroup`, `useSinglePicker`, `useMultiplePicker`,
+     and `useStatus`, and their cores. `useRovingFocus` is not one, since focus has no
+     entry (section 2).
+   - **A control** is a `<button>`, `<input>`, `<select>`, `<textarea>`, `<summary>`, or
+     `<dialog>`; an `<a>` with an `href` or a spread; an element with a widget role or a
+     window role (`dialog`, `alertdialog`); an element that is not one of these but has a
+     `tabIndex` and a press handler, such as a clickable `<div>`; an editable element; or
+     a DOM `createElement` of any of these.
+     - **`<dialog>` counts**, since it is a window that the kinds table lists under
+       `visibility`. A focusable element with no press handler, such as a scroll region,
+       does not count: it holds focus, not an action.
+     - **A tag is read wherever it is written**: in JSX, in React's `createElement`, in
+       the JSX runtime's `jsx` and `jsxs`, and in a `cloneElement`'s props. An element call
+       is found by any import name, through a namespace or a default import, through a
+       `const` that holds it, and through a destructuring of React. A tag held in a
+       variable, a top-level constant, or a map, such as a link that is the router's link or
+       an `<a>`, is read from its type.
+     - **A role is read wherever it is written**: as an attribute, in a spread object, in
+       a typed spread whose role is a set of string literals, and on a `ui` component that
+       passes its props to an element.
+     - **Where the reader cannot tell, it counts what the code could be.** A tag or a role
+       whose type is not a known string counts as a control, and so does a component from
+       another package. Seven components from other packages are listed as not controls,
+       each with a reason, such as `FloatingPortal`. The chart plots are not on that list:
+       TanStack's plots take focus for keyboard tooltips. React's element calls used as a
+       value and not called, a React member read with a computed key, and a React
+       namespace passed on whole count as controls. A `logic` member read with a computed
+       key, and a `logic` namespace passed on whole, count as state-kind hooks.
+   - **Facts move along references.** A call, or a value reference to a lowercase name,
+     brings the target's facts into the caller, so `Picker` renders the `<button>` that
+     `renderButtonElement` draws. A JSX tag, or a value reference to a PascalCase name,
+     only records that the module composes the target, which answers for its own controls
+     in its own row. A type reference is not a reference. A cycle is safe.
+   - **Names are resolved through the checker's aliases**: imports, re-exports, default
+     exports, named or not, `export * as`, and namespace imports, of `ui` modules and of
+     packages. So a `ui` module that passes on a `logic` hook under another name passes on
+     the hook. A package member is followed through a namespace (`logic.useVisibility()`),
+     a key (`L["useStatus"]()`), a destructuring (`const { useVisibility } = L`), and a
+     `const` that holds it. Where the checker cannot follow, as into a package the program
+     does not resolve, the reader reads the exports by name.
+   - **Its known limits**, each a way a control can pass unseen or a module can pass as
+     registering when it does not:
+     - It does not follow a dynamic `import()`. A `lazy` component whose loader names its
+       module's export is composed. One whose loader returns the module's default export
+       is not, so the module that renders it loses only the "composes" link. The imported
+       module still has its own row.
+     - It reads no branch and no argument. A seam hook read as a value counts as
+       registering even if nothing calls it, and so does a helper that reaches the seam
+       only on a branch that never runs. So does `useAgentControl(ref, "X", null)`,
+       though a `null` kind is the documented way to register nothing. The pinned list of
+       registering modules catches a new module that does any of these.
+     - It works per module. A module that registers one entry and renders a second,
+       unregistered control passes. Each registering component's `*.agent.test.tsx`
+       checks what its entries hold.
+     - A role in a spread counts only when its type is a set of string literals. A role
+       that a component passes on from its caller as an open `string` does not make that
+       component a control; the caller's literal role is read where the caller writes it.
+       A `tabIndex` in a spread is not read, so a spread focusable element with a press
+       handler is missed.
+     - It reads only what the source writes as a tag, an attribute, or a props object. A
+       role set with `setAttribute`, and markup set with `dangerouslySetInnerHTML`, are not
+       read.
+     - `<video controls>`, `<audio controls>`, `<iframe>`, and a `<details>` with no
+       `<summary>` are not controls to it. Each holds controls that the browser draws, and
+       the kinds table has no kind for any of them.
+     - It does not check that what a contributing module hands to an entry is the control
+       it renders, or that an `overdue` or `phase` row's kind fits the module.
+
+     In `ui` today, `Combobox` sets a role with `setAttribute`, and `Chart`'s portable
+     renderer sets its markup with `dangerouslySetInnerHTML`. Both are listed for other
+     reasons. `ui` has no `lazy` component, no uncalled seam hook, and none of those four
+     elements.
+2. **Each covered module has one status.** A module is covered when it calls a state-kind
+   hook, renders a control, or renders a module that is covered. Of the 136 modules that
+   render, 100 are covered:
+
+   | Status | Modules | What the check asks |
+   | --- | --- | --- |
+   | Registers | 17 | It reaches one of the seam's entry or control hooks, itself or through a call. |
+   | Contributes | 0 | It calls no state-kind hook, and reaches one of the seam's exports that keep an element or a part for another component's entry (`trackAgentElement`, `attachAgentElement`, or `trackAgentControlPart`), itself or through a helper. A helper that only reads the seam is not enough, and neither is a scope. |
+   | Composes only | 28 | It calls no state-kind hook and renders no control of its own, only other `ui` modules. |
+   | Exempt | 55 | It is in `exemptions`, with a reason and a note. |
+
+   `Field` registers too, but it renders its caller's control by cloning it, so it is not
+   covered. No module contributes today, and the test pins that: a module that starts to
+   contribute must be listed in `contributors`, with the module that renders it and
+   registers the entry. `AccordionSection` and `CatalogPickerPanel`
+   counted as contributing in the first draft, because each calls a helper that reads the
+   seam. Neither reaches an export that hands a part to an entry; each receives a callback
+   from its owner. So each is now a `part` of its owner.
+
+   Two of the seam's exports do not count as contributing. `requireAgentElement` only
+   looks up an element that another call kept, and hands nothing to an entry.
+   `AgentCompositeScope` merges the entries registered inside it into one entry, but
+   rendering it registers none of the module's own controls, so it counts as a scope. A
+   module that renders it still registers each control through a hook, or hands it to an
+   entry.
+3. **The lists cannot go stale.** The lists are typed, and the test checks every row:
+   - A listed module that no longer exists, that now registers or contributes, or that is
+     no longer covered fails, and so does a module listed twice.
+   - A composes-only module must have no control and no state-kind hook of its own.
+   - A `part` must be rendered by the module it names, and that module must register or
+     contribute, itself or as a `part` of a module that does. A part must call no
+     state-kind hook of its own, since state is an entry's. The test cannot check that the
+     owner's entry covers the part: an owner may read its parts through refs it keeps
+     itself, as `RadioGroup` does, so the check accepts any owner that registers.
+   - A `phase` row names a later phase and a kind. The kinds table must list the kind, and
+     its Phase column must list that phase, as `visibility` lists phase 8. The fourth review
+     showed that matching the delivery item's words was too loose: phase 8 mentions "the
+     Remove button's declared edge", which let a `button` pass as a phase 8 entry.
+   - An `overdue` row names a built phase and a kind, checked the same way.
+   - A `noEntry` component that the kinds table lists, such as `CopyButton`, must render a
+     module that registers and that the kinds table lists under the same kind, which is
+     its entry, rendered as a tag. A component only named as a value does not count.
+     `CopyButton` renders `Button`, and both are `button`s.
+   - A module in `contributors` must contribute, and the module it names must render it
+     as a tag and register, or be listed in `contributors` with an owner that does. Every
+     module that contributes must be listed, even one that renders no control itself.
+   - An `unscheduled` component must not be named in the delivery list.
+   - Every note must say something.
+   - The test also checks that the reader sees the whole package: more than 100 modules,
+     the ten hook and core names, and exactly the 17 modules that register.
+     `agentSourceReader.test.ts` runs the reader on a small package that it writes for
+     each run, with one case for each way a control or a hook can reach a module, and the
+     cases that must stay unseen. So a reader that went blind fails, not passes.
+4. **The exemptions, by reason.**
+
+   | Reason | Count | Modules |
+   | --- | --- | --- |
+   | `part` | 7 | A tab, a radio option, a segmented option, a catalog member, an accordion section, and a catalog panel, each tracked by the component that renders it, and `AnchorLink`, which the link that renders it registers. |
+   | `phase` 8 | 13 | `Dialog`, `Modal`, `OverlayPanel`, `Popover`, `Menu`, `MenuAction`, `Lightbox`, the command palette's panel and options, `Listbox` and its options, and the overflow menus of `Toolbar` and `Nav`. Phase 8 adds overlay entries, reveal edges, and `option` entries. `Lightbox`'s step buttons are `Button`s and register; its own control is the thumbnail trigger, a reveal edge. |
+   | `noEntry` | 9 | The deprecated `Select` (section 2), `Tooltip`, `Chart`, `ComparisonChart`, `CopyButton`'s off-screen copy fallback, `FileDropZone`'s file input, `Shell`'s skip link, `HtmlView`'s allowed tags, and `ReactRouterLink`, which the link that renders it registers. |
+   | `overdue` | 3 | Links that phase 5's delivery item names and phase 5 did not register. See item 5. |
+   | `unscheduled` | 23 | See item 5. |
+
+   - **`Tooltip`** holds no control. Its text names or describes its trigger, and the kinds
+     table does not list it.
+   - **`Chart` and `ComparisonChart`** render TanStack's plots, which take focus and show
+     a tooltip for the point under the keyboard. The kinds table lists no chart, and an
+     agent reads the same values from the data the app passed in.
+
+   No other phase from 6 to 13 adds a component's entry: phases 6 and 7 add policy and
+   `act`, 9 to 11 add transports, 12 adds the Preact seam, and 13 adds the guide. So a
+   control that phase 8 does not cover, and that no earlier phase named, has no phase yet.
+5. **What phase 5 left undone, and what has no phase yet.** Delivery item 5 says links
+   register in phase 5. Each of these is a follow-up:
+   - **Done in phase 5e:**
+     - `BadgeButton` (`button`) was in the kinds table and left out of phase 5b. It now
+       registers with one `useAgentControl` on its `<button>`, as `Button` does, with its
+       own agent test and rows in the opt-out and server render tests.
+     - `NavLink` (`link`) now registers with one `useAgentControl`, which passes the bar's
+       measuring callback on. `Nav` mounts a destination once, in the bar or in the folded
+       panel, never both, so it is one entry in every layout. Folding the bar unmounts the
+       bar's links and mounts the panel's, which register again. `NavLink.agent.test.tsx`
+       checks the bar, a fold, the open panel, an unfold, a rail, and a bottom bar, and
+       that the bar still folds, which it cannot do unless its measuring callback gets
+       each link.
+   - **`overdue`, links that phase 5 names:** `MarkdownLine`'s content links, and the
+     links in `ActionTiles` and `PortraitTiles`. None is a one-line change, since each
+     draws its links in a map over its items, and a hook cannot run in a map: each needs a
+     component for each link.
+     - `MarkdownLine` has a second problem. With an `href`, the plain runs on each side of
+       a markdown link are separate anchors to that one `href`, so one destination can be
+       two entries with different names. That needs a naming rule.
+     - A tile draws a link or a `<button>` for each item, not through `TextLink`, so each
+       needs a test that its name is the tile's label.
+   - **In the kinds table, still unscheduled:** `SearchInput`'s own `<input>` and
+     `MarkdownEditor`'s `<textarea>` (`text`), `RangeSlider` (`number`, with two thumbs
+     to design), and the read-only status of `Toast` and `MediaTile`.
+   - **A button that a list draws for an item, not through `Button`:** `BoardCard`,
+     `Breadcrumbs`, `GroupedListRow`, `LaneTimelineBar`, `ScheduleItem`, and
+     `SortableTableHeader`.
+   - **A value no kind holds yet:** `ColorPicker` and its custom panel, `DatePicker` and
+     its grid, `Combobox` and its options, `TimecodeInput`, `HtmlEditor`, and the two
+     CodeMirror views.
+   - **A filter the design has no kind for:** `CatalogPickerRail`, a toolbar of pressed
+     buttons in the open catalog panel, each a group tab that filters the members. Phase
+     5c leaves it out of the picker's entry. It is not an `option` entry, so phase 8 does
+     not cover it.
+   - **A gesture the design has no verb for:** `DropRail`, whose targets take a drop.
+6. **Not built: "no element is bound to two entries".** The same bullet in "The
+   components and the stories" and section 3 asks for it. It is a check of a rendered page,
+   since an element is bound at run time, and phase 5e builds only the source half.
+   `Picker.agent.test.tsx` already checks the case the design names: a picker is one
+   entry. A rendered check of every registering component is a follow-up.
+7. **Measured cost.** `pnpm --filter @charcuterie/agent-benchmark size`, after
+   `pnpm build`, at `master` (`37dd897`). None of the three screens renders
+   `BadgeButton` or `Nav`, so the figures are phase 5d's.
+
+   `measure.ts` takes a new flag, `--without-seam`. It builds the same screen with
+   `@charcuterie/logic/agent/react` replaced by `size/noSeam.ts`, a module that does
+   nothing: a control hook returns the caller's ref, an entry hook registers nothing, and
+   a scope renders its children.
+
+   | Screen | With the seam | Without the seam | The seam's cost |
+   | --- | --- | --- | --- |
+   | Settings | 323,137 bytes, 101,899 gzip | 321,657 bytes, 101,431 gzip | +468 gzip |
+   | Controls | 248,074 bytes, 77,385 gzip | 246,865 bytes, 76,943 gzip | +442 gzip |
+   | Pickers | 312,112 bytes, 99,578 gzip | 310,957 bytes, 99,171 gzip | +407 gzip |
+
+   That is the seam's code and the agent code that the bundler drops with it, so it is a
+   lower bound. It is not all the bridge's code: a component's descriptor builder stays,
+   because the component still builds it before it calls the stub, and the bundler cannot
+   prove that code free of side effects. Phase 5a measured the components' own code at
+   758 of its 1,014 bytes.
+
+   The bridge's whole cost to the settings screen is the sum of the increments each phase
+   measured on it: 1,014 bytes gzip through phase 5a, then +317 (5b), +934 (5c), and +32
+   (5d), so **2,297 bytes gzip**. Each increment came from one build with and without that
+   phase's change, so the sum leaves out every change that was not the bridge's. The
+   table in section 1 records both figures.
+8. **Tests.** The rule and the reader's cases run in the `ui` node project, in about seven
+   seconds, most of it building the TypeScript program. Each check was run against a
+   wrong input before it passed: a module left off the lists, a row for a module that is
+   gone, one that registers, and one that is not covered, a composes-only row for a module
+   with a control, a part whose owner does not register, a short note, and a reader that
+   did not follow a call. Each one failed, with a message that names the module and what
+   to do. Each reader case that the two reviews asked for failed on the reader before its
+   fix and passes now, and so does each reason check, which the reader's tests run on a
+   small design of their own. `packages/ui/README.md` adds the rule to "Adding a component".
+   - **The test files ship in `src`, and import `../scripts/`, which does not ship.** That
+     is harmless: `ui`'s published entries never import a test file, so a consumer never
+     resolves the missing path. Other tests in `src` already reach a folder that does not
+     ship: `ListboxOption.consumer.test.tsx` loads `fixtures/consumerStyles.css`, and
+     `publishedTypes.test.ts` compiles `fixtures/oldConsumer.tsx`.
 
 ## Sources
 

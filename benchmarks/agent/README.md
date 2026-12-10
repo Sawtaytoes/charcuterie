@@ -59,6 +59,18 @@ bytes, uncompressed and gzipped at level 9. To measure a change to one component
 rebuilding the library, add `--source` to that command. It builds the library from source,
 so compare those figures only with other `--source` figures.
 
+To measure what the agent bridge's seam costs a page that renders no provider, add
+`--without-seam`. The build then resolves `@charcuterie/logic/agent/react` to
+`size/noSeam.ts`, which does nothing, and prints `isWithoutSeam: true` beside each figure. The
+difference from a plain build is the seam's code and the agent code that the bundler drops
+with it. A component's descriptor builder stays, since the component still passes it.
+
+```sh
+node size/measure.ts --without-seam index.html size/controls.html size/pickers.html
+```
+
+Run it from `benchmarks/agent`, after `pnpm build`.
+
 ## Metrics
 
 - **Tool calls** count Claude Code's tool-use requests, including navigation and failed calls.

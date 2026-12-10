@@ -1,3 +1,4 @@
+import { useAgentControl } from "@charcuterie/logic/agent/react"
 import type {
   ComponentPropsWithRef,
   ReactNode,
@@ -74,6 +75,12 @@ export type BadgeButtonProps = Omit<
  * **`ghost` is still excluded**, inherited from `Badge`: a pill that
  * paints nothing until hovered has no pill left, and a control that
  * only advertises itself on hover cannot be found by touch.
+ *
+ * Under `AgentRegistryProvider`, a badge button is one `button` entry
+ * with component `BadgeButton`, owned by the DOM, as `Button` is:
+ * named by its text, with hidden text removed, and disabled while
+ * `isDisabled`. Outside a provider, none of this runs, and `ref`
+ * reaches the `<button>` unchanged.
  */
 export const BadgeButton = ({
   appearance = "soft",
@@ -84,6 +91,7 @@ export const BadgeButton = ({
   intent = "neutral",
   isDisabled = false,
   overflow,
+  ref,
   size,
   title,
   type = "button",
@@ -99,6 +107,11 @@ export const BadgeButton = ({
     size,
     title,
   })
+  const controlRef = useAgentControl(
+    ref,
+    "BadgeButton",
+    "button",
+  )
 
   return (
     <button
@@ -120,6 +133,7 @@ export const BadgeButton = ({
         className,
       )}
       disabled={isDisabled}
+      ref={controlRef}
       title={shape.title}
       type={type}
     >
