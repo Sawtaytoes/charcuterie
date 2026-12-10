@@ -349,17 +349,6 @@ export const analyzeProject = async (rootDirectory) => {
         })
       }
 
-      if (scenario.examples.length > 1) {
-        problems.push({
-          file: document.file,
-          line: scenario.examples[1]?.line ?? scenario.line,
-          column: 1,
-          rule: "multiple-examples",
-          message:
-            "QuickPickle 1.11 runs only the FIRST Examples table, so these rows would never run (dnotes/quickpickle#62). Merge the tables into one.",
-        })
-      }
-
       for (const examples of scenario.examples) {
         for (const tag of examples.tags) {
           problems.push({
@@ -367,7 +356,7 @@ export const analyzeProject = async (rootDirectory) => {
             line: tag.line,
             column: 1,
             rule: "examples-tag",
-            message: `Move ${tag.name} to the Scenario Outline. QuickPickle does not schedule by Examples tags, so a tag here would look like it applies without doing so.`,
+            message: `Move ${tag.name} to the Scenario Outline. A requirement has one status and one tag set, so tags apply to the whole outline rather than one Examples table.`,
           })
         }
 
@@ -394,7 +383,7 @@ export const analyzeProject = async (rootDirectory) => {
             column: 1,
             rule: "empty-examples",
             message:
-              "A Scenario Outline needs one Examples table, or it produces no test.",
+              "A Scenario Outline needs at least one Examples table, or it produces no test.",
           })
         }
       }

@@ -327,9 +327,7 @@ describe("tags and IDs", () => {
 })
 
 describe("outlines", () => {
-  test("rejects a second Examples table, which QuickPickle 1.11 never runs", async () => {
-    const root = await makeProject({
-      "lamp.feature": `Feature: Lamp
+  const twoTableOutline = `Feature: Lamp
 
   @REQ-T-1
   Scenario Outline: Turning on <name>
@@ -344,13 +342,55 @@ describe("outlines", () => {
     Examples:
       | name  |
       | Floor |
-`,
+`
+
+  test("allows multiple Examples tables and checks steps in every table", async () => {
+    const root = await makeProject({
+      "lamp.feature": twoTableOutline,
       "helpers/lamp.ts": helpers,
       "steps/lamp.steps.ts": steps,
     })
 
-    expect(await rulesOf(root)).toContain(
-      "multiple-examples",
+    expect(await rulesOf(root)).toEqual([])
+  })
+
+  test("locks every Examples table, so editing a later table makes the lock stale", async () => {
+    const root = await makeProject({
+      "lamp.feature": twoTableOutline,
+      "helpers/lamp.ts": helpers,
+      "steps/lamp.steps.ts": steps,
+    })
+    const initial = await analyzeProject(root)
+
+    expect(initial.problems).toEqual([])
+    await writeLock(
+      initial,
+      buildLock(initial, await readLock(initial)),
+    )
+
+    await writeFile(
+      join(root, "lamp.feature"),
+      twoTableOutline.replace("| Floor |", "| Porch |"),
+    )
+
+    const updated = await analyzeProject(root)
+    const locked = await readLock(updated)
+    const problems = lockProblems(updated, locked)
+
+    expect(problems.map((problem) => problem.rule)).toEqual(
+      ["stale-lock"],
+    )
+    expect(
+      describeChanges(
+        locked,
+        buildLock(updated, locked),
+      ).flatMap((change) =>
+        change.details.map(
+          (detail) => `${change.id} ${detail}`,
+        ),
+      ),
+    ).toContain(
+      "REQ-T-1 spec: the steps or examples changed",
     )
   })
 })

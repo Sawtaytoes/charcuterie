@@ -503,8 +503,8 @@ importers:
         specifier: ^1.61.1
         version: 1.63.0
       quickpickle:
-        specifier: ^1.11.2
-        version: 1.11.2(vitest@4.1.12)
+        specifier: ^1.12.0
+        version: 1.12.0(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.1))(vitest@4.1.12)
       react-router:
         specifier: ^8.5.3
         version: 8.5.3(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -4711,13 +4711,16 @@ packages:
     resolution: {integrity: sha512-ARhCpm70fzdcvNQfPoy49IaanKkTlRWF2JMzqhcJbhSFRZv7nPTvZJdcY7301IPmvW+/p0RgIWnQDLJxifsQ7g==}
     engines: {node: '>=8'}
 
-  quickpickle@1.11.2:
-    resolution: {integrity: sha512-sm/3DOOiTnqIQh8TYNtop27nHe3MnkO/1pKcGTJflR2JDi9rHqTxMJulUhgeyInd7UI2HrPw+yvJQIdotLTxfg==}
+  quickpickle@1.12.0:
+    resolution: {integrity: sha512-sUrju0bAjG1XViVy5U2CNrVnlPiNAGl5rIPHvBhdYWrLlgT6Ty5PqwMgKTQ8072mfWbnsQBEVoN3TBg/W98+4g==}
     peerDependencies:
       pixelmatch: ^6.0.0
+      vite: '>=5.0.0'
       vitest: ^1.0.0 || >=2.0.0
     peerDependenciesMeta:
       pixelmatch:
+        optional: true
+      vite:
         optional: true
 
   react-docgen-typescript@2.4.0:
@@ -9666,7 +9669,7 @@ snapshots:
 
   quick-lru@4.0.1: {}
 
-  quickpickle@1.11.2(vitest@4.1.12):
+  quickpickle@1.12.0(vite@8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.1))(vitest@4.1.12):
     dependencies:
       '@a11y-tools/aria-roles': 1.0.0
       '@cucumber/cucumber-expressions': 18.1.0
@@ -9680,6 +9683,8 @@ snapshots:
       lodash-es: 4.18.1
       pngjs: 7.0.0
       vitest: 4.1.12(@types/node@25.9.5)(@vitest/browser-playwright@4.1.12)(@vitest/ui@4.1.12)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.1)
+    optionalDependencies:
+      vite: 8.3.6(@types/node@25.9.5)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.1)
 
   react-docgen-typescript@2.4.0(typescript@6.0.3):
     dependencies:

@@ -33,3 +33,5 @@ patchedDependencies:
   http-cache-semantics@4.3.0: patches/http-cache-semantics-npm-4.3.0-ee45f76976.patch
   reg-cli@0.18.16: patches/reg-cli@0.18.16.patch
   reg-suit-util@0.14.3: patches/reg-suit-util@0.14.3.patch
+minimumReleaseAgeExclude:
+  - quickpickle@1.12.0
