@@ -2360,7 +2360,7 @@ registers nothing.
    173 gzip to settings, 24 to controls, and 208 to pickers. A one-off read of 500 closed pickers inside a provider took a median
    of about 59 ms for `Picker` and 57 ms for `CatalogPicker`, against 67 ms for 500 `Button`s
    on the same run, in Chromium at the wide viewport.
-6. **Tests.**
+6. **Tests.** *(Historical note from PR #475: PR #502 later removed the review-loop test files `Field.handle.agent.test.tsx`, `pickerAgentImport.test.ts`, `chromiumTextHelper.browser.test.ts`, `contentVisibilityRegions.browser.test.ts`, and `agentCompositeKinds.test.tsx`, as well as the extra `useAgentControl.browser.test.ts` checks for a `null` handle, a throwing `nodeType`, and a `null` → element → `null` handle flip, and the synthetic/repetitive review-loop cases in `names.browser.test.ts`, `Picker.agent.test.tsx`, and `CatalogPicker.agent.test.tsx`. Production behavior and the remaining core tests in those files were unchanged.)*
    - `Picker.agent.test.tsx` and `CatalogPicker.agent.test.tsx` cover the entry, closed and
      open; each open choice's label against Chromium's own name for its element, and the
      trigger's Chromium name, in all four viewports; a secret region; a hidden region; the
