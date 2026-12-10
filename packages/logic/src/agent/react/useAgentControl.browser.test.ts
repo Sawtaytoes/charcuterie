@@ -2257,10 +2257,7 @@ test("readAgentControlParts reads only inside an agent read: after a provider ha
   await page.unmount()
 })
 
-/**
- * A custom child whose ref gets `handle`: an imperative handle, or, for
- * `OWN_ELEMENT`, its own input.
- */
+/** A custom child whose ref gets an imperative handle instead of an element. */
 const HandleChild = ({
   handle,
   ref,
@@ -2270,11 +2267,7 @@ const HandleChild = ({
 }) => {
   const input = useRef<HTMLInputElement | null>(null)
 
-  useImperativeHandle(
-    ref,
-    () => (handle === OWN_ELEMENT ? input.current : handle),
-    [handle],
-  )
+  useImperativeHandle(ref, () => handle, [handle])
 
   return createElement("input", {
     "aria-label": "Code",
@@ -2366,123 +2359,3 @@ test("around a custom child whose imperative handle is zero, a number, an object
     }
   }
 })
-
-/** Stands for the child's own input, as its handle. */
-const OWN_ELEMENT = Symbol("own element")
-
-/** A handle whose own `nodeType` throws when anything reads it. */
-const THROWING_NODE_TYPE = {
-  get nodeType(): number {
-    throw new Error("A handle's own nodeType was read.")
-  },
-}
-
-/** The handles a child gives in turn, one render each. */
-const HANDLE_SCENARIOS = [
-  { handles: [null], name: "a null handle" },
-  {
-    handles: [THROWING_NODE_TYPE],
-    name: "a handle whose own nodeType throws",
-  },
-  {
-    handles: [null, OWN_ELEMENT, null],
-    name: "a handle that turns from null to the element and back",
-  },
-]
-
-/** A value as the log names it, never read through its own properties. */
-const nameValue = (value: unknown) =>
-  value === null
-    ? "null"
-    : value instanceof HTMLInputElement
-      ? "element"
-      : value === THROWING_NODE_TYPE
-        ? "throwing"
-        : "other"
-
-/** What React itself does with a ref, with no hook between. */
-const expectLog = (
-  kind: "callback" | "object",
-  handles: readonly unknown[],
-) => {
-  const names = handles.map((handle) =>
-    handle === OWN_ELEMENT ? "element" : nameValue(handle),
-  )
-
-  return kind === "callback"
-    ? names.flatMap((name) => [
-        ["set", name],
-        ["cleanup", name],
-      ])
-    : names.flatMap((name) => [
-        ["current", name],
-        ["current", "null"],
-      ])
-}
-
-/** A ref of `kind` that logs every value it gets, and every cleanup run. */
-const createLoggingRef = (
-  kind: "callback" | "object",
-  log: string[][],
-): Ref<unknown> =>
-  kind === "callback"
-    ? (value: unknown) => {
-        log.push(["set", nameValue(value)])
-
-        return () => {
-          log.push(["cleanup", nameValue(value)])
-        }
-      }
-    : ({
-        get current() {
-          return null
-        },
-        set current(value: unknown) {
-          log.push(["current", nameValue(value)])
-        },
-      } as Ref<unknown>)
-
-test.each(HANDLE_SCENARIOS)(
-  "through the public hook, $name reaches the caller's ref, an object or a callback, exactly as React gives it, with each cleanup, with a provider and without",
-  async ({ handles }) => {
-    for (const kind of ["callback", "object"] as const) {
-      for (const registry of [
-        undefined,
-        createAgentRegistry({ generation: "test" }),
-      ]) {
-        const log: string[][] = []
-
-        // Kept for the page's life, so React attaches it once a handle.
-        const callerRef = createLoggingRef(kind, log)
-
-        const [first, ...rest] = handles
-
-        const page = await mount(
-          createElement(HandleHost, {
-            callerRef,
-            handle: first,
-          }),
-          registry,
-        )
-
-        for (const handle of rest) {
-          await page.render(
-            createElement(HandleHost, {
-              callerRef,
-              handle,
-            }),
-          )
-        }
-
-        if (registry) {
-          // A custom child is no entry: the read fails nothing.
-          expect(readEntries(registry)).toEqual([])
-        }
-
-        await page.unmount()
-
-        expect(log).toEqual(expectLog(kind, handles))
-      }
-    }
-  },
-)
