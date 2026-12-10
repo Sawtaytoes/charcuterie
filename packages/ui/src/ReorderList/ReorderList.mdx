@@ -87,6 +87,11 @@ in the gap beside the slot, as tall as the row.
 The end of one row and the start of the next are the same index, and the indicator is drawn
 in the row the pointer is over, so the bar never jumps to a row the person is not looking at.
 
+Grid mode reads cards that the grid **auto-places by row, one cell each**. Cards of different
+heights are fine, however they are aligned. A card spanning two rows, or
+`grid-auto-flow: dense`, puts cards on screen out of their reading order, and those grids are
+not supported.
+
 `moveBy(-1)` and `moveBy(1)` still move one place in reading order, so the buttons read
 "earlier" and "later" rather than "up" and "down".
 
@@ -100,6 +105,10 @@ Spread it on the whole card only on a fine pointer, as the grid story does with
 `useMediaQuery` over `(pointer: fine)`. `gripProps` carries `touch-action: none`, and a card
 that fills a phone's width would then leave the thumb nothing to scroll the page with. On a
 coarse pointer, put `gripProps` on a grip.
+
+A whole-card handle needs two more things that a small grip does not. Add `select-none` to
+the card, so a mouse drag does not select its text. Put `draggable={false}` on any image in
+it, so the browser does not start its own image drag, which cancels this one.
 
 ## One row gets no controls
 

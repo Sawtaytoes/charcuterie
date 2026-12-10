@@ -119,24 +119,32 @@ type LaneSnapshot = BoardDropLane & {
  */
 const INTERACTIVE_SELECTOR = [
   "a[href]",
+  "area[href]",
+  "audio[controls]",
   "button",
   "input",
   "label",
   "select",
   "summary",
   "textarea",
+  "video[controls]",
   "[contenteditable]:not([contenteditable='false'])",
   "[role='button']",
   "[role='checkbox']",
   "[role='combobox']",
   "[role='link']",
   "[role='menuitem']",
+  "[role='menuitemcheckbox']",
+  "[role='menuitemradio']",
   "[role='option']",
   "[role='radio']",
+  "[role='searchbox']",
   "[role='slider']",
+  "[role='spinbutton']",
   "[role='switch']",
   "[role='tab']",
   "[role='textbox']",
+  "[role='treeitem']",
 ].join(",")
 
 /**

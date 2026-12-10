@@ -145,10 +145,15 @@ export type BoardGridRow = {
  *
  * The cards arrive in DOM order, which is reading order for a grid
  * that auto-places them, so a row is a run of consecutive cards. A
- * card starts a new row when its vertical midpoint is below the
- * bottom of the row so far. Midpoint against bottom, rather than an
- * equal `top`, so a row whose cards are aligned to the start and are
- * of different heights is still one row.
+ * card joins the row so far when it overlaps that row vertically, and
+ * starts a new one when its top is at or below the row's bottom.
+ * Overlap rather than an equal `top`, so cards of different heights
+ * are one row however they are aligned: to the start, the centre, or
+ * the end, and with the tall card first or last.
+ *
+ * It reads auto-placed cards that flow by row and span one cell each.
+ * A card spanning two rows, or `grid-auto-flow: dense`, puts cards out
+ * of reading order on screen, and those grids are not supported.
  */
 export const groupIntoRows = (
   cardRects: readonly BoardRect[],
@@ -160,7 +165,9 @@ export const groupIntoRows = (
 
     const bottom = rect.top + rect.height
 
-    if (row && rect.top + rect.height / 2 < row.bottom) {
+    // Half a pixel of slack, so a row gap of zero, measured in
+    // fractional pixels, still starts a new row.
+    if (row && rect.top < row.bottom - 0.5) {
       row.rects.push(rect)
 
       row.bottom = Math.max(row.bottom, bottom)
@@ -249,7 +256,8 @@ export const chooseGridSlot = (
  *
  * The bar sits halfway across the gap between two cards. At either
  * end of a row there is no second card, so it sits half a column gap
- * outside the card it is beside, which is where the gap would be.
+ * outside the card it is beside, which is where the gap would be, and
+ * never outside the lane.
  */
 export type BoardGridIndicator = {
   blockOffset: number
@@ -298,7 +306,7 @@ export const getGridIndicator = (
 
   const next = row.rects[slot.index - row.startIndex]
 
-  const inlineOffset =
+  const gapOffset =
     previous && next
       ? (getEnd(previous) + getStart(next)) / 2
       : previous
@@ -306,6 +314,13 @@ export const getGridIndicator = (
         : next
           ? getStart(next) - columnGap / 2
           : 0
+
+  // Kept inside the lane, so a host grid that clips its overflow
+  // still shows the bar at either end of a row.
+  const inlineOffset = Math.min(
+    Math.max(gapOffset, 0),
+    laneRect.width,
+  )
 
   return {
     blockOffset: row.top - laneRect.top,

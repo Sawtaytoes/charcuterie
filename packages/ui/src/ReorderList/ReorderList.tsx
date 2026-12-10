@@ -54,7 +54,10 @@ export type ReorderListRenderArguments<
    * the whole card only on a fine pointer, though: it carries
    * `touch-action: none`, and a card that fills a phone's screen
    * would then leave nothing to scroll the page with. On a coarse
-   * pointer, put it on a grip.
+   * pointer, put it on a grip. A whole-card handle also wants
+   * `select-none`, so a drag does not select the card's text, and
+   * `draggable={false}` on any image in it, so the browser does not
+   * start its own image drag and cancel this one.
    */
   gripProps: {
     onPointerDown?: (event: {
@@ -123,7 +126,10 @@ export type ReorderListProps<
    * `direction`. `list`, the default, is one column.
    *
    * The layout itself is the host's: put the grid's classes on
-   * `className`. This only tells the drag how to read it.
+   * `className`. This only tells the drag how to read it. It reads
+   * auto-placed items that flow by row and span one cell each; an
+   * item spanning two rows, or `grid-auto-flow: dense`, puts items
+   * out of reading order on screen and is not supported.
    */
   layout?: "grid" | "list"
   /**

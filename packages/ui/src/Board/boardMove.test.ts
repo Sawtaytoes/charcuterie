@@ -278,6 +278,52 @@ test("cards of different heights aligned to a row's start are still one row", ()
       toGridRect(0, 80, 24),
     ]).map((row) => row.startIndex),
   ).toEqual([0, 3])
+
+  // The short card first, and a card more than twice its height after
+  // it: still one row, and a pointer past the last card is that row's
+  // end.
+  const shortFirst = [
+    toGridRect(0, 0, 40),
+    toGridRect(120, 0, 200),
+    toGridRect(240, 0, 40),
+    toGridRect(0, 210, 40),
+  ]
+
+  expect(
+    groupIntoRows(shortFirst).map((row) => row.startIndex),
+  ).toEqual([0, 3])
+
+  expect(
+    chooseGridSlot(shortFirst, { x: 345, y: 20 }),
+  ).toEqual({ index: 3, rowIndex: 0 })
+})
+
+test("cards centred in a row of different heights are one row", () => {
+  expect(
+    groupIntoRows([
+      toGridRect(0, 40, 20),
+      toGridRect(120, 0, 100),
+      toGridRect(240, 30, 40),
+      toGridRect(0, 120, 100),
+    ]).map(({ bottom, startIndex, top }) => ({
+      bottom,
+      startIndex,
+      top,
+    })),
+  ).toEqual([
+    { bottom: 100, startIndex: 0, top: 0 },
+    { bottom: 220, startIndex: 3, top: 120 },
+  ])
+})
+
+test("rows with no gap between them are still two rows", () => {
+  expect(
+    groupIntoRows([
+      toGridRect(0, 0),
+      toGridRect(120, 0),
+      toGridRect(0, 60),
+    ]).map((row) => row.startIndex),
+  ).toEqual([0, 2])
 })
 
 test("the first slot of a grid is before its first card", () => {
@@ -398,13 +444,14 @@ test("a grid lane drops in reading order and a list lane does not", () => {
 })
 
 test("the grid indicator stands in the gap beside its slot, as tall as the row", () => {
-  // Before the first card: half a gap outside it.
+  // Before the first card: half a gap outside it, but kept inside
+  // the lane, which starts at the first card's edge.
   expect(
     getGridIndicator(GRID_LANE, { index: 0, rowIndex: 0 }),
   ).toEqual({
     blockOffset: 0,
     blockSize: 60,
-    inlineOffset: -10,
+    inlineOffset: 0,
   })
 
   // Between two cards: the middle of the gap.
@@ -423,7 +470,7 @@ test("the grid indicator stands in the gap beside its slot, as tall as the row",
   ).toEqual({
     blockOffset: 0,
     blockSize: 60,
-    inlineOffset: 350,
+    inlineOffset: 340,
   })
 
   expect(
@@ -431,7 +478,7 @@ test("the grid indicator stands in the gap beside its slot, as tall as the row",
   ).toEqual({
     blockOffset: 80,
     blockSize: 60,
-    inlineOffset: -10,
+    inlineOffset: 0,
   })
 
   // After the last card, in a short row.
@@ -441,6 +488,35 @@ test("the grid indicator stands in the gap beside its slot, as tall as the row",
     blockOffset: 80,
     blockSize: 60,
     inlineOffset: 230,
+  })
+})
+
+test("the grid indicator sits half a gap outside a row's end when the lane has room", () => {
+  // The lane has 20px of padding on each side, so the bar can stand
+  // in the space where the gap would be.
+  const padded = {
+    cardRects: GRID_RECTS.map((rect) => ({
+      ...rect,
+      left: rect.left + 20,
+    })),
+    columnGap: 20,
+    rect: { height: 140, left: 0, top: 0, width: 380 },
+  }
+
+  expect(
+    getGridIndicator(padded, { index: 0, rowIndex: 0 }),
+  ).toEqual({
+    blockOffset: 0,
+    blockSize: 60,
+    inlineOffset: 10,
+  })
+
+  expect(
+    getGridIndicator(padded, { index: 3, rowIndex: 0 }),
+  ).toEqual({
+    blockOffset: 0,
+    blockSize: 60,
+    inlineOffset: 370,
   })
 })
 
@@ -482,7 +558,7 @@ test("a right-to-left grid indicator is measured from the lane's right edge", ()
   ).toEqual({
     blockOffset: 0,
     blockSize: 60,
-    inlineOffset: -10,
+    inlineOffset: 0,
   })
 
   expect(
