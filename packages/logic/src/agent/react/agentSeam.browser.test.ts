@@ -14,6 +14,8 @@ import {
   act,
   createElement,
   StrictMode,
+  Suspense,
+  use,
   useRef,
   useState,
 } from "react"
@@ -581,6 +583,213 @@ test("an entry mounted later under an existing place joins it", async () => {
   expect(getEntries(registry)).toMatchObject([
     { label: "Reset", ref: "testc1" },
   ])
+
+  await view.unmount()
+})
+
+test("composite parts honor DOM and region privacy marks, and drop parts with no element", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const Part = ({
+    hasElement = true,
+    value,
+  }: {
+    hasElement?: boolean
+    value: string
+  }) => {
+    const ref = useRef<HTMLSpanElement>(null)
+
+    useAgentEntry({
+      component: "Listbox",
+      getElement: hasElement
+        ? () => ref.current
+        : undefined,
+      kind: "singlePicker",
+      ownership: "dom",
+      read: () => value,
+    })
+
+    return createElement("span", { ref }, value)
+  }
+
+  const Host = ({
+    isTriggerHidden = false,
+    wrapperProps = {},
+  }: {
+    isTriggerHidden?: boolean
+    wrapperProps?: Record<string, string>
+  }) => {
+    const triggerRef = useRef<HTMLButtonElement>(null)
+
+    return createElement(
+      AgentCompositeScope,
+      {
+        descriptor: {
+          component: "Picker",
+          getElement: () => triggerRef.current,
+          kind: "singlePicker",
+          label: "Region",
+          ownership: "caller",
+        },
+      },
+      createElement(
+        "button",
+        {
+          ...(isTriggerHidden
+            ? { "data-agent-hidden": "" }
+            : {}),
+          ref: triggerRef,
+          type: "button",
+        },
+        "Region",
+      ),
+      createElement(
+        "div",
+        wrapperProps,
+        createElement(Part, { value: "private-value" }),
+      ),
+      createElement(Part, {
+        hasElement: false,
+        value: "no-element",
+      }),
+    )
+  }
+
+  // Hidden wrapper drops the part; part without element is also dropped.
+  const view = await render(
+    withProvider(
+      registry,
+      createElement(Host, {
+        wrapperProps: { "data-agent-hidden": "" },
+      }),
+    ),
+  )
+
+  expect(JSON.stringify(getEntries(registry))).not.toMatch(
+    /private-value|no-element/,
+  )
+
+  expect(getEntries(registry)).toMatchObject([
+    { component: "Picker", label: "Region" },
+  ])
+
+  // Secret wrapper redacts the composite.
+  await view.rerender(
+    withProvider(
+      registry,
+      createElement(Host, {
+        wrapperProps: { "data-agent-secret": "" },
+      }),
+    ),
+  )
+
+  expect(getEntries(registry)).toMatchObject([
+    {
+      component: "Picker",
+      isSecret: true,
+      value: "[redacted]",
+    },
+  ])
+
+  // Hidden trigger hides the whole composite.
+  await view.rerender(
+    withProvider(
+      registry,
+      createElement(Host, { isTriggerHidden: true }),
+    ),
+  )
+
+  expect(getEntries(registry)).toEqual([])
+
+  await view.unmount()
+})
+
+test("a Suspense fallback withdraws a mounted control and restores it on reveal", async () => {
+  const registry = createAgentRegistry({
+    generation: "test",
+  })
+
+  const Gate = ({
+    promise,
+  }: {
+    promise?: Promise<unknown>
+  }) => {
+    if (promise) {
+      use(promise)
+    }
+
+    return null
+  }
+
+  const page = (promise?: Promise<unknown>) =>
+    withProvider(
+      registry,
+      createElement(
+        Suspense,
+        { fallback: createElement("p", null, "Loading") },
+        createElement(Entry, { label: "Save" }),
+        createElement(Gate, { promise }),
+      ),
+    )
+
+  const view = await render(page())
+
+  expect(getEntries(registry)).toMatchObject([
+    { label: "Save" },
+  ])
+
+  let resolve: () => void = () => {}
+
+  const later = new Promise<void>((done) => {
+    resolve = done
+  })
+
+  await view.rerender(page(later))
+
+  expect(getEntries(registry)).toEqual([])
+
+  await act(async () => {
+    resolve()
+
+    await later
+  })
+
+  expect(getEntries(registry)).toMatchObject([
+    { actions: ["press"], label: "Save" },
+  ])
+
+  await view.unmount()
+})
+
+test("a nested provider keeps an enclosing region's marks for a portal", async () => {
+  const outer = createAgentRegistry({ generation: "test" })
+
+  const inner = createAgentRegistry({ generation: "test" })
+
+  const view = await render(
+    createElement(
+      AgentRegistryProvider,
+      { registry: outer },
+      createElement(
+        AgentRegion,
+        { isHidden: true },
+        createElement(
+          AgentRegistryProvider,
+          { registry: inner },
+          createPortal(
+            createElement(Entry, {
+              label: "Secret action",
+            }),
+            document.body,
+          ),
+        ),
+      ),
+    ),
+  )
+
+  expect(getEntries(inner)).toEqual([])
 
   await view.unmount()
 })

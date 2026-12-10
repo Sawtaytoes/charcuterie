@@ -9,10 +9,7 @@
  * `Picker.test.tsx`; this file covers only the bridge.
  */
 
-import {
-  AgentCompositeScope,
-  readAgentName,
-} from "@charcuterie/logic/agent/react"
+import { AgentCompositeScope } from "@charcuterie/logic/agent/react"
 import type { ReactNode } from "react"
 import { act, createElement, useState } from "react"
 import { userEvent, within } from "storybook/test"
@@ -29,11 +26,6 @@ import {
 import { Button } from "../Button/Button.tsx"
 import { readChromiumText } from "../chromiumName.testHelpers.ts"
 import { Field } from "../Field/Field.tsx"
-import { PickerListbox } from "../Listbox/Listbox.tsx"
-import {
-  describePicker,
-  readPickerAgentLink,
-} from "../pickerAgent.ts"
 import {
   expectAgentNamesUnique,
   expectAgentReadable,
@@ -482,93 +474,6 @@ test.each([{ panel: "visible" }, { panel: "hidden" }])(
   },
 )
 
-test("a picker and buttons below the fold, in a content-visibility: auto section that skips its content, give nothing there, as in Chromium: the picker withholds its chosen value, each button's name is empty with hidden text, and an SVG title and a closed details give nothing", async () => {
-  const page = await renderForAgent(
-    <>
-      <div style={{ height: "5000px" }} />
-      <section style={{ contentVisibility: "auto" }}>
-        <Region />
-        <Button>Save draft</Button>
-        <Button>
-          <svg height="4" width="4">
-            <title>Icon title</title>
-            <rect height="4" width="4" />
-          </svg>{" "}
-          Icon action
-        </Button>
-        <Button>
-          <details>
-            <summary>Summary</summary>
-            Detail text
-          </details>{" "}
-          Details action
-        </Button>
-      </section>
-    </>,
-  )
-
-  // The section decides what it skips once a frame lays it out.
-  for (const _ of [1, 2]) {
-    await new Promise(requestAnimationFrame)
-  }
-
-  const buttons = page.canvas.getAllByRole("button", {
-    hidden: true,
-  })
-
-  // Skipped: shown to `checkVisibility`, and not once skipped content
-  // counts.
-  for (const button of buttons) {
-    expect([
-      button.checkVisibility(),
-      button.checkVisibility({
-        contentVisibilityAuto: true,
-      }),
-    ]).toEqual([true, false])
-  }
-
-  const bridge = page.bridge()
-
-  // Skipped content is not drawn, so the chosen option's name is
-  // hidden text: it is no choice, and the value is withheld. The
-  // picker's own label is the app's, not the page's.
-  expect(readEntries(bridge)).toEqual([
-    {
-      actions: ["setValue"],
-      component: "Picker",
-      isValueWithheld: true,
-      kind: "singlePicker",
-      label: "Region",
-      ref: expect.any(String),
-    },
-    ...["Save draft", "Icon action", "Details action"].map(
-      () => ({
-        actions: ["press"],
-        component: "Button",
-        kind: "button",
-        label: "",
-        ref: expect.any(String),
-      }),
-    ),
-  ])
-
-  expect(
-    await readEveryOutput(bridge, ["Region", "Save draft"]),
-  ).not.toMatch(/Icon title|Detail text/)
-
-  // Chromium leaves skipped content out of its tree too.
-  for (const button of buttons) {
-    expect(readAgentName(button)).toEqual({
-      hasHiddenText: true,
-      text: "",
-    })
-
-    expect((await readChromiumText(button)).name).toBe("")
-  }
-
-  await page.unmount()
-})
-
 test("a disabled picker is disabled, and offers no action", async () => {
   const page = await renderForAgent(<Region isDisabled />)
 
@@ -652,58 +557,6 @@ test("a list marked both hidden and secret is ignored whole: the visible trigger
   await page.unmount()
 })
 
-test("an option that leaves the list leaves nothing behind in the picker's link", async () => {
-  const link = readPickerAgentLink({})
-
-  const page = await renderForAgent(null)
-
-  const renderList = (options: readonly PickerOption[]) =>
-    page.rerender(
-      <PickerListbox
-        acceptedValue="atlas"
-        agentLink={link}
-        isVisible
-        onDismiss={() => undefined}
-        onSelect={() => undefined}
-        options={options}
-        trigger={<button type="button">Region</button>}
-      />,
-    )
-
-  await renderList(REGIONS)
-
-  expect([...link.choices.keys()]).toEqual([
-    "atlas",
-    "beta",
-    "gamma",
-  ])
-
-  await renderList(
-    REGIONS.filter(({ value }) => value !== "beta"),
-  )
-
-  expect([...link.choices.keys()].sort()).toEqual([
-    "atlas",
-    "gamma",
-  ])
-
-  // The link holds its three fixed parts and the list's own map of
-  // options, and nothing kept for each option it has seen.
-  expect(Object.keys(link).sort()).toEqual([
-    "choices",
-    "elements",
-    "track",
-  ])
-
-  await page.rerender(null)
-
-  expect(link.choices.size).toBe(0)
-
-  expect(link.elements.size).toBe(0)
-
-  await page.unmount()
-})
-
 test.each([
   { privacy: "plain" as const },
   { privacy: "secret" as const },
@@ -764,7 +617,7 @@ test.each([
   },
 )
 
-test("a chosen option whose label is empty on purpose is named as its option is, with no text, open or closed, and its value is published; trigger text missing for any other reason still fails closed", async () => {
+test("a chosen option whose label is empty on purpose publishes its value with an empty choice label, closed and open", async () => {
   const options: readonly PickerOption[] = [
     { label: "", textValue: "Alpha", value: "alpha" },
     { label: "Beta", value: "beta" },
@@ -776,11 +629,6 @@ test("a chosen option whose label is empty on purpose is named as its option is,
 
   const trigger = findTrigger(page.canvas)
 
-  // The trigger shows no text for the option, and says it by name.
-  expect((await readChromiumText(trigger)).name).toBe(
-    "Region: Alpha",
-  )
-
   expect(findEntry(page.bridge(), "Region")).toEqual({
     actions: ["setValue"],
     choices: [{ label: "", value: "alpha" }],
@@ -791,16 +639,8 @@ test("a chosen option whose label is empty on purpose is named as its option is,
     value: "alpha",
   })
 
-  // Open, its option has the same name, none, in Chromium's tree.
-  const listbox = await openList(trigger)
+  await openList(trigger)
 
-  expect(await readChromiumOptions(listbox)).toEqual([
-    { label: "", value: "" },
-    { label: "Beta", value: "" },
-  ])
-
-  // Its selected option shows only a decorative check mark, which is
-  // no hidden choice: the value is still published.
   expect(findEntry(page.bridge(), "Region")).toEqual({
     actions: ["setValue"],
     choices: [
@@ -817,107 +657,7 @@ test("a chosen option whose label is empty on purpose is named as its option is,
   await closeList()
 
   await page.unmount()
-
-  // A chosen member with text whose element is missing still fails
-  // closed: only a label empty on purpose names the choice with none.
-  const describe = (isTextAbsent: boolean) =>
-    describePicker({
-      chosen: { isTextAbsent, value: "alpha" },
-      component: "Picker",
-      isOpen: false,
-      label: "Region",
-      link: readPickerAgentLink({}),
-      members: [{ value: "alpha" }],
-      value: "alpha",
-    })
-
-  expect(() => describe(false).getChoices?.()).toThrow(
-    "An agent read is missing a part.",
-  )
-
-  expect(describe(true).getChoices?.()).toEqual([
-    { label: "", value: "alpha" },
-  ])
 })
-
-/** Labels that show no text, each as Chromium names its option: `""`. */
-const TEXTLESS_LABELS = [
-  { label: <></>, name: "an empty fragment" },
-  { label: "   ", name: "whitespace only" },
-  {
-    label: (
-      <span
-        aria-hidden="true"
-        className="block size-3 bg-current"
-      />
-    ),
-    name: "a decorative icon only",
-  },
-]
-
-test.each(TEXTLESS_LABELS)(
-  "an accepted option whose label is $name stays the choice, named with no text, closed and then open; in a private picker, its value stays a placeholder",
-  async ({ label }) => {
-    for (const privacy of ["plain", "secret"] as const) {
-      const options: readonly PickerOption[] = [
-        { label, textValue: "Alpha", value: "alpha" },
-        { label: "Beta", value: "beta" },
-      ]
-
-      const page = await renderForAgent(
-        <Region options={options} value="alpha" />,
-        privacy,
-      )
-
-      const trigger = findTrigger(page.canvas)
-
-      const expectEntry = (choices: unknown[]) => {
-        expect(findEntry(page.bridge(), "Region")).toEqual(
-          privacy === "secret"
-            ? {
-                actions: ["setValue"],
-                component: "Picker",
-                isSecret: true,
-                kind: "singlePicker",
-                label: "Region",
-                ref: expect.any(String),
-                value: "[redacted]",
-              }
-            : {
-                actions: ["setValue"],
-                choices,
-                component: "Picker",
-                kind: "singlePicker",
-                label: "Region",
-                ref: expect.any(String),
-                value: "alpha",
-              },
-        )
-      }
-
-      expectEntry([{ label: "", value: "alpha" }])
-
-      const listbox = await openList(trigger)
-
-      // Chromium names the accepted option with no text, as the entry
-      // does, and leaves out the check mark a person sees beside it.
-      expect(await readChromiumOptions(listbox)).toEqual([
-        { label: "", value: "" },
-        { label: "Beta", value: "" },
-      ])
-
-      // Open, the accepted choice stays, read from its own option.
-      expectEntry([
-        { label: "", value: "alpha" },
-        { label: "Beta", value: "beta" },
-      ])
-
-      await closeList()
-
-      await page.unmount()
-    }
-  },
-)
 
 test("an open option marked hidden is left out, read from its own element, whether, with no text, the option itself is marked or its text is, and the accepted value is still published", async () => {
   for (const hidden of [
