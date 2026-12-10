@@ -377,15 +377,15 @@ The sibling `.test.tsx` convention below still applies to components that have n
    or only renders other `ui` components, which goes in `composesOnly`. Otherwise, add the
    module to `exemptions` with one of these reasons, each with the check the test makes:
    - `part`: the module that renders it registers, and the part calls no state-kind hook.
-   - `phase`: a later phase whose delivery item names the entry's kind, by its word or by
-     a component the kinds table lists under it.
-   - `overdue`: a built phase whose delivery item names the entry's kind in the same way.
+   - `phase`: a later phase that the kinds table's Phase column lists for the entry's kind.
+   - `overdue`: a built phase that the Phase column lists for the entry's kind.
    - `noEntry`: no entry in the design. If the kinds table lists the component, it must
-     render a registering module that the table lists under the same kind.
-
-   A module that hands an element or a part to another component's entry goes in
-   `contributors`, with the module that renders it and registers that entry.
+     render, as a tag, a registering module that the table lists under the same kind.
    - `unscheduled`: no phase yet. The delivery list must not name the component.
+
+   Every module that hands an element or a part to another component's entry goes in
+   `contributors`, with the module that renders it and registers. The test checks that
+   the owner renders it and registers, not that the element reaches the owner's entry.
 
    See the [design](../../docs/2026-12-03-agent-bridge-design.md), "What changed when phase
    5e was built".

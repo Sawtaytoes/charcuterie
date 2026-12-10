@@ -250,7 +250,11 @@ export const externalNonControls: ReadonlyMap<
 ])
 
 export type ModuleFacts = {
-  /** Other modules it renders, by path from `src`. */
+  /**
+   * Other modules it renders, by path from `src`. A component named
+   * as a value, such as `const Tag = Button`, counts too, so the rule
+   * covers what that value might render.
+   */
   composes: Set<string>
   /** Seam parts it hands to another component's entry. */
   contributes: Set<string>
@@ -268,6 +272,13 @@ export type ModuleFacts = {
   scopes: Set<string>
   /** The state-kind hooks and cores it reaches. */
   stateHooks: Set<string>
+  /**
+   * The modules of `composes` that it renders as a tag: a JSX tag or
+   * `createElement`'s first argument. A component only named as a
+   * value is not here, so the checks that an owner renders a part, or
+   * that a `noEntry` module renders its entry, need a real render.
+   */
+  tags: Set<string>
 }
 
 export type SourceRuleReport = {
@@ -290,10 +301,15 @@ type Declaration = {
 
 type Edge = {
   isRender: boolean
+  /** Rendered as a tag, not only named as a value. */
+  isTag?: boolean
   target: string
 }
 
-type DirectFacts = Omit<ModuleFacts, "composes"> & {
+type DirectFacts = Omit<
+  ModuleFacts,
+  "composes" | "tags"
+> & {
   edges: Edge[]
 }
 
@@ -1252,6 +1268,7 @@ export const readSourceRule = ({
         ) {
           facts.edges.push({
             isRender: true,
+            isTag: true,
             target: resolved.declaration,
           })
 
@@ -1333,7 +1350,11 @@ export const readSourceRule = ({
           : undefined
 
         if (key) {
-          facts.edges.push({ isRender: true, target: key })
+          facts.edges.push({
+            isRender: true,
+            isTag: true,
+            target: key,
+          })
         } else if (
           // `<SomeContext.Provider>` renders its children.
           ts.isPropertyAccessExpression(tag) &&
@@ -1748,6 +1769,7 @@ export const readSourceRule = ({
       renders: new Set(own.renders),
       scopes: new Set(own.scopes),
       stateHooks: new Set(own.stateHooks),
+      tags: new Set(),
     })
   }
 
@@ -1759,6 +1781,7 @@ export const readSourceRule = ({
     "renders",
     "scopes",
     "stateHooks",
+    "tags",
   ] as const
 
   let isChanged = true
@@ -1796,6 +1819,10 @@ export const readSourceRule = ({
 
         if (edge.isRender && targetModule !== module) {
           add("composes", targetModule)
+
+          if (edge.isTag) {
+            add("tags", targetModule)
+          }
 
           continue
         }
@@ -1837,6 +1864,7 @@ export const readSourceRule = ({
       renders: new Set<string>(),
       scopes: new Set<string>(),
       stateHooks: new Set<string>(),
+      tags: new Set<string>(),
     }
 
     for (const field of fields) {
@@ -1848,6 +1876,7 @@ export const readSourceRule = ({
     }
 
     kept.composes.delete(declaration.module)
+    kept.tags.delete(declaration.module)
 
     modules.set(declaration.module, kept)
   }
@@ -1895,7 +1924,7 @@ export type Exemption =
       /** The kind, from the design's kinds table, that the entry will be. */
       kind: string
       note: string
-      /** The delivery item in the design that adds its entry, and names its kind. */
+      /** The later phase that the kinds table's Phase column lists for its kind. */
       phase: number
       reason: "phase"
     }
@@ -1909,9 +1938,9 @@ export type Exemption =
       kind: string
       note: string
       /**
-       * A built phase whose delivery item names the kind, and which did
-       * not build this module's entry: work that is due, with what
-       * blocks it in the note.
+       * A built phase that the kinds table's Phase column lists for the
+       * kind, and which did not build this module's entry: work that is
+       * due, with what blocks it in the note.
        */
       phase: number
       reason: "overdue"
@@ -1987,18 +2016,32 @@ const readDesign = (design: string) => {
     .split("\n")
     .filter((line) => line.startsWith("| `"))
 
+  const kindCells = kindRows.map((row) => {
+    const [, kind = "", components = "", , , phases = ""] =
+      row.split("|")
+
+    return {
+      components: [
+        ...components.matchAll(/`([^`]+)`/g),
+      ].map(([, one]) => one ?? ""),
+      kind: kind.trim().replace(/`/g, ""),
+      phases: [...phases.matchAll(/\d+/g)].map(([one]) =>
+        Number(one),
+      ),
+    }
+  })
+
   /** Each kind and the components its row lists. */
   const kinds = new Map(
-    kindRows.map((row) => {
-      const [, kind = "", components = ""] = row.split("|")
+    kindCells.map(({ components, kind }) => [
+      kind,
+      components,
+    ]),
+  )
 
-      return [
-        kind.trim().replace(/`/g, ""),
-        [...components.matchAll(/`([^`]+)`/g)].map(
-          ([, one]) => one ?? "",
-        ),
-      ] as const
-    }),
+  /** Each kind and the phases its row's Phase column lists. */
+  const kindPhases = new Map(
+    kindCells.map(({ kind, phases }) => [kind, phases]),
   )
 
   /** The kinds whose rows list a component. */
@@ -2017,15 +2060,14 @@ const readDesign = (design: string) => {
     )
 
   /**
-   * Whether a phase's delivery item names a kind: the kind's own word,
-   * or a component the kinds table lists under it, as phase 8 names
-   * `Dialog` for `visibility`.
+   * Whether the kinds table's Phase column lists the phase for the
+   * kind: the phases whose delivery items build that kind's entries.
+   * The column is exact, so a word that a delivery item mentions in
+   * passing, such as "the Remove button's declared edge" in phase 8,
+   * does not count.
    */
-  const getIsKindNamed = (item: string, kind: string) =>
-    new RegExp(`\\b${kind}s?\\b`).test(item) ||
-    (kinds.get(kind) ?? []).some((component) =>
-      item.includes(`\`${component}\``),
-    )
+  const getIsKindPhase = (phase: number, kind: string) =>
+    (kindPhases.get(kind) ?? []).includes(phase)
 
   /** What is wrong with a phase and a kind that a row names. */
   const readPhaseKindProblems = (
@@ -2040,9 +2082,12 @@ const readDesign = (design: string) => {
       problems.push(
         `the design's delivery list has no phase ${phase}`,
       )
-    } else if (!getIsKindNamed(item, kind)) {
+    } else if (
+      kinds.has(kind) &&
+      !getIsKindPhase(phase, kind)
+    ) {
       problems.push(
-        `phase ${phase}'s delivery item does not name ${kind} or a component of that kind`,
+        `the kinds table's Phase column for ${kind} does not list phase ${phase}`,
       )
     }
 
@@ -2067,13 +2112,13 @@ const readDesign = (design: string) => {
  * - `part`: the owner renders it, the owner registers or contributes
  *   or is itself a part of a module that does, and the part calls no
  *   state-kind hook of its own, since state is an entry's.
- * - `phase`: a later phase whose delivery item names the row's kind,
- *   by its word or by a component the kinds table lists under it.
- * - `overdue`: a built phase whose delivery item names the row's kind
- *   in the same way. It does not check that the kind fits the module.
- * - `noEntry`: when the kinds table lists the component, it renders a
- *   module that registers and that the kinds table lists under the
- *   same kind, which is its entry.
+ * - `phase`: a later phase in the delivery list that the kinds table's
+ *   Phase column lists for the row's kind.
+ * - `overdue`: a built phase, checked the same way. It does not check
+ *   that the kind fits the module.
+ * - `noEntry`: when the kinds table lists the component, it renders,
+ *   as a tag, a module that registers and that the kinds table lists
+ *   under the same kind, which is its entry.
  * - `unscheduled`: the delivery list does not name the component.
  *
  * And every note says something.
@@ -2108,7 +2153,7 @@ export const readExemptionProblems = ({
       if (exemption.reason === "part") {
         const owner = report.modules.get(exemption.of)
 
-        if (!owner?.composes.has(module)) {
+        if (!owner?.tags.has(module)) {
           problems.push(
             `${exemption.of} does not render it`,
           )
@@ -2186,7 +2231,7 @@ export const readExemptionProblems = ({
         const kinds = readKinds(name)
 
         const isEntryRendered = [
-          ...(report.modules.get(module)?.composes ?? []),
+          ...(report.modules.get(module)?.tags ?? []),
         ].some(
           (one) =>
             readStatus(report, one) === "registers" &&
@@ -2233,7 +2278,7 @@ export const readContributorProblems = ({
   contributors: Readonly<Record<string, Contributor>>
   report: SourceRuleReport
 }): string[] => [
-  ...[...report.flagged]
+  ...[...report.modules.keys()]
     .filter(
       (module) =>
         readStatus(report, module) === "contributes" &&
@@ -2261,7 +2306,7 @@ export const readContributorProblems = ({
         )
       }
 
-      if (!report.modules.get(of)?.composes.has(module)) {
+      if (!report.modules.get(of)?.tags.has(module)) {
         problems.push(`${of} does not render it`)
       }
 

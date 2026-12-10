@@ -215,19 +215,22 @@ one harness parent that accepts the change and one that ignores it.
 
 ### The kinds and their value types
 
-| Kind | Components | `value` | Verbs |
-| --- | --- | --- | --- |
-| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog` | `isOpen: boolean` | `close`; `open` only when a real opener exists; `toggle` likewise |
-| `visibilityGroup` | `Accordion` (single) | open section label, or `null` | `open(section)`, `close(section)`, `toggle(section)` |
-| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup` (component-owned); `Picker`, `CatalogPicker` (caller-owned) | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) |
-| `multiplePicker` | `Accordion` (multiple) | open section labels, in mount order | `open(section)`, `close(section)`, `toggle(section)`, `setValue(list)` |
-| `status` | an app's own `useStatus`; `Toast` and `MediaTile` report theirs read only | the state name | none by default; `transitionTo(state)` and `reset` by opt-in |
-| `text` | `Field` around an `<input>` or `<textarea>`, `SearchInput`, `MarkdownEditor` | `string` | `setValue(text)`, `clear` |
-| `checkbox` | `Checkbox`, `Switch` | `isChecked: boolean` | `setChecked(boolean)`, `toggle` |
-| `number` | `Slider`, `RangeSlider`, a number `Field` | `number`, or `[number, number]` | `setValue(number)`, with `min`, `max`, and `step` |
-| `option` | a rendered option or menu item in an open list or menu | none | `press` |
-| `button` | `Button`, `IconButton`, `CopyButton`, `BadgeButton` | none | `press` |
-| `link` | `TextLink`, `ButtonLink`, `RouterLink`, a routed `Tabs` | `href` | `press` |
+| Kind | Components | `value` | Verbs | Phase |
+| --- | --- | --- | --- | --- |
+| `visibility` | `Popover`, `Menu`, `Modal`, `Dialog` | `isOpen: boolean` | `close`; `open` only when a real opener exists; `toggle` likewise | 8 |
+| `visibilityGroup` | `Accordion` (single) | open section label, or `null` | `open(section)`, `close(section)`, `toggle(section)` | 4 |
+| `singlePicker` | `Tabs`, `SegmentedControl`, `RadioGroup` (component-owned); `Picker`, `CatalogPicker` (caller-owned) | chosen value, or `null` | `setValue(choice)`, `clear` (only where `null` is legal) | 4, 5 |
+| `multiplePicker` | `Accordion` (multiple) | open section labels, in mount order | `open(section)`, `close(section)`, `toggle(section)`, `setValue(list)` | 4 |
+| `status` | an app's own `useStatus`; `Toast` and `MediaTile` report theirs read only | the state name | none by default; `transitionTo(state)` and `reset` by opt-in | none |
+| `text` | `Field` around an `<input>` or `<textarea>`, `SearchInput`, `MarkdownEditor` | `string` | `setValue(text)`, `clear` | 5 |
+| `checkbox` | `Checkbox`, `Switch` | `isChecked: boolean` | `setChecked(boolean)`, `toggle` | 5 |
+| `number` | `Slider`, `RangeSlider`, a number `Field` | `number`, or `[number, number]` | `setValue(number)`, with `min`, `max`, and `step` | 5 |
+| `option` | a rendered option or menu item in an open list or menu | none | `press` | 8 |
+| `button` | `Button`, `IconButton`, `CopyButton`, `BadgeButton` | none | `press` | 5 |
+| `link` | `TextLink`, `ButtonLink`, `RouterLink`, a routed `Tabs` | `href` | `press` | 5 |
+
+The Phase column names the delivery phases that build each kind's entries. The source rule
+reads it to check an exemption's phase and kind, so keep it in step with the delivery list.
 
 `expect(value)` works on every entry. It checks the authoritative read and changes nothing.
 
@@ -2868,15 +2871,18 @@ no other published code. None of it changes a decision.
      state-kind hook of its own, since state is an entry's. The test cannot check that the
      owner's entry covers the part: an owner may read its parts through refs it keeps
      itself, as `RadioGroup` does, so the check accepts any owner that registers.
-   - A `phase` row names a later phase and a kind. The phase's delivery item must name the
-     kind, by its word or by a component that the kinds table lists under it, as phase 8
-     names `Dialog` for `visibility`. The kinds table must list the kind.
+   - A `phase` row names a later phase and a kind. The kinds table must list the kind, and
+     its Phase column must list that phase, as `visibility` lists phase 8. The fourth review
+     showed that matching the delivery item's words was too loose: phase 8 mentions "the
+     Remove button's declared edge", which let a `button` pass as a phase 8 entry.
    - An `overdue` row names a built phase and a kind, checked the same way.
    - A `noEntry` component that the kinds table lists, such as `CopyButton`, must render a
      module that registers and that the kinds table lists under the same kind, which is
-     its entry. `CopyButton` renders `IconButton`, and both are `button`s.
+     its entry, rendered as a tag. A component only named as a value does not count.
+     `CopyButton` renders `Button`, and both are `button`s.
    - A module in `contributors` must contribute, and the module it names must render it
-     and register, or be listed in `contributors` with an owner that does.
+     as a tag and register, or be listed in `contributors` with an owner that does. Every
+     module that contributes must be listed, even one that renders no control itself.
    - An `unscheduled` component must not be named in the delivery list.
    - Every note must say something.
    - The test also checks that the reader sees the whole package: more than 100 modules,

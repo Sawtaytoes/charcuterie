@@ -373,6 +373,20 @@ const files: Record<string, string> = {
   "Scheduled/Scheduled.tsx": `
     export const Scheduled = () => <button type="button">Go</button>
   `,
+  "NamedOnly/NamedOnly.tsx": `
+    import { Registered } from "../Registered/Registered.tsx"
+    const named = Registered
+    export const NamedOnly = () => <button type="button">{String(Boolean(named))}</button>
+  `,
+  "QuietPart/QuietPart.tsx": `
+    import { trackAgentElement } from "@charcuterie/logic/agent/react"
+    export const QuietPart = () => <span ref={trackAgentElement as never}>Part</span>
+  `,
+  "QuietOwner/QuietOwner.tsx": `
+    import { useAgentControl } from "@charcuterie/logic/agent/react"
+    import { QuietPart } from "../QuietPart/QuietPart.tsx"
+    export const QuietOwner = () => <button ref={useAgentControl(undefined, "QuietOwner", "button")} type="button">{String(Boolean(QuietPart))}</button>
+  `,
   "LazyPanel/LazyPanel.tsx": `
     import { lazy } from "react"
     // Typed as \`lazy\` would type it with React's types installed.
@@ -767,17 +781,18 @@ const design = [
   "",
   "### The kinds and their value types",
   "",
-  "| Kind | Components | `value` | Verbs |",
-  "| --- | --- | --- | --- |",
-  "| `button` | `Registered`, `Listed`, `ListedWrapper` | none | `press` |",
-  "| `link` | `TextLink` | `href` | `press` |",
-  "| `text` | `TextLike` | `string` | `setValue` |",
-  "| `visibility` | `Popup` | `isOpen` | `close` |",
+  "| Kind | Components | `value` | Verbs | Phase |",
+  "| --- | --- | --- | --- | --- |",
+  "| `button` | `Registered`, `Listed`, `ListedWrapper`, `NamedOnly` | none | `press` | 4 |",
+  "| `link` | `TextLink` | `href` | `press` | 5 |",
+  "| `text` | `TextLike` | `string` | `setValue` | 5 |",
+  "| `visibility` | `Popup` | `isOpen` | `close` | 8 |",
   "",
   "## Delivery: small pull requests",
   "",
+  "4. **Buttons register**: the plain buttons.",
   "5. **Controls register**: links, and the text fields.",
-  "8. **Overlays**: `Popup` and `Scheduled` entries.",
+  "8. **Overlays**: `Popup` and `Scheduled` entries, and the Remove button's declared edge.",
   "9. **Transports**: the in-page object.",
   "",
   "## Sources",
@@ -870,14 +885,13 @@ test("an overdue row names a built phase whose delivery item names a kind the ki
     }),
   ).toEqual([
     'AnchorHref/AnchorHref.tsx: phase 8 is not built yet, so give it reason "phase"',
-    "AnchorHref/AnchorHref.tsx: phase 8's delivery item does not name link or a component of that kind",
-    "Listed/Listed.tsx: phase 5's delivery item does not name checkbox or a component of that kind",
+    "AnchorHref/AnchorHref.tsx: the kinds table's Phase column for link does not list phase 8",
     "Listed/Listed.tsx: the kinds table has no kind checkbox",
-    "Native/Native.tsx: phase 5's delivery item does not name button or a component of that kind",
+    "Native/Native.tsx: the kinds table's Phase column for button does not list phase 5",
   ])
 })
 
-test("a phase row names a later phase whose delivery item names its kind, by the word or by a component of that kind", () => {
+test("a phase row names a later phase that the kinds table's Phase column lists for its kind", () => {
   expect(
     readProblems({
       "Scheduled/Scheduled.tsx": {
@@ -911,10 +925,26 @@ test("a phase row names a later phase whose delivery item names its kind, by the
       },
     }),
   ).toEqual([
-    "Listed/Listed.tsx: phase 9's delivery item does not name button or a component of that kind",
+    "Listed/Listed.tsx: the kinds table's Phase column for button does not list phase 9",
     "Native/Native.tsx: the design's delivery list has no phase 10",
     "Registered/Registered.tsx: phase 5 is built, so the entry is due now",
-    "Registered/Registered.tsx: phase 5's delivery item does not name button or a component of that kind",
+    "Registered/Registered.tsx: the kinds table's Phase column for button does not list phase 5",
+  ])
+
+  // Phase 8's item mentions "the Remove button's declared edge", but
+  // the Phase column does not list phase 8 for `button`, so a button
+  // cannot wait for the overlays phase.
+  expect(
+    readProblems({
+      "Listed/Listed.tsx": {
+        kind: "button",
+        note: NOTE,
+        phase: 8,
+        reason: "phase",
+      },
+    }),
+  ).toEqual([
+    "Listed/Listed.tsx: the kinds table's Phase column for button does not list phase 8",
   ])
 })
 
@@ -949,6 +979,20 @@ test("a noEntry component the kinds table lists must render a registering module
     ),
     expect.stringMatching(
       /^TextLike\/TextLike\.tsx: the kinds table lists `TextLike` under text/,
+    ),
+  ])
+
+  // Naming the registering component as a value is not rendering it.
+  expect(
+    readProblems({
+      "NamedOnly/NamedOnly.tsx": {
+        note: NOTE,
+        reason: "noEntry",
+      },
+    }),
+  ).toEqual([
+    expect.stringMatching(
+      /^NamedOnly\/NamedOnly\.tsx: the kinds table lists `NamedOnly` under button/,
     ),
   ])
 })
@@ -987,8 +1031,32 @@ test("every contributing module must be listed, still contribute, and have an ow
     expect.arrayContaining([
       "Attaches/Attaches.tsx: it contributes to an entry, so list it in `contributors` with the module whose entry it is",
       "Tracked/Tracked.tsx: it contributes to an entry, so list it in `contributors` with the module whose entry it is",
+      // It renders no control, so the rule does not cover it, and it
+      // must still be listed.
+      "QuietPart/QuietPart.tsx: it contributes to an entry, so list it in `contributors` with the module whose entry it is",
     ]),
   )
+
+  expect(
+    report.flagged.has("QuietPart/QuietPart.tsx"),
+  ).toBe(false)
+
+  // Its owner names it only as a value, which is not rendering it.
+  expect(
+    readContributorProblems({
+      contributors: {
+        "QuietPart/QuietPart.tsx": {
+          note: NOTE,
+          of: "QuietOwner/QuietOwner.tsx",
+        },
+      },
+      report,
+    }).filter((problem) =>
+      problem.startsWith("QuietPart/"),
+    ),
+  ).toEqual([
+    "QuietPart/QuietPart.tsx: QuietOwner/QuietOwner.tsx does not render it",
+  ])
 
   const problems = readContributorProblems({
     contributors: {

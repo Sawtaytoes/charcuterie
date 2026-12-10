@@ -497,7 +497,7 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
   // Pinned as the registering list is, so a module that starts to
   // contribute is a choice someone made.
   expect(
-    [...report.flagged]
+    [...report.modules.keys()]
       .filter(
         (module) => getStatus(module) === "contributes",
       )
