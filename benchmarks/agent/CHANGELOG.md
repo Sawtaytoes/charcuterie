@@ -1,5 +1,16 @@
 # @charcuterie/agent-benchmark
 
+## 0.0.11
+
+### Patch Changes
+
+- 0cfa1d0: `size/measure.ts` takes `--without-seam`, which builds each screen with the agent bridge's seam
+  replaced by a module that does nothing, so the difference from a plain build is what the seam
+  costs a page that renders no provider.
+- Updated dependencies [0cfa1d0]
+- Updated dependencies [0cfa1d0]
+  - @charcuterie/ui@5.3.0
+
 ## 0.0.10
 
 ### Patch Changes
