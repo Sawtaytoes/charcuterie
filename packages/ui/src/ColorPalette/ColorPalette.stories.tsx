@@ -215,11 +215,10 @@ export const AllStates: Story = {
       <StorySection title="Preset selected">
         <StoryRow>
           <ColorPalette
+            defaultValue="#7C3AED"
             isCustomAllowed
             label="Preset palette"
-            onChange={() => {}}
             presets={PALETTE_PRESETS}
-            value="#7C3AED"
           />
         </StoryRow>
       </StorySection>

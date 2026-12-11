@@ -262,6 +262,38 @@ test("all states and variants render without axe violations", async () => {
 
   await expectNoAxeViolations(statesMounted.canvasElement)
 
+  const presetCustomButton =
+    presetGroup.parentElement?.querySelector<HTMLButtonElement>(
+      "button[type='button']:not([role='radio'])",
+    )
+  if (!presetCustomButton) {
+    throw new Error(
+      "Expected Custom button in Preset palette",
+    )
+  }
+  await userEvent.click(presetCustomButton)
+  const uncontrolledHexInput = expectAgentDrivable(
+    statesMounted.body,
+    {
+      name: "Hex code",
+      role: "textbox",
+    },
+  )
+  await userEvent.clear(uncontrolledHexInput)
+  await userEvent.type(
+    uncontrolledHexInput,
+    "123456{Enter}",
+  )
+  await waitFor(() => {
+    const addedSwatch = presetGroup.querySelector(
+      '[role="radio"][aria-label="Custom #123456"]',
+    )
+    expect(addedSwatch).toHaveAttribute(
+      "aria-checked",
+      "true",
+    )
+  })
+
   const variantsMounted = await mountStory(AllVariants)
 
   await expectNoAxeViolations(variantsMounted.canvasElement)

@@ -107,7 +107,7 @@ export const ColorPalette = ({
   actions,
   className,
   columns,
-  customColors = EMPTY_CUSTOM_COLORS,
+  customColors,
   customIcon,
   customPanelPlacement = "top-start",
   customTriggerLabel = "Custom",
@@ -124,8 +124,14 @@ export const ColorPalette = ({
 }: ColorPaletteProps): ReactNode => {
   const [uncontrolledValue, setUncontrolledValue] =
     useState<string | undefined>(defaultValue)
+  const [
+    uncontrolledCustomColors,
+    setUncontrolledCustomColors,
+  ] = useState<readonly string[]>(EMPTY_CUSTOM_COLORS)
   const resolvedValue =
     value !== undefined ? value : uncontrolledValue
+  const resolvedCustomColors =
+    customColors ?? uncontrolledCustomColors
   const groupRef = useRef<HTMLDivElement>(null)
   const customTriggerRef = useRef<HTMLButtonElement>(null)
   const optionElements = useRef(
@@ -157,7 +163,7 @@ export const ColorPalette = ({
       })
     }
 
-    for (const rawCustom of customColors) {
+    for (const rawCustom of resolvedCustomColors) {
       const normalized = parseHexColor(rawCustom)
 
       if (normalized === null || seen.has(normalized)) {
@@ -173,7 +179,7 @@ export const ColorPalette = ({
     }
 
     return result
-  }, [customColors, presets])
+  }, [presets, resolvedCustomColors])
 
   const normalizedValue =
     resolvedValue === undefined
@@ -426,6 +432,18 @@ export const ColorPalette = ({
                 onApply={(hex) => {
                   if (value === undefined) {
                     setUncontrolledValue(hex)
+                  }
+                  if (customColors === undefined) {
+                    const normalized = normalizeColor(hex)
+                    setUncontrolledCustomColors((prev) =>
+                      prev.some(
+                        (existing) =>
+                          normalizeColor(existing) ===
+                          normalized,
+                      )
+                        ? prev
+                        : [...prev, normalized],
+                    )
                   }
                   onChange?.(hex)
                   hideCustomPanel()
