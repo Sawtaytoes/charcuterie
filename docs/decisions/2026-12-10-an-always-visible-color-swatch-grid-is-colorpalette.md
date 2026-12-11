@@ -25,7 +25,7 @@ selection, complementing `ColorPicker` (searchable dropdown `Combobox`) and `Swa
 
 ## Context
 
-Building a drawing application with Floating Canvas required an always-visible color swatch grid
+Building a drawing application required an always-visible color swatch grid
 with one-click switching, custom colors, and an eyedropper beside it. `ColorPicker` intentionally
 hides presets inside a searchable `Combobox` for form fields, and `Swatch` is non-interactive.
 Without a shared palette control, drawing and toolbar consumers would hand-roll raw swatch button

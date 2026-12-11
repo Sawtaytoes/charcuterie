@@ -63,7 +63,7 @@ test("clicking a swatch changes the active value", async () => {
 })
 
 test("arrow keys move focus and select swatches in the grid", async () => {
-  const { canvas } = await mountStory(Interactive)
+  const { canvas } = await mountStory(Playground)
 
   const cobalt = expectAgentDrivable(canvas, {
     name: "Cobalt Blue",
@@ -98,6 +98,43 @@ test("arrow keys move focus and select swatches in the grid", async () => {
   await expect(
     canvas.getByText("Value: #111827"),
   ).toBeInTheDocument()
+
+  // Partial last row: 13 swatches in 6 columns (index 12 is Custom #0EA5E9 in col 0).
+  await userEvent.keyboard("{ArrowUp}")
+  const customSwatch = expectAgentDrivable(canvas, {
+    name: "Custom #0EA5E9",
+    role: "radio",
+  })
+  await expect(customSwatch).toHaveFocus()
+  await expect(customSwatch).toHaveAttribute(
+    "aria-checked",
+    "true",
+  )
+
+  await userEvent.keyboard("{ArrowDown}")
+  await expect(inkBlack).toHaveFocus()
+
+  // Column 1 (Charcoal, index 1) has no swatch on row 2, so ArrowUp wraps to Kelly Green (row 1, col 1).
+  await userEvent.keyboard("{ArrowRight}")
+  const charcoal = expectAgentDrivable(canvas, {
+    name: "Charcoal",
+    role: "radio",
+  })
+  await expect(charcoal).toHaveFocus()
+
+  await userEvent.keyboard("{ArrowUp}")
+  const kellyGreen = expectAgentDrivable(canvas, {
+    name: "Kelly Green",
+    role: "radio",
+  })
+  await expect(kellyGreen).toHaveFocus()
+  await expect(kellyGreen).toHaveAttribute(
+    "aria-checked",
+    "true",
+  )
+
+  await userEvent.keyboard("{ArrowDown}")
+  await expect(charcoal).toHaveFocus()
 })
 
 test("custom color popover applies a new hex color and adds a custom swatch", async () => {
@@ -176,6 +213,34 @@ test("all states and variants render without axe violations", async () => {
   )
 
   await expect(checkedViolet).toHaveAttribute(
+    "aria-checked",
+    "true",
+  )
+
+  const presetsOnlyGroup = expectAgentDrivable(
+    statesMounted.canvas,
+    {
+      name: "Presets-only palette",
+      role: "radiogroup",
+    },
+  )
+  const initialTangerine = presetsOnlyGroup.querySelector(
+    '[role="radio"][aria-label="Tangerine"]',
+  )
+  const crimsonUncontrolled =
+    presetsOnlyGroup.querySelector<HTMLButtonElement>(
+      '[role="radio"][aria-label="Crimson"]',
+    )
+
+  await expect(initialTangerine).toHaveAttribute(
+    "aria-checked",
+    "true",
+  )
+  if (!crimsonUncontrolled) {
+    throw new Error("Expected Crimson swatch")
+  }
+  await userEvent.click(crimsonUncontrolled)
+  await expect(crimsonUncontrolled).toHaveAttribute(
     "aria-checked",
     "true",
   )

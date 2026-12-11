@@ -12,6 +12,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react"
 
 import {
@@ -52,6 +53,8 @@ export type ColorPaletteProps = {
   customPanelPlacement?: Placement
   /** Visible text on the custom color trigger button. */
   customTriggerLabel?: string
+  /** Initial color (`#RRGGBB`) for uncontrolled usage when `value` is omitted. */
+  defaultValue?: string
   /** App-specific rule applied to custom hex drafts. */
   getColorError?: (hex: string) => null | string
   /** Adds a button that opens the custom color wheel and hex popover. */
@@ -63,7 +66,7 @@ export type ColorPaletteProps = {
    * Called with the chosen preset's `value` or an uppercase `#RRGGBB`
    * hex code from `customColors` or the custom color panel.
    */
-  onChange: (hex: string) => void
+  onChange?: (hex: string) => void
   presets: readonly ColorPreset[]
   /** Control size for the custom trigger and custom color panel. */
   size?: ControlSize
@@ -72,6 +75,8 @@ export type ColorPaletteProps = {
   /** Currently active color (`#RRGGBB`, compared case-insensitively). */
   value?: string
 }
+
+const EMPTY_CUSTOM_COLORS: readonly string[] = []
 
 const normalizeColor = (color: string): string =>
   parseHexColor(color) ?? color.trim().toUpperCase()
@@ -102,10 +107,11 @@ export const ColorPalette = ({
   actions,
   className,
   columns,
-  customColors = [],
+  customColors = EMPTY_CUSTOM_COLORS,
   customIcon,
   customPanelPlacement = "top-start",
   customTriggerLabel = "Custom",
+  defaultValue,
   getColorError,
   isCustomAllowed = false,
   isDisabled = false,
@@ -116,6 +122,10 @@ export const ColorPalette = ({
   swatchSize = "md",
   value,
 }: ColorPaletteProps): ReactNode => {
+  const [uncontrolledValue, setUncontrolledValue] =
+    useState<string | undefined>(defaultValue)
+  const resolvedValue =
+    value !== undefined ? value : uncontrolledValue
   const groupRef = useRef<HTMLDivElement>(null)
   const customTriggerRef = useRef<HTMLButtonElement>(null)
   const optionElements = useRef(
@@ -166,7 +176,9 @@ export const ColorPalette = ({
   }, [customColors, presets])
 
   const normalizedValue =
-    value === undefined ? null : normalizeColor(value)
+    resolvedValue === undefined
+      ? null
+      : normalizeColor(resolvedValue)
 
   const selectedItem =
     normalizedValue === null
@@ -215,10 +227,13 @@ export const ColorPalette = ({
     (nextValue: string) => {
       if (isDisabled) return
 
+      if (value === undefined) {
+        setUncontrolledValue(nextValue)
+      }
       setActiveValue(nextValue)
-      onChange(nextValue)
+      onChange?.(nextValue)
     },
-    [isDisabled, onChange, setActiveValue],
+    [isDisabled, onChange, setActiveValue, value],
   )
 
   const moveFocusTo = useCallback(
@@ -238,6 +253,34 @@ export const ColorPalette = ({
     [chooseOption, items],
   )
 
+  const moveVertical = useCallback(
+    (currentIndex: number, direction: -1 | 1) => {
+      if (items.length === 0) return
+
+      if (columns === undefined || columns <= 0) {
+        moveFocusTo(currentIndex + direction)
+        return
+      }
+
+      const col = currentIndex % columns
+      let nextIndex = currentIndex + direction * columns
+
+      if (direction === 1 && nextIndex >= items.length) {
+        nextIndex = col < items.length ? col : 0
+      } else if (direction === -1 && nextIndex < 0) {
+        const lastRowStart =
+          Math.floor((items.length - 1) / columns) * columns
+        nextIndex = lastRowStart + col
+        if (nextIndex >= items.length) {
+          nextIndex -= columns
+        }
+      }
+
+      moveFocusTo(nextIndex)
+    },
+    [columns, items.length, moveFocusTo],
+  )
+
   const gridStyle: CSSProperties | undefined =
     columns !== undefined && columns > 0
       ? {
@@ -246,7 +289,9 @@ export const ColorPalette = ({
       : undefined
 
   const customSeed =
-    (value !== undefined ? parseHexColor(value) : null) ??
+    (resolvedValue !== undefined
+      ? parseHexColor(resolvedValue)
+      : null) ??
     (items[0] ? parseHexColor(items[0].value) : null) ??
     ""
 
@@ -277,10 +322,6 @@ export const ColorPalette = ({
               (item) => item.value === activeValue,
             ),
           )
-          const step =
-            columns !== undefined && columns > 0
-              ? columns
-              : 1
 
           switch (keyEvent.key) {
             case "ArrowRight": {
@@ -295,12 +336,12 @@ export const ColorPalette = ({
             }
             case "ArrowDown": {
               keyEvent.preventDefault()
-              moveFocusTo(currentIndex + step)
+              moveVertical(currentIndex, 1)
               return
             }
             case "ArrowUp": {
               keyEvent.preventDefault()
-              moveFocusTo(currentIndex - step)
+              moveVertical(currentIndex, -1)
               return
             }
             case "Home": {
@@ -383,7 +424,10 @@ export const ColorPalette = ({
                 key={`palette-custom-${customSeed}`}
                 label={label}
                 onApply={(hex) => {
-                  onChange(hex)
+                  if (value === undefined) {
+                    setUncontrolledValue(hex)
+                  }
+                  onChange?.(hex)
                   hideCustomPanel()
                   customTriggerRef.current?.focus()
                 }}

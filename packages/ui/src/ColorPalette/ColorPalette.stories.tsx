@@ -240,10 +240,9 @@ export const AllStates: Story = {
       <StorySection title="Presets only">
         <StoryRow>
           <ColorPalette
+            defaultValue="#EA580C"
             label="Presets-only palette"
-            onChange={() => {}}
             presets={PALETTE_PRESETS.slice(0, 6)}
-            value="#EA580C"
           />
         </StoryRow>
       </StorySection>
