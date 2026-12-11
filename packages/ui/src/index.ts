@@ -127,6 +127,8 @@ export type { ChartProps } from "./Chart/Chart.tsx"
 export { Chart } from "./Chart/Chart.tsx"
 export type { CheckboxProps } from "./Checkbox/Checkbox.tsx"
 export { Checkbox } from "./Checkbox/Checkbox.tsx"
+export type { ColorPaletteProps } from "./ColorPalette/ColorPalette.tsx"
+export { ColorPalette } from "./ColorPalette/ColorPalette.tsx"
 export type {
   ColorPickerProps,
   ColorPreset,

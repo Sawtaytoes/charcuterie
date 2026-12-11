@@ -23,6 +23,7 @@ import { Button } from "./Button/Button.tsx"
 import { ButtonLink } from "./ButtonLink/ButtonLink.tsx"
 import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
+import { ColorPalette } from "./ColorPalette/ColorPalette.tsx"
 import { readChromiumText } from "./chromiumName.testHelpers.ts"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
@@ -150,6 +151,15 @@ test("every stock component names itself, its choices, and its places from its o
         onChange={() => undefined}
         value="swift"
       />
+      <ColorPalette
+        label="Ink"
+        onChange={() => undefined}
+        presets={[
+          { name: "Cobalt", value: "#2563EB" },
+          { name: "Crimson", value: "#DC2626" },
+        ]}
+        value="#2563EB"
+      />
     </>,
   )
 
@@ -190,6 +200,7 @@ test("every stock component names itself, its choices, and its places from its o
     ["UnstyledLink", "Home"],
     ["Picker", "Region"],
     ["CatalogPicker", "Model"],
+    ["ColorPalette", "Ink"],
   ])
 
   const choicesOf = (label: string) =>

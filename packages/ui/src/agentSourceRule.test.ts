@@ -132,6 +132,11 @@ const contributors: Readonly<Record<string, Contributor>> =
   {}
 
 const exemptions: Readonly<Record<string, Exemption>> = {
+  "ColorPalette/ColorPaletteOption.tsx": {
+    note: "A swatch radio option. ColorPalette tracks its element through the `trackElement` callback it passes down, for its one entry.",
+    of: "ColorPalette/ColorPalette.tsx",
+    reason: "part",
+  },
   "Accordion/AccordionSection.tsx": {
     note: "A section's header and panel. Accordion tracks the header's element through the `trackHeader` callback it passes down, for its one entry.",
     of: "Accordion/Accordion.tsx",
@@ -477,6 +482,7 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
     "ButtonLink/ButtonLink.tsx",
     "CatalogPicker/CatalogPicker.tsx",
     "Checkbox/Checkbox.tsx",
+    "ColorPalette/ColorPalette.tsx",
     "IconButton/IconButton.tsx",
     "Nav/NavLink.tsx",
     "Picker/Picker.tsx",
