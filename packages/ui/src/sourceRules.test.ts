@@ -636,7 +636,10 @@ test("the barrel is the only place components are re-exported", async () => {
   // searches all of it; `CatalogPickerPanel.tsx`, `CatalogPickerRail.tsx`,
   // `CatalogPickerOption.tsx`, `CatalogPickerMark.tsx`,
   // `catalogPickerView.ts` and `catalogPickerDrawings.tsx` are its members.
-  expect(componentNames.length).toBe(81)
+  // ColorPalette adds an always-visible interactive swatch grid with
+  // roving focus and an optional custom-color popover;
+  // `ColorPaletteOption.tsx` is its member.
+  expect(componentNames.length).toBe(82)
 
   for (const name of componentNames) {
     expect(barrel).toContain(`export { ${name} }`)

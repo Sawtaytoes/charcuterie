@@ -1,0 +1,77 @@
+import { Canvas, Controls, Meta } from "@storybook/addon-docs/blocks"
+
+import * as ColorPaletteStories from "./ColorPalette.stories.tsx"
+
+<Meta of={ColorPaletteStories} />
+
+# ColorPalette
+
+An always-visible interactive swatch grid for picking a color in one click, with an optional
+**Custom** color popover and companion actions slot.
+
+```tsx
+import { ColorPalette } from "@charcuterie/ui"
+import { useState } from "react"
+
+const PRESETS = [
+  { name: "Ink Black", value: "#111827" },
+  { name: "Crimson", value: "#DC2626" },
+  { name: "Cobalt Blue", value: "#2563EB" },
+]
+
+export const InkPalette = () => {
+  const [color, setColor] = useState("#2563EB")
+
+  return (
+    <ColorPalette
+      isCustomAllowed
+      label="Ink color"
+      onChange={setColor}
+      presets={PRESETS}
+      value={color}
+    />
+  )
+}
+```
+
+<Canvas of={ColorPaletteStories.Playground} />
+
+## Props
+
+<Controls />
+
+## When to use it, and when not
+
+| You have | Use |
+| --- | --- |
+| Frequent one-click color switching (drawing toolbar, highlighter bar, quick tag colors) | `ColorPalette` |
+| A searchable list of named colors inside a form field | `ColorPicker` |
+| A color that arrived from data and is only displayed | `Swatch` |
+
+## Keyboard navigation
+
+The swatch grid is a `role="radiogroup"` with roving focus. `Tab` enters the group once,
+arrow keys (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`), `Home`, and `End` move
+focus and select the focused swatch, and `Space` selects it.
+
+<Canvas of={ColorPaletteStories.Interactive} />
+
+## Custom color popover
+
+Set `isCustomAllowed` to render a **Custom** trigger that opens `ColorPickerCustomPanel` in
+a `Popover`. Pass `customColors` to display recently chosen custom hex values alongside the
+presets, and `actions` for companion controls such as a canvas eyedropper.
+
+<Canvas of={ColorPaletteStories.CustomPopover} />
+
+## States and variants
+
+<Canvas of={ColorPaletteStories.AllVariants} />
+
+<Canvas of={ColorPaletteStories.AllStates} />
+
+## Responsive layout
+
+Without a fixed `columns` count, swatches wrap cleanly inside narrow containers.
+
+<Canvas of={ColorPaletteStories.Responsive} />
