@@ -1,5 +1,11 @@
 # @charcuterie/ui
 
+## 5.5.0
+
+### Minor Changes
+
+- bbff6a2: Add `ColorPalette`, an always-visible interactive color swatch grid with roving keyboard focus, optional custom color popover, custom swatch history, and companion actions slot.
+
 ## 5.4.0
 
 ### Minor Changes
