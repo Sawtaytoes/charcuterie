@@ -10,7 +10,7 @@ import {
 
 export type CommandPaletteProps = Omit<
   CommandPalettePanelProps,
-  "inputRef" | "onChoose"
+  "inputRef" | "isBufferingKeysUntilFocus" | "onChoose"
 > & {
   className?: string
   isVisible: boolean
@@ -83,6 +83,7 @@ export const CommandPalette = ({
       <CommandPalettePanel
         {...panelProps}
         inputRef={inputRef}
+        isBufferingKeysUntilFocus={isVisible}
         label={label}
         onChoose={onClose}
       />
