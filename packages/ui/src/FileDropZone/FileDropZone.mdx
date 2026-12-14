@@ -68,6 +68,9 @@ looking at `.files` at all.
 `onDropText` is here rather than being someone's follow-up for exactly that reason: the one
 consumer this component has wants the text path, not the file path.
 
+So `onDropFiles` is optional too. A zone that takes only dragged links passes `onDropText`
+alone; files dropped or picked there are ignored, and the input is still cleared.
+
 <Canvas of={FileDropZoneStories.AllStates} />
 
 ## The input is cleared after every pick

@@ -1,11 +1,15 @@
 import { composeStories } from "@storybook/react"
+import { useRef } from "react"
+import type { Root } from "react-dom/client"
+import { createRoot } from "react-dom/client"
 import { expect, userEvent, waitFor } from "storybook/test"
-import { test } from "vitest"
+import { afterEach, test, vi } from "vitest"
 
 import { expectNoAxeViolations } from "../expectNoAxeViolations.testHelpers.ts"
 import { mountStory } from "../mountStory.testHelpers.ts"
 import { expectAgentDrivable } from "../testing/index.ts"
 import * as stories from "./Combobox.stories.tsx"
+import { Combobox } from "./Combobox.tsx"
 
 const {
   AllVariants,
@@ -848,4 +852,119 @@ test("a windowed list reopens where the new element is, not where the old one wa
     reopened.getBoundingClientRect().top -
       list.getBoundingClientRect().top,
   ).toBeLessThan(12)
+})
+
+const roots: { host: HTMLElement; root: Root }[] = []
+
+const unmountAll = () => {
+  for (const { host, root } of roots.splice(0)) {
+    root.unmount()
+
+    host.remove()
+  }
+}
+
+afterEach(unmountAll)
+
+/**
+ * Attached-input mode with `isMultiple` either set or not — the one
+ * combination the props cannot refuse at the type level without
+ * breaking call sites, so the component says so at runtime.
+ */
+const AttachedHarness = ({
+  isMultiple,
+}: {
+  isMultiple: boolean
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  return (
+    <>
+      <input
+        aria-label="Path"
+        readOnly
+        ref={inputRef}
+        value="/"
+      />
+
+      <Combobox
+        inputRef={inputRef}
+        isMultiple={isMultiple}
+        isVisible
+        onDismiss={() => {}}
+        onSelect={() => {}}
+        options={[{ label: "media", value: "media" }]}
+        query="/"
+      />
+    </>
+  )
+}
+
+const mountAttached = async (isMultiple: boolean) => {
+  const host = document.createElement("div")
+
+  document.body.append(host)
+
+  const root = createRoot(host)
+
+  roots.push({ host, root })
+
+  root.render(<AttachedHarness isMultiple={isMultiple} />)
+
+  await waitFor(() => {
+    expect(
+      document.body.querySelector('[role="listbox"]'),
+    ).not.toBeNull()
+  })
+}
+
+const comboboxWarnings = (warn: {
+  mock: { calls: unknown[][] }
+}) =>
+  warn.mock.calls.filter(([message]) =>
+    String(message).startsWith("Combobox:"),
+  )
+
+test("attached mode warns when isMultiple is also passed", async () => {
+  const warn = vi
+    .spyOn(console, "warn")
+    .mockImplementation(() => undefined)
+
+  try {
+    await mountAttached(true)
+
+    await waitFor(() => {
+      expect(comboboxWarnings(warn)).toHaveLength(1)
+    })
+
+    await expect(
+      String(comboboxWarnings(warn)[0]?.[0]),
+    ).toContain(
+      "`isMultiple` is not supported with `inputRef`",
+    )
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+test("attached single-select and classic multi-select do not warn", async () => {
+  const warn = vi
+    .spyOn(console, "warn")
+    .mockImplementation(() => undefined)
+
+  try {
+    await mountAttached(false)
+
+    await expect(comboboxWarnings(warn)).toHaveLength(0)
+
+    // Out of the document before the next mount: its input is a
+    // combobox too, and `openMulti` expects to find exactly one.
+    unmountAll()
+
+    await openMulti()
+
+    await expect(comboboxWarnings(warn)).toHaveLength(0)
+  } finally {
+    warn.mockRestore()
+  }
 })

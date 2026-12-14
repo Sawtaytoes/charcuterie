@@ -39,7 +39,7 @@ export type ComboboxProps = {
    * drilling in) or closing (`onSelect` calls the consumer's own close)
    * is the consumer's call. Options arrive pre-filtered (as with
    * `onQueryChange`). Single-select only; `isMultiple` is not supported
-   * here.
+   * here, and passing both logs a `console.warn`.
    */
   inputRef?: RefObject<HTMLInputElement | null>
   /** Enter commits the raw query as a value (`AssFieldPicker`). */
@@ -297,6 +297,19 @@ export const Combobox = ({
       inputElement.current?.focus()
     }
   }, [isVisible, isAttached, inputElement])
+
+  // Attached mode is single-select only, and nothing in the types stops
+  // the combination: `commitValue` checks `isMultiple` first, so the pair
+  // silently toggles several values and renders no chips to show them.
+  // A warning rather than a type-level exclusion, so no existing call
+  // site stops compiling.
+  useEffect(() => {
+    if (isAttached && isMultiple) {
+      console.warn(
+        "Combobox: `isMultiple` is not supported with `inputRef`. Attached-input mode is single-select only, so picks toggle values that no chip shows. Drop one of the two props.",
+      )
+    }
+  }, [isAttached, isMultiple])
 
   // Attached mode's query lives on the consumer's input, so `setQuery`
   // (which reseeds the highlight) never runs on a keystroke — reseed here

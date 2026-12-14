@@ -14,7 +14,12 @@ export type FileDropZoneProps = {
   isMultiple?: boolean
   /** The control's accessible name, and its visible prompt. */
   label: string
-  onDropFiles: (files: File[]) => void
+  /**
+   * Dropped or picked files. Optional: a zone that only takes dragged
+   * links (`onDropText`) needs no file handler, and dropped files are
+   * then ignored.
+   */
+  onDropFiles?: (files: File[]) => void
   /**
    * Dropped text, when there is any. A browser hands over a dragged
    * link as `text/plain` and no files at all, which is what
@@ -118,7 +123,7 @@ export const FileDropZone = ({
     const files = Array.from(dropEvent.dataTransfer.files)
 
     if (files.length > 0) {
-      onDropFiles(isMultiple ? files : files.slice(0, 1))
+      onDropFiles?.(isMultiple ? files : files.slice(0, 1))
 
       return
     }
@@ -202,7 +207,7 @@ export const FileDropZone = ({
           )
 
           if (files.length > 0) {
-            onDropFiles(files)
+            onDropFiles?.(files)
           }
 
           // Cleared so choosing the *same* file twice fires again.

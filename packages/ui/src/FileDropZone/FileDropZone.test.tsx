@@ -1,10 +1,18 @@
 import { composeStories } from "@storybook/react"
-import { expect, userEvent, waitFor } from "storybook/test"
-import { test } from "vitest"
+import type { Root } from "react-dom/client"
+import { createRoot } from "react-dom/client"
+import {
+  expect,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test"
+import { afterEach, test } from "vitest"
 
 import { expectNoAxeViolations } from "../expectNoAxeViolations.testHelpers.ts"
 import { mountStory } from "../mountStory.testHelpers.ts"
 import * as stories from "./FileDropZone.stories.tsx"
+import { FileDropZone } from "./FileDropZone.tsx"
 
 const { AllStates, AllVariants, Playground, Interactive } =
   composeStories(stories)
@@ -227,4 +235,119 @@ test("the highlight survives crossing a child element", async () => {
   dispatch("dragleave", zone)
 
   await expect(zone.className).toBe(activeClass)
+})
+
+const roots: { host: HTMLElement; root: Root }[] = []
+
+afterEach(() => {
+  for (const { host, root } of roots.splice(0)) {
+    root.unmount()
+
+    host.remove()
+  }
+})
+
+const dropOn = (
+  target: Element,
+  dataTransfer: DataTransfer,
+) => {
+  for (const type of ["dragenter", "dragover", "drop"]) {
+    target.dispatchEvent(
+      new DragEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+      }),
+    )
+  }
+}
+
+/**
+ * `onDropFiles` is optional: a zone that takes only dragged links
+ * passes `onDropText` alone. Files dropped or picked there are
+ * ignored — no throw from calling a missing handler, and no file
+ * misreported as text — and the input is still cleared.
+ *
+ * An error thrown inside a React event handler never reaches the code
+ * that dispatched the event; the browser reports it on `window`, so
+ * that is where this listens.
+ */
+test("a zone with only a text handler ignores files and still takes links", async () => {
+  const errors: unknown[] = []
+
+  const collectError = (errorEvent: ErrorEvent) => {
+    errors.push(errorEvent.error ?? errorEvent.message)
+
+    errorEvent.preventDefault()
+  }
+
+  window.addEventListener("error", collectError)
+
+  try {
+    const texts: string[] = []
+
+    const host = document.createElement("div")
+
+    document.body.append(host)
+
+    const root = createRoot(host)
+
+    roots.push({ host, root })
+
+    root.render(
+      <FileDropZone
+        label="Drop a link"
+        onDropText={(text) => {
+          texts.push(text)
+        }}
+      />,
+    )
+
+    const canvas = within(host)
+
+    await waitFor(() => {
+      expect(
+        canvas.getByLabelText("Drop a link"),
+      ).toBeInTheDocument()
+    })
+
+    const input = canvas.getByLabelText(
+      "Drop a link",
+    ) as HTMLInputElement
+
+    const zone = input.closest("label") as HTMLLabelElement
+
+    const disc = new File(["disc"], "alien.iso", {
+      type: "application/octet-stream",
+    })
+
+    await userEvent.upload(input, disc)
+
+    await expect(input.value).toBe("")
+
+    const fileTransfer = new DataTransfer()
+
+    fileTransfer.items.add(disc)
+
+    dropOn(zone, fileTransfer)
+
+    const linkTransfer = new DataTransfer()
+
+    linkTransfer.setData(
+      "text",
+      "https://example.test/gallery/7",
+    )
+
+    dropOn(zone, linkTransfer)
+
+    await waitFor(() => {
+      expect(texts).toEqual([
+        "https://example.test/gallery/7",
+      ])
+    })
+
+    await expect(errors).toEqual([])
+  } finally {
+    window.removeEventListener("error", collectError)
+  }
 })
