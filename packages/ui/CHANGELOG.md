@@ -1,5 +1,15 @@
 # @charcuterie/ui
 
+## 5.6.0
+
+### Minor Changes
+
+- ff3bda5: `FileDropZone`'s `onDropFiles` is optional. A zone that takes only dragged links can pass `onDropText` alone; files dropped or picked there are ignored, and the input is still cleared.
+
+### Patch Changes
+
+- ff3bda5: `Combobox` logs a `console.warn` when `isMultiple` and `inputRef` are passed together. Attached-input mode is single-select only, so that combination toggled several values without showing any chips. Behavior is otherwise unchanged.
+
 ## 5.5.0
 
 ### Minor Changes
