@@ -11,6 +11,7 @@ import {
   describeMove,
   getGridIndicator,
   getIsMoveMeaningful,
+  getIsMultiColumnGrid,
   groupIntoRows,
   toSettledIndex,
 } from "./boardMove.ts"
@@ -589,4 +590,28 @@ test("an empty grid's indicator sits at the lane's corner", () => {
     blockSize: 0,
     inlineOffset: 0,
   })
+})
+
+test("a grid wrapped down to a single column drops by vertical midpoint, not horizontal", () => {
+  expect(getIsMultiColumnGrid(GRID_RECTS)).toBe(true)
+  expect(getIsMultiColumnGrid(CARD_RECTS)).toBe(false)
+  expect(getIsMultiColumnGrid([])).toBe(false)
+
+  const narrowGridLane: BoardDropLane = {
+    cardRects: CARD_RECTS,
+    isGrid: true,
+    key: "cards",
+    rect: { height: 200, left: 0, top: 0, width: 100 },
+  }
+
+  // Dragging straight up on the right edge (x = 90 > midpoint 50) into
+  // the top half of card 0 lands before card 0, not after it.
+  expect(
+    chooseDropTarget([narrowGridLane], { x: 90, y: 10 }),
+  ).toEqual({ index: 0, laneKey: "cards" })
+
+  // Past card 0's vertical midpoint lands after card 0, even on the left edge.
+  expect(
+    chooseDropTarget([narrowGridLane], { x: 10, y: 30 }),
+  ).toEqual({ index: 1, laneKey: "cards" })
 })

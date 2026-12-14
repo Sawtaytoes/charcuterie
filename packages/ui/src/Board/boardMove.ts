@@ -202,6 +202,21 @@ export type BoardGridSlot = {
 }
 
 /**
+ * Whether a grid currently has at least one row with more than one
+ * card. A responsive grid that has wrapped down to one column on a
+ * narrow screen is visually a vertical stack: choosing slots by
+ * horizontal midpoint would require dragging sideways across a card
+ * to move it up or down, and a grip on the right edge would never
+ * drop before the card above it when dragged straight up.
+ */
+export const getIsMultiColumnGrid = (
+  cardRects: readonly BoardRect[],
+): boolean =>
+  groupIntoRows(cardRects).some(
+    (row) => row.rects.length > 1,
+  )
+
+/**
  * Where in a grid a point lands.
  *
  * The row first, by the pointer's height: each row owns its own
@@ -357,13 +372,14 @@ export const chooseDropTarget = (
     )
 
   return {
-    index: lane.isGrid
-      ? chooseGridSlot(
-          lane.cardRects,
-          point,
-          lane.isRightToLeft,
-        ).index
-      : chooseDropIndex(lane.cardRects, point),
+    index:
+      lane.isGrid && getIsMultiColumnGrid(lane.cardRects)
+        ? chooseGridSlot(
+            lane.cardRects,
+            point,
+            lane.isRightToLeft,
+          ).index
+        : chooseDropIndex(lane.cardRects, point),
     laneKey: lane.key,
   }
 }

@@ -177,6 +177,7 @@ export type BoardCardProps = {
   /** Absent on a read-only board, and then so is the handle. */
   onMoveToLane?: (toLaneKey: string) => void
   onStartDrag?: (pointerEvent: {
+    button?: number
     clientX: number
     clientY: number
     currentTarget: EventTarget & Element
