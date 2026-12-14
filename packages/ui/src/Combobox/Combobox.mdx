@@ -72,7 +72,9 @@ auto-dismiss** in this mode: `onSelect` fires and the consumer decides what happ
 append the folder and leave `isVisible` on to drill deeper (the popup re-queries from the
 new path and stays open), or call its own `close()` to finish. Enter and Tab both accept
 the active option; Escape closes outright. Single-select only (`isMultiple` is classic-mode
-only, and it stays the only mode that keeps the popup open on a normal select).
+only, and it stays the only mode that keeps the popup open on a normal select). Passing
+`isMultiple` with `inputRef` logs a `console.warn`: picks would toggle values that no chip
+shows.
 
 ```tsx
 <input ref={inputRef} value={path} onChange={(e) => setPath(e.target.value)} />
