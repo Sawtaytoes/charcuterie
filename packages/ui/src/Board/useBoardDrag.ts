@@ -16,6 +16,7 @@ import {
   chooseDropTarget,
   chooseGridSlot,
   getGridIndicator,
+  getIsMultiColumnGrid,
 } from "./boardMove.ts"
 
 /**
@@ -419,6 +420,7 @@ export const useBoardDrag = ({
   ) => (element: HTMLElement | null) => void
   startDrag: (
     pointerEvent: {
+      button?: number
       clientX: number
       clientY: number
       currentTarget: EventTarget & Element
@@ -505,14 +507,18 @@ export const useBoardDrag = ({
           element.querySelectorAll(itemSelector),
         )
 
+        const cardRects = cardElements.map(toRect)
+
         const style = globalThis.getComputedStyle(element)
 
         return {
-          cardRects: cardElements.map(toRect),
+          cardRects,
           columnGap:
             Number.parseFloat(style.columnGap) || 0,
           gap: Number.parseFloat(style.rowGap) || 0,
-          isGrid: layout === "grid",
+          isGrid:
+            layout === "grid" &&
+            getIsMultiColumnGrid(cardRects),
           isRightToLeft: style.direction === "rtl",
           key,
           listTop: element.getBoundingClientRect().top,
@@ -611,6 +617,7 @@ export const useBoardDrag = ({
   const startDrag = useCallback(
     (
       pointerEvent: {
+        button?: number
         clientX: number
         clientY: number
         currentTarget: EventTarget & Element
@@ -619,6 +626,13 @@ export const useBoardDrag = ({
       },
       origin: BoardDragOrigin,
     ) => {
+      if (
+        pointerEvent.button !== undefined &&
+        pointerEvent.button !== 0
+      ) {
+        return
+      }
+
       const handle = pointerEvent.currentTarget
 
       if (

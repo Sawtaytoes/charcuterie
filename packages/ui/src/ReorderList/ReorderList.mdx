@@ -82,7 +82,9 @@ In a grid, a drop follows **reading order**. The row is chosen by the pointer's 
 the gap between two rows split at its middle; within the row, the card goes before or after
 another by that card's **horizontal** middle. A right-to-left container is read from its
 right edge, from its computed `direction`, with no prop. The indicator is an upright bar
-in the gap beside the slot, as tall as the row.
+in the gap beside the slot, as tall as the row. When the grid wraps down to a single column
+on a narrow screen, it switches automatically to vertical midpoint drops and a horizontal
+indicator so dragging straight up from a side grip drops before the card above it.
 
 The end of one row and the start of the next are the same index, and the indicator is drawn
 in the row the pointer is over, so the bar never jumps to a row the person is not looking at.

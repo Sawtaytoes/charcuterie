@@ -102,6 +102,7 @@ export type BoardLaneListProps = {
   ) => void
   onStartDrag?: (
     pointerEvent: {
+      button?: number
       clientX: number
       clientY: number
       currentTarget: EventTarget & Element

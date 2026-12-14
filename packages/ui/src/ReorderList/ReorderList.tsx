@@ -61,6 +61,7 @@ export type ReorderListRenderArguments<
    */
   gripProps: {
     onPointerDown?: (event: {
+      button?: number
       clientX: number
       clientY: number
       currentTarget: EventTarget & Element
@@ -122,8 +123,11 @@ export type ReorderListProps<
    * multi-column CSS grid does. A drag then drops in reading order —
    * row by row, and before or after a card by its horizontal middle —
    * and the indicator is a bar standing in the gap beside the slot,
-   * as tall as the row. Right-to-left is read from the container's
-   * `direction`. `list`, the default, is one column.
+   * as tall as the row. When the grid wraps down to one column on a
+   * narrow screen, it automatically uses single-column vertical drop
+   * geometry and a horizontal indicator instead. Right-to-left is
+   * read from the container's `direction`. `list`, the default, is
+   * one column.
    *
    * The layout itself is the host's: put the grid's classes on
    * `className`. This only tells the drag how to read it. It reads
