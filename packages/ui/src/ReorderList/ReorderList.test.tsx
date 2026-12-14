@@ -359,6 +359,153 @@ test("a press that starts on a button inside a whole-card handle is the button's
   expect(getRowLabels(canvas)[1]).toContain("Runner beans")
 })
 
+test("a right-click drag on a handle never reorders the list", async () => {
+  const { canvas } = await mountStory(Playground)
+
+  const grip = canvas.getAllByTitle("Drag to reorder")[0]
+
+  const secondRow = canvas.getAllByRole("listitem")[1]
+
+  if (!grip || !secondRow) {
+    throw new Error("The story drew no rows to drag.")
+  }
+
+  const to = secondRow.getBoundingClientRect()
+
+  await userEvent.pointer([
+    { keys: "[MouseRight>]", target: grip },
+    {
+      coords: {
+        x: to.x + to.width / 2,
+        y: to.y + to.height - 2,
+      },
+    },
+    { keys: "[/MouseRight]" },
+  ])
+
+  expect(getRowLabels(canvas)[0]).toContain(
+    "Measure the alcove",
+  )
+})
+
+test("a grid wrapped to a single column drags straight up from the right edge with a horizontal bar", async () => {
+  const host = document.createElement("div")
+
+  host.style.width = "240px"
+
+  document.body.append(host)
+
+  const root = createRoot(host)
+
+  let items: ReorderListItem[] = [
+    { key: "a", label: "Alpha" },
+    { key: "b", label: "Beta" },
+    { key: "c", label: "Gamma" },
+  ]
+
+  const renderStacked = () => {
+    flushSync(() => {
+      root.render(
+        <ReorderList
+          className="grid grid-cols-1 gap-2"
+          itemClassName="list-none"
+          items={items}
+          label="Stacked grid"
+          layout="grid"
+          onReorder={(fromIndex, toIndex) => {
+            const next = [...items]
+
+            const [moved] = next.splice(fromIndex, 1)
+
+            if (moved) {
+              next.splice(toIndex, 0, moved)
+            }
+
+            items = next
+
+            renderStacked()
+          }}
+          renderItem={({ gripProps, item }) => (
+            <div className="flex h-16 items-center justify-between border p-2">
+              <span>{item.label}</span>
+              <span data-test-grip="" {...gripProps}>
+                ::
+              </span>
+            </div>
+          )}
+        />,
+      )
+    })
+  }
+
+  try {
+    renderStacked()
+
+    const rows = Array.from(
+      host.querySelectorAll<HTMLElement>(
+        "[data-reorder-item]",
+      ),
+    )
+
+    const grip = rows[1]?.querySelector<HTMLElement>(
+      "[data-test-grip]",
+    )
+
+    const firstRow = rows[0]
+
+    if (!grip || !firstRow) {
+      throw new Error("The stacked grid drew no rows.")
+    }
+
+    const start = grip.getBoundingClientRect()
+
+    const first = firstRow.getBoundingClientRect()
+
+    // Right edge of the card, straight up into the first card's top half.
+    const user = userEvent.setup()
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: grip },
+      {
+        coords: {
+          x: start.x + start.width / 2,
+          y: first.top + first.height / 4,
+        },
+      },
+    ])
+
+    const indicator = Array.from(
+      host.querySelectorAll<HTMLElement>(
+        'li[aria-hidden="true"]',
+      ),
+    )[0]
+
+    if (!indicator) {
+      throw new Error("The stacked drag drew no indicator.")
+    }
+
+    const bar = indicator.getBoundingClientRect()
+
+    expect(bar.width).toBeGreaterThan(first.width / 2)
+
+    expect(bar.height).toBeLessThan(6)
+
+    await user.pointer([{ keys: "[/MouseLeft]" }])
+
+    expect(
+      Array.from(
+        host.querySelectorAll<HTMLElement>(
+          "[data-reorder-item] span:first-child",
+        ),
+      ).map((element) => element.textContent),
+    ).toEqual(["Beta", "Alpha", "Gamma"])
+  } finally {
+    root.unmount()
+
+    host.remove()
+  }
+})
+
 test("the grid story has no axe violations", async () => {
   const { canvasElement } = await mountStory(Grid)
 

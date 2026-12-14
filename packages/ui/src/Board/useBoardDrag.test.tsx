@@ -33,6 +33,7 @@ type Harness = {
   startDrag: (
     pointerId?: number,
     origin?: BoardDragOrigin,
+    button?: number,
   ) => void
 }
 
@@ -82,7 +83,11 @@ const mountHarness = (): Harness => {
       onDrop,
     })
 
-    start = (pointerId = POINTER_ID, origin = ORIGIN) => {
+    start = (
+      pointerId = POINTER_ID,
+      origin = ORIGIN,
+      button?: number,
+    ) => {
       const handle = host.querySelector("button")
 
       if (!handle) {
@@ -91,6 +96,7 @@ const mountHarness = (): Harness => {
 
       startDrag(
         {
+          ...(button === undefined ? {} : { button }),
           clientX: 20,
           clientY: 20,
           currentTarget: handle,
@@ -138,8 +144,8 @@ const mountHarness = (): Harness => {
     onDrop,
     onHandleClick,
     root,
-    startDrag: (pointerId, origin) => {
-      start(pointerId, origin)
+    startDrag: (pointerId, origin, button) => {
+      start(pointerId, origin, button)
     },
   }
 
@@ -392,4 +398,35 @@ test("unmounting mid-drag removes the pointer listeners", () => {
   } finally {
     button.remove()
   }
+})
+
+test("a secondary or middle button press never starts a drag", () => {
+  const activeHarness = mountHarness()
+
+  for (const nonPrimaryButton of [1, 2]) {
+    activeHarness.startDrag(
+      POINTER_ID,
+      ORIGIN,
+      nonPrimaryButton,
+    )
+
+    flushSync(() => {
+      firePointer("pointermove", { x: 60, y: 100 })
+    })
+
+    finishDrag()
+  }
+
+  expect(activeHarness.onDrop).not.toHaveBeenCalled()
+
+  // The primary button still drags normally.
+  activeHarness.startDrag(POINTER_ID, ORIGIN, 0)
+
+  flushSync(() => {
+    firePointer("pointermove", { x: 60, y: 100 })
+  })
+
+  finishDrag()
+
+  expect(activeHarness.onDrop).toHaveBeenCalledTimes(1)
 })
