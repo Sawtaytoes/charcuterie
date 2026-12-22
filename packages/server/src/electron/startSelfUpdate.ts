@@ -418,6 +418,14 @@ type ReleaseSource = {
   readonly downloadBaseUrl: string
   /** True when the list comes in pages, as GitHub's does. */
   readonly isPaged: boolean
+  /**
+   * How requests treat a redirect. GitHub sends its files from
+   * another host, so its redirects are followed. A release feed
+   * answers for itself: a redirect could leave `https:`, and the
+   * SHA-1 check trusts a `RELEASES` from the same connection, so
+   * `manual` turns one into a refused answer.
+   */
+  readonly redirect: "follow" | "manual"
   /** The headers of a list request. */
   readonly listHeaders: Readonly<Record<string, string>>
   /** The list's address, before any page parameters. */
@@ -444,7 +452,8 @@ const parseFeedUrl = (
     url.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== "" ||
-    url.hash !== ""
+    // Not `url.hash`, which is empty for a bare trailing "#".
+    url.href.includes("#")
   ) {
     throw new Error(
       `releaseFeed.${optionName} is not an https: address without a user name, password, or #fragment.`,
@@ -462,7 +471,17 @@ const getReleaseSource = ({
   repo,
 }: SelfUpdateSource): ReleaseSource => {
   if (releaseFeed === undefined) {
+    if (appName !== undefined) {
+      throw new Error(
+        "appName goes with a releaseFeed; a GitHub repository is named by owner and repo.",
+      )
+    }
+
+    // An untyped caller may leave both out, and the pattern would
+    // accept the text "undefined".
     if (
+      typeof owner !== "string" ||
+      typeof repo !== "string" ||
       !gitHubNamePattern.test(owner) ||
       !gitHubNamePattern.test(repo)
     ) {
@@ -482,6 +501,7 @@ const getReleaseSource = ({
       listName: "GitHub's release list",
       listUrl: `https://api.github.com/repos/${owner}/${repo}/releases`,
       name: "GitHub",
+      redirect: "follow",
     }
   }
 
@@ -508,8 +528,8 @@ const getReleaseSource = ({
   )
 
   // The tag and file name are added to the path; a query would
-  // swallow them.
-  if (downloadBaseUrl.search !== "") {
+  // swallow them. Not `search`, which is empty for a bare "?".
+  if (downloadBaseUrl.href.includes("?")) {
     throw new Error(
       "releaseFeed.downloadBaseUrl may not have a ?query.",
     )
@@ -526,6 +546,7 @@ const getReleaseSource = ({
     listName: "The release feed's list",
     listUrl: listUrl.href,
     name: "The release feed",
+    redirect: "manual",
   }
 }
 
@@ -719,6 +740,7 @@ export const startSelfUpdate = ({
   ): Promise<readonly GitHubRelease[] | null> => {
     const response = await fetch(url, {
       headers: { ...source.listHeaders },
+      redirect: source.redirect,
       signal: AbortSignal.any([
         stopController.signal,
         AbortSignal.timeout(LIST_TIMEOUT_MS),
@@ -769,6 +791,7 @@ export const startSelfUpdate = ({
       directory,
       fetch,
       packageId: squirrelPackageId,
+      redirect: source.redirect,
       signal: stopController.signal,
       version: newer.version,
     })

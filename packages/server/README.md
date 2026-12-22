@@ -326,7 +326,8 @@ one is tried.
 
   The list is one request with `accept: application/json` and no other header, and is not
   paged. Both addresses must be `https:`, with no user name, password, or `#fragment`, and
-  `downloadBaseUrl` has no `?query`; anything else throws at start. The app sends no
+  `downloadBaseUrl` has no `?query`; anything else throws at start. The server answers both
+  itself: a redirect is refused, because it could leave `https:`. The app sends no
   credential, so the server serves the list and the files without one. Every other rule is
   the same as for GitHub: the tag prefix, stable releases only, the required files, the
   package id, the size and SHA-1 check, the lock, and the local folder Squirrel reads.

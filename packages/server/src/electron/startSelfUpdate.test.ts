@@ -1448,6 +1448,74 @@ describe("startSelfUpdate", () => {
       ])
     })
 
+    test("refuses a redirect, which could leave https:", async () => {
+      const messages: string[] = []
+      const redirect = () =>
+        new Response(null, {
+          headers: {
+            location: "http://updates.example.com/",
+          },
+          status: 302,
+        })
+      const serve = createReleaseFeed({
+        listBody: [release("v1.1.0")],
+      })
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockImplementationOnce(async () => redirect())
+        .mockImplementationOnce(serve)
+        .mockImplementationOnce(async () => redirect())
+
+      const updater = startFromFeed({
+        autoUpdater: createFakeAutoUpdater(),
+        clock: createClock(),
+        fetch,
+        log: (message) => {
+          messages.push(message)
+        },
+      })
+
+      await updater.checkNow()
+      await updater.checkNow()
+
+      expect(
+        fetch.mock.calls.map(([, init]) => init?.redirect),
+      ).toEqual(["manual", "manual", "manual"])
+      expect(updater.getState()).toEqual({ kind: "idle" })
+      expect(messages).toContain(
+        "The release feed answered 302 for the release list; trying again later.",
+      )
+      expect(messages).toContain(
+        "Could not download 1.1.0: The server answered 302 for RELEASES.",
+      )
+    })
+
+    test.each([
+      "https://updates.example.com/download",
+      "https://updates.example.com",
+    ])(
+      "adds the tag and file to %s, with no trailing slash",
+      async (downloadBaseUrl) => {
+        const fetch = vi.fn<typeof globalThis.fetch>(
+          async (input) =>
+            String(input) === FEED.listUrl
+              ? Response.json([release("v1.1.0")])
+              : new Response("Not Found", { status: 404 }),
+        )
+
+        await startFromFeed({
+          autoUpdater: createFakeAutoUpdater(),
+          clock: createClock(),
+          fetch,
+          releaseFeed: { ...FEED, downloadBaseUrl },
+        }).checkNow()
+
+        expect(String(fetch.mock.calls[1]?.[0])).toBe(
+          `${downloadBaseUrl}/v1.1.0/RELEASES`,
+        )
+      },
+    )
+
     test("names the update lock and the download folder after appName", async () => {
       const appName = `feed-test-${randomUUID()}`
       const defaultDownloads = join(
@@ -1520,6 +1588,27 @@ describe("startSelfUpdate", () => {
         },
       },
       {
+        name: "a list with a bare #",
+        releaseFeed: {
+          ...FEED,
+          listUrl: `${FEED.listUrl}#`,
+        },
+      },
+      {
+        name: "a download folder with a bare ?",
+        releaseFeed: {
+          ...FEED,
+          downloadBaseUrl: `${FEED_DOWNLOAD_PREFIX}?`,
+        },
+      },
+      {
+        name: "a download folder with a bare #",
+        releaseFeed: {
+          ...FEED,
+          downloadBaseUrl: `${FEED_DOWNLOAD_PREFIX}#`,
+        },
+      },
+      {
         name: "an address that does not parse",
         releaseFeed: { ...FEED, listUrl: "releases.json" },
       },
@@ -1559,6 +1648,34 @@ describe("startSelfUpdate", () => {
           repo: REPO,
         } as unknown as SelfUpdateOptions),
       ).toThrow(/not both/)
+    })
+
+    test.each([
+      {
+        error: /not a GitHub repository name/,
+        name: "no source at all",
+        source: {},
+      },
+      {
+        error: /appName goes with a releaseFeed/,
+        name: "an appName with no releaseFeed",
+        source: { appName: REPO },
+      },
+      {
+        error: /appName goes with a releaseFeed/,
+        name: "an appName with a GitHub repository",
+        source: { appName: REPO, owner: OWNER, repo: REPO },
+      },
+    ])("refuses $name", ({ error, source }) => {
+      expect(() =>
+        startSelfUpdate({
+          ...getCommonOptions({
+            autoUpdater: createFakeAutoUpdater(),
+            clock: createClock(),
+          }),
+          ...source,
+        } as unknown as SelfUpdateOptions),
+      ).toThrow(error)
     })
   })
 })

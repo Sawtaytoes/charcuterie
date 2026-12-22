@@ -22,7 +22,8 @@
    parse, is not `https:`, holds a user name or password, or has a `#fragment` throws at
    start, and so does a `downloadBaseUrl` with a `?query`, which would swallow the tag and
    file name. The error names the option, not the address, in case the address holds a
-   password. The app sends no token, cookie, or header beyond the list's `accept`.
+   password. The app sends no token, cookie, or header beyond the list's `accept`. A
+   redirect from the feed is refused, not followed, because it could leave `https:`.
 5. **`appName` does for a feed what `repo` does for GitHub.** It names the update lock's
    pipe and the default download folder, `<temp>/<appName>-self-update`, and it must match
    the same name pattern. A GitHub app keeps using `repo`.
@@ -30,7 +31,8 @@
    the required `RELEASES` and `*-full.nupkg`, the Squirrel package id, the size and SHA-1
    check, skipping a broken release, the lock, the first-run wait, and the local folder
    Squirrel reads all run through the same code for both sources. Only the list request
-   and the download address differ. The GitHub requests are exactly what they were.
+   and the download address differ. The GitHub requests are exactly what they were, and still
+   follow redirects, because GitHub sends release files from another host.
 
 The rest of the 2026-11-28 record stands, including its point 3 for an app whose releases
 are on GitHub.
@@ -70,6 +72,8 @@ release's files need authentication to download. That app could not use
   the updater idle and names the release feed in the log; the lock and the download
   folder are named after `appName`; an `http:` address, a password, a `#fragment`, a
   `?query` on `downloadBaseUrl`, an address that does not parse, a bad `appName`, and a
-  GitHub repository given with a feed all throw.
+  GitHub repository given with a feed all throw, and so do a bare trailing `?` or `#`,
+  and an `appName` without a feed. A 302 from the feed, for the list or a file, is a
+  refused answer.
 - Every GitHub test from the 2026-11-28 record passes unchanged, including the exact list
   URL, its headers, and the download URLs.

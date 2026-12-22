@@ -129,6 +129,7 @@ export const downloadSquirrelFeed = async ({
   directory,
   fetch,
   packageId,
+  redirect = "follow",
   signal,
   version,
 }: {
@@ -143,6 +144,8 @@ export const downloadSquirrelFeed = async ({
   fetch: typeof globalThis.fetch
   /** Squirrel's package id; see `findFullPackage`. */
   packageId?: string
+  /** `manual` refuses a redirect instead of following it. */
+  redirect?: "follow" | "manual"
   /** Aborts both downloads, for example when the updater stops. */
   signal?: AbortSignal
   version: string
@@ -159,6 +162,7 @@ export const downloadSquirrelFeed = async ({
     const indexResponse = await fetch(
       `${baseUrl}/RELEASES`,
       {
+        redirect,
         signal: withTimeout(INDEX_TIMEOUT_MS),
       },
     )
@@ -187,7 +191,7 @@ export const downloadSquirrelFeed = async ({
     const packageSignal = withTimeout(PACKAGE_TIMEOUT_MS)
     const packageResponse = await fetch(
       `${baseUrl}/${encodeURIComponent(entry.fileName)}`,
-      { signal: packageSignal },
+      { redirect, signal: packageSignal },
     )
 
     if (
