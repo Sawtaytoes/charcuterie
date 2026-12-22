@@ -404,6 +404,50 @@ test("attached mode: Tab also accepts the active option and drills", async () =>
   await expect(input).toHaveFocus()
 })
 
+test("attached mode: typing moves the highlight back to the top match", async () => {
+  const { body, canvas } = await mountStory(
+    AttachedInputDrillDown,
+  )
+
+  const input = canvas.getByLabelText("Path")
+
+  await userEvent.click(input)
+
+  await userEvent.type(input, "media/")
+
+  await waitFor(() => {
+    expect(
+      body.getByRole("option", { name: /movies/ }),
+    ).toBeInTheDocument()
+  })
+
+  // Down to the second folder, "music".
+  await userEvent.keyboard("{ArrowDown}")
+
+  await waitFor(() => {
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      body.getByRole("option", { name: /music/ }).id,
+    )
+  })
+
+  // Both folders still match, so only the reset moves the highlight.
+  await userEvent.type(input, "m")
+
+  await waitFor(() => {
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      body.getByRole("option", { name: /movies/ }).id,
+    )
+  })
+
+  await userEvent.keyboard("{Enter}")
+
+  await waitFor(() => {
+    expect(input).toHaveValue("/media/movies/")
+  })
+})
+
 test("attached mode: Escape closes the popup outright", async () => {
   const { body, canvas } = await mountStory(
     AttachedInputDrillDown,
