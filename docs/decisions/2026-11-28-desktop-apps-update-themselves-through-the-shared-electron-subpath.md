@@ -4,7 +4,7 @@
 - **Date:** 2026-11-28
 - **Type:** Shared code
 - **Supersedes:** —
-- **Superseded by:** —
+- **Superseded by:** [A desktop app with private releases updates from its own HTTPS release feed](2026-12-22-a-desktop-app-with-private-releases-updates-from-its-own-https-release-feed.md), in part: point 3, for an app that names a release feed instead of a GitHub repository
 
 ## Decision
 
