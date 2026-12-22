@@ -313,12 +313,16 @@ export const Combobox = ({
 
   // Attached mode's query lives on the consumer's input, so `setQuery`
   // (which reseeds the highlight) never runs on a keystroke — reseed here
-  // when the controlled query changes.
-  useEffect(() => {
-    if (isAttached) {
-      setActiveIndex(0)
-    }
-  }, [isAttached])
+  // when the controlled query changes. During the render, not in an effect:
+  // the new rows never paint, or commit on Enter, with the old highlight.
+  const [reseededQuery, setReseededQuery] =
+    useState(currentQuery)
+
+  if (isAttached && reseededQuery !== currentQuery) {
+    setReseededQuery(currentQuery)
+
+    setActiveIndex(0)
+  }
 
   const rowVirtualizer = useVirtualizer({
     count: filtered.length,
