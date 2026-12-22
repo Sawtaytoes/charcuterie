@@ -4,7 +4,8 @@
  * process, so this kit is its home rather than a new package.
  *
  * Today it holds one thing: a desktop app that updates itself from
- * its own GitHub releases (`startSelfUpdate`). It imports nothing
+ * its own GitHub releases, or from an HTTPS release feed when its
+ * releases are private (`startSelfUpdate`). It imports nothing
  * from Electron; the app hands in Electron's `app` and
  * `autoUpdater`, so the package declares no Electron dependency.
  */
@@ -36,9 +37,12 @@ export {
   FIRST_RUN_CHECK_DELAY_MS,
   MAX_RELEASE_PAGES,
   RESTART_RETRY_DELAY_MS,
+  type ReleaseFeed,
   readInstalledVersions,
   type SelfUpdate,
+  type SelfUpdateCommonOptions,
   type SelfUpdateOptions,
+  type SelfUpdateSource,
   type SelfUpdateState,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
