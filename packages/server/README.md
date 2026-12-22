@@ -273,7 +273,8 @@ Naming is settled — `fetchedAt` / `expiresAt` / `etag`, no `Ms` suffix on a `*
 ## Self-update for Electron desktop apps
 
 `@charcuterie/server/electron` makes a desktop app installed by its Squirrel `Setup.exe`
-update itself from its own GitHub releases. Call it once in the main process:
+update itself from its own GitHub releases, or from its own HTTPS release feed when its
+releases are private. Call it once in the main process:
 
 ```ts
 import { startSelfUpdate } from "@charcuterie/server/electron"
@@ -301,6 +302,34 @@ package's size and SHA-1 against `RELEASES`, and points Electron's `autoUpdater`
 folder. A release whose files are wrong is skipped for the session, and the next-newest
 one is tried.
 
+- **A release feed, for private releases.** An app whose releases are not public on GitHub
+  names a server instead of `owner` and `repo`:
+
+  ```ts
+  startSelfUpdate({
+    app,
+    autoUpdater,
+    // Names the update lock and the download folder, as `repo` does.
+    appName: "your-app",
+    releaseFeed: {
+      // Answers with the whole release list as JSON, in GitHub's shape:
+      // [{ tag_name, draft, prerelease, assets: [{ name }] }]. Forgejo and
+      // Gitea send the same shape.
+      listUrl: "https://updates.example.com/your-app/releases",
+      // A release's files are at <downloadBaseUrl>/<encoded tag>/<file>.
+      downloadBaseUrl: "https://updates.example.com/your-app/download",
+    },
+    squirrelPackageId: "your_app",
+    tagPrefix: "v",
+  })
+  ```
+
+  The list is one request with `accept: application/json` and no other header, and is not
+  paged. Both addresses must be `https:`, with no user name, password, or `#fragment`, and
+  `downloadBaseUrl` has no `?query`; anything else throws at start. The app sends no
+  credential, so the server serves the list and the files without one. Every other rule is
+  the same as for GitHub: the tag prefix, stable releases only, the required files, the
+  package id, the size and SHA-1 check, the lock, and the local folder Squirrel reads.
 - **When the new version starts.** At the next start, by default. An app that runs for days
   passes `getIsReadyToRestart: () => boolean`; it is asked once a minute after the install,
   and the app restarts into the update the first time it answers true. A restart that fails
@@ -308,7 +337,8 @@ one is tried.
 - **What it sends.** Plain `GET` requests to GitHub, with no token, cookie, or identifier:
   up to three pages of the release list (a page short of 30 ends it; the list is in
   creation order, so a backport can come before a higher version), then the release's
-  `RELEASES` and package. Squirrel reads the local folder and
+  `RELEASES` and package. With a release feed, the same requests go to its server instead:
+  one list request, then the two files. Squirrel reads the local folder and
   makes no request, so it never sends the app's package id, version, and processor
   architecture as it would to a web feed. No update service sits in between.
 - **Where it does nothing.** A development run, macOS (Squirrel.Mac installs only into an app
@@ -318,7 +348,7 @@ one is tried.
 - **Squirrel's first run.** The first check waits ten minutes, and `checkNow()` does nothing
   until then, because `Update.exe` is still finishing the install.
 - **Several processes of one app.** One process at a time downloads and installs, holding a
-  named pipe (`\\.\pipe\<repo>-self-update-<hash>`, the hash of the install folder) that
+  named pipe (`\\.\pipe\<repo>-self-update-<hash>`, the hash of the install folder; `<appName>` for a release feed) that
   Windows lets only one process create and removes when that process ends; another checks
   again later. Any ending but a Squirrel install in progress frees it at once. Other
   accounts on the computer can see the pipe, and could hold its name to delay updates; they
@@ -328,7 +358,8 @@ one is tried.
   start. Download folders older than a day, left by a process that ended mid-download,
   are removed at start.
 
-[Decision record](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md).
+Decision records: [the shared subpath](../../docs/decisions/2026-11-28-desktop-apps-update-themselves-through-the-shared-electron-subpath.md),
+and [the release feed](../../docs/decisions/2026-12-22-a-desktop-app-with-private-releases-updates-from-its-own-https-release-feed.md).
 
 ## What you get
 

@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 
 import {
   afterEach,
@@ -30,12 +30,32 @@ import {
   FIRST_RUN_CHECK_DELAY_MS,
   MAX_RELEASE_PAGES,
   RESTART_RETRY_DELAY_MS,
+  type ReleaseFeed,
   readInstalledVersions,
   type SelfUpdate,
+  type SelfUpdateCommonOptions,
   type SelfUpdateOptions,
   startSelfUpdate,
 } from "./startSelfUpdate.ts"
-import { createUpdateLock } from "./updateLock.ts"
+import {
+  createUpdateLock,
+  getUpdateLockPipePath,
+} from "./updateLock.ts"
+
+// Watched, so a test can see the name the lock is given.
+vi.mock(
+  import("./updateLock.ts"),
+  async (importOriginal) => {
+    const original = await importOriginal()
+
+    return {
+      ...original,
+      getUpdateLockPipePath: vi.fn(
+        original.getUpdateLockPipePath,
+      ),
+    }
+  },
+)
 
 const OWNER = "example"
 const REPO = "desktop-app"
@@ -215,35 +235,95 @@ const createGitHub = ({
       : new Response(body)
   })
 
+const FEED_DOWNLOAD_PREFIX =
+  "https://updates.example.com/desktop-app/download/"
+
+const FEED: ReleaseFeed = {
+  downloadBaseUrl: FEED_DOWNLOAD_PREFIX,
+  listUrl:
+    "https://updates.example.com/desktop-app/releases?limit=50",
+}
+
+/** A fake release feed: one list, and release downloads. */
+const createReleaseFeed = ({
+  files = {},
+  listBody = [],
+}: {
+  files?: Record<string, string | Uint8Array>
+  listBody?: unknown
+}) =>
+  vi.fn<typeof globalThis.fetch>(async (input) => {
+    const url = String(input)
+
+    if (url === FEED.listUrl) {
+      return Response.json(listBody)
+    }
+
+    const body = url.startsWith(FEED_DOWNLOAD_PREFIX)
+      ? files[
+          decodeURIComponent(
+            url.slice(FEED_DOWNLOAD_PREFIX.length),
+          )
+        ]
+      : undefined
+
+    return body === undefined
+      ? new Response("Not Found", { status: 404 })
+      : new Response(body)
+  })
+
 let downloadParentDirectory = ""
 let lockPath = ""
 
-const start = (
-  overrides: Partial<SelfUpdateOptions> & {
-    autoUpdater: FakeAutoUpdater
-    clock: ReturnType<typeof createClock>
-  },
-) => {
-  const { clock, ...options } = overrides
-
-  return startSelfUpdate({
-    app: { getVersion: () => "1.0.0", isPackaged: true },
-    argv: [],
-    clearTimer: clock.clearTimer,
-    downloadParentDirectory,
-    getHasSquirrelInstall: () => true,
-    getInstalledVersions: () => ["1.0.0"],
-    updateLockPath: lockPath,
-    log: () => undefined,
-    now: clock.now,
-    owner: OWNER,
-    platform: "win32",
-    repo: REPO,
-    setTimer: clock.setTimer,
-    tagPrefix: "v",
-    ...options,
-  })
+type StartOverrides = Partial<SelfUpdateCommonOptions> & {
+  autoUpdater: FakeAutoUpdater
+  clock: ReturnType<typeof createClock>
 }
+
+/** Every option but the release source, for a test. */
+const getCommonOptions = ({
+  clock,
+  ...options
+}: StartOverrides): SelfUpdateCommonOptions => ({
+  app: { getVersion: () => "1.0.0", isPackaged: true },
+  argv: [],
+  clearTimer: clock.clearTimer,
+  downloadParentDirectory,
+  getHasSquirrelInstall: () => true,
+  getInstalledVersions: () => ["1.0.0"],
+  updateLockPath: lockPath,
+  log: () => undefined,
+  now: clock.now,
+  platform: "win32",
+  setTimer: clock.setTimer,
+  tagPrefix: "v",
+  ...options,
+})
+
+const start = ({
+  owner = OWNER,
+  repo = REPO,
+  ...overrides
+}: StartOverrides & { owner?: string; repo?: string }) =>
+  startSelfUpdate({
+    ...getCommonOptions(overrides),
+    owner,
+    repo,
+  })
+
+const startFromFeed = ({
+  appName = REPO,
+  releaseFeed = FEED,
+  ...overrides
+}: StartOverrides & {
+  appName?: string
+  releaseFeed?: ReleaseFeed
+}) =>
+  startSelfUpdate({
+    ...getCommonOptions(overrides),
+    appName,
+    releaseFeed,
+  })
 
 /** Wait until no check or download is running. */
 const settle = async (updater: SelfUpdate) => {
@@ -1281,6 +1361,205 @@ describe("startSelfUpdate", () => {
         repo: "app/../../evil",
       }),
     ).toThrow(/not a GitHub repository name/)
+  })
+
+  describe("from a release feed", () => {
+    test("asks for its list once, sends no credential, and downloads from its folder", async () => {
+      const autoUpdater = createFakeAutoUpdater()
+      const clock = createClock()
+      // Far more than one GitHub page, none of them with the prefix.
+      const serverReleases = Array.from(
+        { length: 40 },
+        (_, index) => release(`server-v${40 - index}.0.0`),
+      )
+      const fetch = createReleaseFeed({
+        files: releaseFiles("desktop/v1.1.0"),
+        listBody: [
+          ...serverReleases,
+          release("desktop/v1.1.0"),
+        ],
+      })
+
+      const updater = startFromFeed({
+        autoUpdater,
+        clock,
+        fetch,
+        tagPrefix: "desktop/v",
+      })
+
+      await updater.checkNow()
+
+      expect(
+        fetch.mock.calls.map(([url]) => String(url)),
+      ).toEqual([
+        FEED.listUrl,
+        `${FEED_DOWNLOAD_PREFIX}desktop%2Fv1.1.0/RELEASES`,
+        `${FEED_DOWNLOAD_PREFIX}desktop%2Fv1.1.0/app-1.1.0-full.nupkg`,
+      ])
+
+      const [listCall, ...downloadCalls] = fetch.mock.calls
+
+      expect(listCall?.[1]?.headers).toEqual({
+        accept: "application/json",
+      })
+      expect(listCall?.[1]?.credentials).toBeUndefined()
+      downloadCalls.forEach(([, init]) => {
+        expect(init?.headers).toBeUndefined()
+        expect(init?.credentials).toBeUndefined()
+      })
+      expect(updater.getState()).toEqual({
+        kind: "installing",
+        version: "1.1.0",
+      })
+      expect(
+        autoUpdater.feedUrls[0]?.startsWith(
+          downloadParentDirectory,
+        ),
+      ).toBe(true)
+    })
+
+    test("a refused list, or one that is not a list, leaves it idle", async () => {
+      const messages: string[] = []
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+          new Response("busy", { status: 503 }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ releases: [] }),
+        )
+
+      const updater = startFromFeed({
+        autoUpdater: createFakeAutoUpdater(),
+        clock: createClock(),
+        fetch,
+        log: (message) => {
+          messages.push(message)
+        },
+      })
+
+      await updater.checkNow()
+      await updater.checkNow()
+
+      expect(updater.getState()).toEqual({ kind: "idle" })
+      expect(messages).toEqual([
+        "The release feed answered 503 for the release list; trying again later.",
+        "The release feed's list was not a list; trying again later.",
+      ])
+    })
+
+    test("names the update lock and the download folder after appName", async () => {
+      const appName = `feed-test-${randomUUID()}`
+      const defaultDownloads = join(
+        tmpdir(),
+        `${appName}-self-update`,
+      )
+      const autoUpdater = createFakeAutoUpdater()
+
+      vi.mocked(getUpdateLockPipePath).mockReturnValueOnce(
+        lockPath,
+      )
+
+      try {
+        await startFromFeed({
+          appName,
+          autoUpdater,
+          clock: createClock(),
+          downloadParentDirectory: undefined,
+          fetch: createReleaseFeed({
+            files: releaseFiles("v1.1.0"),
+            listBody: [release("v1.1.0")],
+          }),
+          updateLockPath: undefined,
+        }).checkNow()
+
+        expect(getUpdateLockPipePath).toHaveBeenCalledWith(
+          expect.objectContaining({ appName }),
+        )
+        expect(
+          autoUpdater.feedUrls[0]?.startsWith(
+            `${defaultDownloads}${sep}`,
+          ),
+        ).toBe(true)
+      } finally {
+        await rm(defaultDownloads, {
+          force: true,
+          recursive: true,
+        })
+      }
+    })
+
+    test.each([
+      {
+        name: "a plain http: list",
+        releaseFeed: {
+          ...FEED,
+          listUrl: "http://updates.example.com/releases",
+        },
+      },
+      {
+        name: "a download folder with a password",
+        releaseFeed: {
+          ...FEED,
+          downloadBaseUrl:
+            "https://reader:hunter2@updates.example.com/download",
+        },
+      },
+      {
+        name: "a list with a #fragment",
+        releaseFeed: {
+          ...FEED,
+          listUrl: `${FEED.listUrl}#latest`,
+        },
+      },
+      {
+        name: "a download folder with a ?query",
+        releaseFeed: {
+          ...FEED,
+          downloadBaseUrl: `${FEED_DOWNLOAD_PREFIX}?token=1`,
+        },
+      },
+      {
+        name: "an address that does not parse",
+        releaseFeed: { ...FEED, listUrl: "releases.json" },
+      },
+    ])("refuses $name", ({ releaseFeed }) => {
+      const startBadFeed = () =>
+        startFromFeed({
+          autoUpdater: createFakeAutoUpdater(),
+          clock: createClock(),
+          releaseFeed,
+        })
+
+      expect(startBadFeed).toThrow(/releaseFeed\./)
+      // The address may hold a password, so the error leaves it out.
+      expect(startBadFeed).not.toThrow(/hunter2/)
+    })
+
+    test("refuses an app name that would change the lock or folder name", () => {
+      expect(() =>
+        startFromFeed({
+          appName: "app/../../evil",
+          autoUpdater: createFakeAutoUpdater(),
+          clock: createClock(),
+        }),
+      ).toThrow(/not an app name/)
+    })
+
+    test("refuses a GitHub repository and a release feed together", () => {
+      expect(() =>
+        startSelfUpdate({
+          ...getCommonOptions({
+            autoUpdater: createFakeAutoUpdater(),
+            clock: createClock(),
+          }),
+          appName: REPO,
+          owner: OWNER,
+          releaseFeed: FEED,
+          repo: REPO,
+        } as unknown as SelfUpdateOptions),
+      ).toThrow(/not both/)
+    })
   })
 })
 

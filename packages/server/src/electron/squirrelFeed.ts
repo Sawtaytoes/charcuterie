@@ -1,11 +1,11 @@
 /**
- * A LOCAL SQUIRREL FEED, DOWNLOADED FROM ONE GITHUB RELEASE.
+ * A LOCAL SQUIRREL FEED, DOWNLOADED FROM ONE RELEASE.
  *
  * Squirrel.Windows can read its feed from a web address or from a
  * folder. Given a web address, it adds the app's package id, its
  * installed version, and the processor architecture to the
- * `RELEASES` request as a query string. GitHub serves the same
- * static file without them, so they are information the request
+ * `RELEASES` request as a query string. GitHub, or an app's own
+ * release server, serves the same static file without them, so they are information the request
  * does not need. This module downloads the release's `RELEASES`
  * file and full package with plain requests, checks the package
  * against the size and SHA-1 that `RELEASES` states, and writes
@@ -16,7 +16,7 @@
  * differently:
  *
  * - `broken`: the release itself is wrong — no full package in
- *   `RELEASES`, a file GitHub does not have, or a package whose size
+ *   `RELEASES`, a file the server does not have, or a package whose size
  *   or hash does not match. Asking again gets the same answer, so
  *   the caller skips that release.
  * - `failed`: the network or the disk failed. The next check tries
@@ -115,13 +115,13 @@ export const findFullPackage = ({
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
-/** A 404 means GitHub does not have the file: the release is broken. */
+/** A 404 means the server does not have the file: the release is broken. */
 const describeRefusal = (
   fileName: string,
   status: number,
 ): SquirrelFeedResult => ({
   kind: status === 404 ? "broken" : "failed",
-  reason: `GitHub answered ${status} for ${fileName}.`,
+  reason: `The server answered ${status} for ${fileName}.`,
 })
 
 export const downloadSquirrelFeed = async ({

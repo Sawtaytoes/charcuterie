@@ -1,5 +1,9 @@
 /**
- * A DESKTOP APP THAT UPDATES ITSELF FROM ITS OWN GITHUB RELEASES.
+ * A DESKTOP APP THAT UPDATES ITSELF FROM ITS OWN RELEASES.
+ *
+ * The releases are a GitHub repository's, by default, or those an
+ * HTTPS release feed lists (`releaseFeed`), for an app whose
+ * releases are private.
  *
  * The Electron main process calls `startSelfUpdate` once, after
  * `app.whenReady()`. On a Windows install made by the Squirrel
@@ -9,9 +13,9 @@
  *    first window (ten minutes on Squirrel's first run, when its
  *    `Update.exe` is still finishing the install — a `checkNow`
  *    inside that time does nothing either);
- * 2. asks the GitHub API for the repository's releases, and picks
- *    the newest stable one whose tag has the app's prefix and which
- *    carries Squirrel's `RELEASES` file and a full package
+ * 2. asks the GitHub API, or the release feed, for the releases, and
+ *    picks the newest stable one whose tag has the app's prefix and
+ *    which carries Squirrel's `RELEASES` file and a full package
  *    (`findNewerRelease.ts`);
  * 3. when that release is newer than the running app, downloads
  *    `RELEASES` and the full package into a new temporary folder and
@@ -30,9 +34,11 @@
  *
  * ## What it sends, and to whom
  *
- * Only the requests that fetch the release, and only to GitHub,
- * which already serves the download. None carries a token, cookie,
- * or identifier:
+ * Only the requests that fetch the release, and only to the server
+ * that already serves the download: GitHub, or the release feed's
+ * server. None carries a token, cookie, or identifier.
+ *
+ * From GitHub:
  *
  * - per check, `GET https://api.github.com/repos/<owner>/<repo>/releases`,
  *   and up to two more pages when the first holds no release with
@@ -40,13 +46,25 @@
  * - when a newer release exists, `GET` of that release's `RELEASES`
  *   file and full package from `github.com`.
  *
+ * From a release feed:
+ *
+ * - per check, one `GET` of its `listUrl`, which answers with the
+ *   whole list in the same shape as GitHub's (Forgejo and Gitea send
+ *   it too); it is not paged;
+ * - when a newer release exists, `GET` of
+ *   `<downloadBaseUrl>/<tag>/RELEASES` and of the full package beside
+ *   it.
+ *
+ * Both addresses must be `https:` and may not hold a user name or
+ * password, so the app carries no credential for its releases.
+ *
  * Squirrel itself makes no request: it reads the local folder. Given
  * a web address instead, it would add the app's package id, its
  * installed version, and the processor architecture to the
- * `RELEASES` request, which GitHub does not need. No update service
- * sits between the app and GitHub. The anonymous API allows 60
- * requests an hour from one address; a check every four hours is a
- * few requests a day per app, per computer.
+ * `RELEASES` request, which the server does not need. No update
+ * service sits between the app and the server. GitHub's anonymous
+ * API allows 60 requests an hour from one address; a check every
+ * four hours is a few requests a day per app, per computer.
  *
  * ## Where it does nothing
  *
@@ -175,7 +193,59 @@ export type SelfUpdate = {
   readonly stop: () => void
 }
 
-export type SelfUpdateOptions = {
+/**
+ * An HTTPS server that lists an app's releases and serves their
+ * files, for an app whose releases are not public on GitHub. The
+ * app sends it no credential, so it serves both without one.
+ */
+export type ReleaseFeed = {
+  /**
+   * HTTPS address answering with the release list as JSON: an array
+   * of `{ tag_name, draft, prerelease, assets: [{ name }] }` — the
+   * GitHub, Forgejo, and Gitea release shape, so
+   * `parseGitHubReleases` reads it. One request, no pagination.
+   */
+  listUrl: string
+  /**
+   * Files of a release are fetched from
+   * `${downloadBaseUrl}/${encodeURIComponent(tag)}/<file>`. One
+   * trailing `/` is ignored.
+   */
+  downloadBaseUrl: string
+}
+
+/** Where the releases come from: a GitHub repository, or a feed. */
+export type SelfUpdateSource =
+  | {
+      /** The GitHub repository that publishes the releases, by default. */
+      releaseFeed?: undefined
+      /** Only with `releaseFeed`; a GitHub app is named by `repo`. */
+      appName?: undefined
+      /** The GitHub account or organization that owns the repository. */
+      owner: string
+      /**
+       * The GitHub repository that publishes the releases. It also
+       * names the update lock and the download folder.
+       */
+      repo: string
+    }
+  | {
+      /** The server that lists the releases and serves their files. */
+      releaseFeed: ReleaseFeed
+      /**
+       * Names the update lock and the download folder, as `repo` does
+       * for a GitHub app, such as `castkit`.
+       */
+      appName: string
+      owner?: undefined
+      repo?: undefined
+    }
+
+export type SelfUpdateOptions = SelfUpdateCommonOptions &
+  SelfUpdateSource
+
+/** Every option but the release source. */
+export type SelfUpdateCommonOptions = {
   /** Electron's `app`. */
   app: AppLike
   /** Electron's `autoUpdater`. */
@@ -188,7 +258,8 @@ export type SelfUpdateOptions = {
   clearTimer?: (timer: unknown) => void
   /**
    * A folder this app owns, where each download gets its own new
-   * folder. `<temp>/<repo>-self-update` by default. Folders in it
+   * folder. `<temp>/<repo>-self-update` by default, or
+   * `<temp>/<appName>-self-update` for a release feed. Folders in it
    * older than a day are removed at start.
    */
   downloadParentDirectory?: string
@@ -222,12 +293,8 @@ export type SelfUpdateOptions = {
   log?: (message: string) => void
   /** Injected for tests. */
   now?: () => number
-  /** The GitHub account or organization that owns the repository. */
-  owner: string
   /** Injected for tests. */
   platform?: NodeJS.Platform
-  /** The GitHub repository that publishes the releases. */
-  repo: string
   /** How often `getIsReadyToRestart` is asked. A minute by default. */
   restartPollIntervalMs?: number
   /** Injected for tests. */
@@ -343,6 +410,125 @@ const getHasSquirrelInstallBesideExecutable = (): boolean =>
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
+/** Where one app's releases are listed and downloaded from. */
+type ReleaseSource = {
+  /** Names the update lock and the download folder. */
+  readonly appName: string
+  /** A release's files are at `<downloadBaseUrl>/<encoded tag>/<file>`. */
+  readonly downloadBaseUrl: string
+  /** True when the list comes in pages, as GitHub's does. */
+  readonly isPaged: boolean
+  /** The headers of a list request. */
+  readonly listHeaders: Readonly<Record<string, string>>
+  /** The list's address, before any page parameters. */
+  readonly listUrl: string
+  /** Names the server in log lines. */
+  readonly name: string
+  /** Names its list in log lines. */
+  readonly listName: string
+}
+
+/**
+ * A release feed's address, parsed, or an error naming the option.
+ * The address itself is left out of the error, because a wrong one
+ * may hold a password.
+ */
+const parseFeedUrl = (
+  optionName: string,
+  value: string,
+): URL => {
+  const url = URL.canParse(value) ? new URL(value) : null
+
+  if (
+    url === null ||
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error(
+      `releaseFeed.${optionName} is not an https: address without a user name, password, or #fragment.`,
+    )
+  }
+
+  return url
+}
+
+/** The release source the options name, after checking them. */
+const getReleaseSource = ({
+  appName,
+  owner,
+  releaseFeed,
+  repo,
+}: SelfUpdateSource): ReleaseSource => {
+  if (releaseFeed === undefined) {
+    if (
+      !gitHubNamePattern.test(owner) ||
+      !gitHubNamePattern.test(repo)
+    ) {
+      throw new Error(
+        `"${owner}/${repo}" is not a GitHub repository name.`,
+      )
+    }
+
+    return {
+      appName: repo,
+      downloadBaseUrl: `https://github.com/${owner}/${repo}/releases/download`,
+      isPaged: true,
+      listHeaders: {
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+      },
+      listName: "GitHub's release list",
+      listUrl: `https://api.github.com/repos/${owner}/${repo}/releases`,
+      name: "GitHub",
+    }
+  }
+
+  if (owner !== undefined || repo !== undefined) {
+    throw new Error(
+      "Name either a GitHub owner and repo, or a releaseFeed and appName, not both.",
+    )
+  }
+
+  if (
+    typeof appName !== "string" ||
+    !gitHubNamePattern.test(appName)
+  ) {
+    throw new Error(`"${appName}" is not an app name.`)
+  }
+
+  const listUrl = parseFeedUrl(
+    "listUrl",
+    releaseFeed.listUrl,
+  )
+  const downloadBaseUrl = parseFeedUrl(
+    "downloadBaseUrl",
+    releaseFeed.downloadBaseUrl,
+  )
+
+  // The tag and file name are added to the path; a query would
+  // swallow them.
+  if (downloadBaseUrl.search !== "") {
+    throw new Error(
+      "releaseFeed.downloadBaseUrl may not have a ?query.",
+    )
+  }
+
+  return {
+    appName,
+    downloadBaseUrl: downloadBaseUrl.href.replace(
+      /\/$/,
+      "",
+    ),
+    isPaged: false,
+    listHeaders: { accept: "application/json" },
+    listName: "The release feed's list",
+    listUrl: listUrl.href,
+    name: "The release feed",
+  }
+}
+
 /** Why a platform cannot update itself, or null when it can. */
 const getUnsupportedReason = ({
   app,
@@ -390,23 +576,15 @@ export const startSelfUpdate = ({
     console.info(`[self-update] ${message}`)
   },
   now = () => Date.now(),
-  owner,
   platform = process.platform,
-  repo,
   restartPollIntervalMs = ONE_MINUTE_MS,
   setTimer = (run, delayMs) => setTimeout(run, delayMs),
   squirrelPackageId,
   tagPrefix,
   updateLockPath,
+  ...sourceOptions
 }: SelfUpdateOptions): SelfUpdate => {
-  if (
-    !gitHubNamePattern.test(owner) ||
-    !gitHubNamePattern.test(repo)
-  ) {
-    throw new Error(
-      `"${owner}/${repo}" is not a GitHub repository name.`,
-    )
-  }
+  const source = getReleaseSource(sourceOptions)
 
   if (
     squirrelPackageId !== undefined &&
@@ -431,7 +609,7 @@ export const startSelfUpdate = ({
 
   const downloadParentDirectory =
     chosenDownloadParentDirectory ??
-    join(tmpdir(), `${repo}-self-update`)
+    join(tmpdir(), `${source.appName}-self-update`)
 
   const unsupportedReason = getUnsupportedReason({
     app,
@@ -532,29 +710,24 @@ export const startSelfUpdate = ({
   }
 
   /**
-   * One page of the release list, newest first. Null when GitHub
-   * refused or sent something that is not a list.
+   * One request for the release list, or one page of it, newest
+   * first. Null when the server refused or sent something that is
+   * not a list.
    */
-  const fetchReleasePage = async (
-    page: number,
+  const fetchReleaseList = async (
+    url: string,
   ): Promise<readonly GitHubRelease[] | null> => {
-    const response = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`,
-      {
-        headers: {
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-        },
-        signal: AbortSignal.any([
-          stopController.signal,
-          AbortSignal.timeout(LIST_TIMEOUT_MS),
-        ]),
-      },
-    )
+    const response = await fetch(url, {
+      headers: { ...source.listHeaders },
+      signal: AbortSignal.any([
+        stopController.signal,
+        AbortSignal.timeout(LIST_TIMEOUT_MS),
+      ]),
+    })
 
     if (!response.ok) {
       log(
-        `GitHub answered ${response.status} for the release list; trying again later.`,
+        `${source.name} answered ${response.status} for the release list; trying again later.`,
       )
 
       return null
@@ -566,7 +739,7 @@ export const startSelfUpdate = ({
 
     if (releases === null) {
       log(
-        "GitHub's release list was not a list; trying again later.",
+        `${source.listName} was not a list; trying again later.`,
       )
     }
 
@@ -592,7 +765,7 @@ export const startSelfUpdate = ({
     )
 
     const result = await downloadSquirrelFeed({
-      baseUrl: `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(newer.tag)}`,
+      baseUrl: `${source.downloadBaseUrl}/${encodeURIComponent(newer.tag)}`,
       directory,
       fetch,
       packageId: squirrelPackageId,
@@ -677,7 +850,7 @@ export const startSelfUpdate = ({
     path:
       updateLockPath ??
       getUpdateLockPipePath({
-        appName: repo,
+        appName: source.appName,
         // The Squirrel install, not the temporary folder: two
         // processes of one install can see different `TEMP` folders.
         scope: resolve(dirname(process.execPath), ".."),
@@ -693,7 +866,8 @@ export const startSelfUpdate = ({
   }
 
   /**
-   * The release list, newest first by creation date. Every page up to
+   * The release list, newest first by creation date. A release feed
+   * sends it whole, in one answer. From GitHub, every page up to
    * `MAX_RELEASE_PAGES` is read, because the list is not in version
    * order: a backport published after `2.0.0` comes before it. A
    * short page is the end of the list.
@@ -701,6 +875,10 @@ export const startSelfUpdate = ({
   const fetchReleases = async (): Promise<
     readonly GitHubRelease[] | null
   > => {
+    if (!source.isPaged) {
+      return fetchReleaseList(source.listUrl)
+    }
+
     const releases: GitHubRelease[] = []
 
     for (
@@ -708,7 +886,9 @@ export const startSelfUpdate = ({
       page <= MAX_RELEASE_PAGES && !getIsStopped();
       page += 1
     ) {
-      const pageReleases = await fetchReleasePage(page)
+      const pageReleases = await fetchReleaseList(
+        `${source.listUrl}?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+      )
 
       if (pageReleases === null) {
         // A later page that fails leaves the pages already read.
