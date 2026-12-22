@@ -2,6 +2,7 @@ import { freezeMotion } from "@charcuterie/storybook-config/testing"
 import * as a11yAnnotations from "@storybook/addon-a11y/preview"
 import { setProjectAnnotations } from "@storybook/react"
 import { afterEach } from "vitest"
+import { cdp } from "vitest/browser"
 
 import previewAnnotations from "./.storybook/preview.tsx"
 
@@ -30,6 +31,20 @@ setProjectAnnotations([a11yAnnotations, previewAnnotations])
  */
 afterEach(() => {
   document.body.replaceChildren()
+})
+
+/**
+ * The pointer starts off the page in every file.
+ *
+ * All files share one page, and a few of them move the real mouse. It
+ * stayed where the last one left it, so a later file could find a tile
+ * hovered before it touched anything: `ActionTiles` once read the
+ * hover color of a border as its resting color.
+ */
+await cdp().send("Input.dispatchMouseEvent", {
+  type: "mouseMoved",
+  x: -1,
+  y: -1,
 })
 
 /**
