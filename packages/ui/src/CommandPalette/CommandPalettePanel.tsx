@@ -5,7 +5,13 @@ import type {
   ReactNode,
   RefObject,
 } from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { usePanelItemSize } from "../Overlay/usePanelItemSize.ts"
 import { SearchInput } from "../SearchInput/SearchInput.tsx"
@@ -19,6 +25,7 @@ import {
   type CommandPalettePrefix,
   type CommandPaletteRow,
 } from "./commandPaletteSections.ts"
+import { getIsCommandPaletteQueryKey } from "./useCommandPaletteHotkeys.ts"
 
 export type CommandPalettePanelProps = {
   /** The glyph inside the clear button. Without one, there is no clear button — Escape closes. */
@@ -43,6 +50,13 @@ export type CommandPalettePanelProps = {
   ) => CommandPaletteItem | null | undefined
   /** Ref to the search field, for the dialog's initial focus. */
   inputRef?: RefObject<HTMLInputElement | null>
+  /**
+   * Until the field is focused, append printable keys to the query.
+   * `CommandPalette` sets this while it is open. An inline panel
+   * leaves it off, so a board of panels does not take keys from
+   * the page.
+   */
+  isBufferingKeysUntilFocus?: boolean
   /** How tall each row is — and the search field. Default `lg`, stepped down on a short window. */
   itemSize?: ControlSize
   /** Everything a query can match. Folder members included, flattened. */
@@ -106,6 +120,7 @@ export const CommandPalettePanel = ({
   formatPrefixTitle = defaultFormatPrefixTitle,
   getFallbackItem,
   inputRef: externalInputRef,
+  isBufferingKeysUntilFocus = false,
   itemSize: requestedItemSize = "lg",
   items,
   label = "Search",
@@ -129,9 +144,28 @@ export const CommandPalettePanel = ({
   const [internalQuery, setInternalQuery] =
     useState(defaultQuery)
 
-  const currentQuery = query ?? internalQuery
-
   const [activeIndex, setActiveIndex] = useState(0)
+
+  const [isModalVisible, setIsModalVisible] = useState(
+    isBufferingKeysUntilFocus,
+  )
+
+  // Exit motion can keep this panel mounted across a close and
+  // reopen. Start the new session before its key listener reads the
+  // query. Inline panels never change this flag.
+  if (isModalVisible !== isBufferingKeysUntilFocus) {
+    setIsModalVisible(isBufferingKeysUntilFocus)
+
+    if (isBufferingKeysUntilFocus) {
+      if (query === undefined) {
+        setInternalQuery(defaultQuery)
+      }
+
+      setActiveIndex(0)
+    }
+  }
+
+  const currentQuery = query ?? internalQuery
 
   const sections = useMemo(
     () =>
@@ -196,6 +230,86 @@ export const CommandPalettePanel = ({
     onQueryChange?.(nextQuery)
   }
 
+  const queryRef = useRef(currentQuery)
+  queryRef.current = currentQuery
+
+  const setQueryRef = useRef(setQuery)
+  setQueryRef.current = setQuery
+
+  const hasPlacedCaret = useRef(false)
+
+  /**
+   * The field is focused on a later frame. Printable keys that land
+   * after the palette has mounted and before that focus used to hit
+   * the page and disappear, because the opening hotkey turns off
+   * once the palette is visible. Capture runs before that hotkey, so
+   * a key already taken here is left alone by it. The listener stops
+   * at the first focus: from then on the field owns the keys.
+   */
+  useLayoutEffect(() => {
+    if (!isBufferingKeysUntilFocus) {
+      hasPlacedCaret.current = false
+
+      return
+    }
+
+    const input = inputRef.current
+
+    if (input === null) {
+      return
+    }
+
+    let hasStopped = false
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (hasStopped) {
+        return
+      }
+
+      if (document.activeElement === input) {
+        stopListening()
+
+        return
+      }
+
+      if (!getIsCommandPaletteQueryKey(event)) {
+        return
+      }
+
+      event.preventDefault()
+
+      const nextQuery = queryRef.current + event.key
+
+      queryRef.current = nextQuery
+      setQueryRef.current(nextQuery)
+    }
+
+    function stopListening() {
+      if (hasStopped) {
+        return
+      }
+
+      hasStopped = true
+      document.removeEventListener(
+        "keydown",
+        handleKeyDown,
+        true,
+      )
+    }
+
+    document.addEventListener(
+      "keydown",
+      handleKeyDown,
+      true,
+    )
+    input.addEventListener("focus", stopListening)
+
+    return () => {
+      stopListening()
+      input.removeEventListener("focus", stopListening)
+    }
+  }, [inputRef, isBufferingKeysUntilFocus])
+
   // The arrows can walk the active row out of the scrolled list; bring
   // it back. `nearest` is a no-op for a row the pointer is already on.
   useEffect(() => {
@@ -207,14 +321,6 @@ export const CommandPalettePanel = ({
       .getElementById(activeRow.id)
       ?.scrollIntoView?.({ block: "nearest" })
   }, [activeRow])
-
-  /**
-   * Opening with a typed character puts the caret AFTER it, so the
-   * next key extends the query instead of landing in front of it.
-   * Once per mount: a later focus (back from the clear button) keeps
-   * wherever the person left the caret.
-   */
-  const hasPlacedCaret = useRef(false)
 
   const choose = (row: IndexedRow) => {
     onChoose?.()
@@ -325,6 +431,8 @@ export const CommandPalettePanel = ({
           }
           onClear={() => setQuery("")}
           onFocus={(focusEvent) => {
+            // Place the caret after the opening query once per
+            // session. Later focus keeps the user's caret position.
             if (hasPlacedCaret.current) {
               return
             }
