@@ -45,7 +45,7 @@ the checkbox is merely the one whose absence makes a feature disappear.
 
 ## Evidence
 
-- Owner, 2026-09-28, T3 Code thread `061d7b09-bd0f-4ea4-a6c0-5843878c8c8a`: *"The checkbox
+- Owner, 2026-09-28, in a private chat (its ID is kept in the private project notes): *"The checkbox
   that displays over emails in Mail Sifter when using the mouse hover aren't showing up for
   me on my Surface tablet with the mouse and keyboard plugged in or with the pen"*.
 - Chromium launched with `primaryPointerType=coarse`, `primaryHoverType=none`,

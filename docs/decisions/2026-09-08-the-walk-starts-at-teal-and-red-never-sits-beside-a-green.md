@@ -68,7 +68,7 @@ because it is computed rather than stored. And the picker still wants a spectrum
 
 ## Evidence
 
-The owner's words are quoted above, chat `f8d04598`. He was reviewing the deployed result of
+The owner's words are quoted above, from a private chat (its ID is kept in the private project notes). He was reviewing the deployed result of
 the superseded record, served from the four live apps.
 
 The order was chosen by exhaustive search over all 40 320 permutations that begin Teal,

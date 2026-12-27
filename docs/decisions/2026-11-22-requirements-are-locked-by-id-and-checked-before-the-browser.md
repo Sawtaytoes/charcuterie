@@ -78,7 +78,7 @@ debugging Gherkin.
 
 ## Evidence
 
-The owner, T3 Code chat `5309f491-ab8b-4c0d-ba57-064cd046d58d`, 2026-11-22, on the
+The owner, in a private chat (its ID is kept in the private project notes), 2026-11-22, on the
 reviewers' finding that the English spec protects nothing by itself: *"Ah, we gotta add
 that then"*, and on the ID check: *"Yeah, this is what I want. Lock-down tags!
 Perfect!"* On the linter: *"so write our own linter. that's fine. I'd completely stop

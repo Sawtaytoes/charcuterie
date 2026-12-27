@@ -43,7 +43,7 @@ values to an app's server during one drag, so the panel applies on request.
 
 ## Evidence
 
-- Owner, chat `47e61bb7-a7b1-4cf4-aa3b-9f168b1c912a`, 2026-10-21: "I'd add more colors to the
+- Owner, in a private chat (its ID is kept in the private project notes), 2026-10-21: "I'd add more colors to the
   selection. Some people might have multiple girls who want various shades of pink."
 - Same chat: "We can also make this a combobox."
 - Same chat, showing a native color input on a child's color: "Having predefined colors along

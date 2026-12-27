@@ -32,7 +32,7 @@ and the tag makes that choice visible in the spec instead of hiding it in config
 
 ## Evidence
 
-The owner, T3 Code chat `5309f491-ab8b-4c0d-ba57-064cd046d58d`, 2026-11-22, on the proposal
+The owner, in a private chat (its ID is kept in the private project notes), 2026-11-22, on the proposal
 to run one window by default with an `@responsive` tag: *"I like your idea too"*, and on
 four windows for every scenario: *"yeah, it's too much."* A temporary `@responsive` tag
 on REQ-UI-004 ran that scenario in all four windows and left it out of the one-window
