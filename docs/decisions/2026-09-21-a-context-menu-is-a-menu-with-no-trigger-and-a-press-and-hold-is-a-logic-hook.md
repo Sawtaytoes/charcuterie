@@ -34,7 +34,7 @@ The owner reported that press-and-hold does nothing useful in Mail Sifter:
 > Mail Sifter tap and hold either context menu or checks checkbox.
 
 Asked which of the two he wanted, he chose the menu with **Select** as its first entry
-(chat `228b94c0-445c-48ce-9140-74c77decf384`).
+(a private chat; its ID is kept in the private project notes).
 
 The gesture had no implementation anywhere. `rg -uu` across the whole fleet returned **zero**
 hits for `useLongPress`, `longPress` or `onContextMenu` — this is a shape no app had, rather
@@ -80,7 +80,7 @@ the element would fight every consumer's own.
 ## Evidence
 
 - The owner's report and his choice of the menu, with `Select` first:
-  chat `228b94c0-445c-48ce-9140-74c77decf384`.
+  A private chat (its ID is kept in the private project notes).
 - **A dependency bug in `useAnchoredOverlay` was found by the first test and is fixed in the
   same change.** The anchor effect's own comment claimed it re-read the ref "on `isVisible`"
   and the dependency array did not list it, so the reference was read **once on mount**. That

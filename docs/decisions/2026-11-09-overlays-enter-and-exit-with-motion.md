@@ -89,7 +89,7 @@ then a jump.
 
 ## Evidence
 
-The owner's question above is from T3 Code chat `f982e401-79d6-4982-b414-69087bb86a96`.
+The owner's question above is from a private chat (its ID is kept in the private project notes).
 `usePresence.test.tsx` lifts the motion freeze and asserts the following: the exit keeps the
 element, the element is `inert` and absent from role queries, focus returns before the
 motion ends, a re-open during the exit keeps the element, and a collapsing accordion section

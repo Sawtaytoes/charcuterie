@@ -71,7 +71,7 @@ The owner, on the first fix being made in Folio rather than here:
 > to be in Charcuterie. It does look good, we just need to do all component development in
 > Charcuterie first."
 
-Chat: T3 Code thread `2aa1405e`, 2026-08-22.
+Source: a private chat (its ID is kept in the private project notes), 2026-08-22.
 
 Three tests hold the parts that fail invisibly, and all three drive a browser rather than
 reading a class name: the bar takes the card's radius on `rounded-lg` **and** on an

@@ -27,6 +27,6 @@ Requiring the glyph preserves the library rule that apps own icons.
 
 ## Evidence
 
-Owner, chat `t3code-95952451`: “All search boxes with an X inside should probably have that
+Owner, in a private chat (its ID is kept in the private project notes): “All search boxes with an X inside should probably have that
 as an icon button. We did it in QueuePilot in one place, but all the other filter boxes don't
 use it. I don't like one-offs like that. I like to make changes like that fleet-wide.”
