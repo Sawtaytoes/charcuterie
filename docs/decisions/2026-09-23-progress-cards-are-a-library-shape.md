@@ -27,4 +27,4 @@ coupling the library to a job schema or inferring health from incomplete data.
 ## Evidence
 
 Owner: "Add to Charcuterie first right?"
-Chat: 93858a0e-26d6-44f2-9424-9fdd94dbc85e.
+Source: a private chat (its ID is kept in the private project notes).

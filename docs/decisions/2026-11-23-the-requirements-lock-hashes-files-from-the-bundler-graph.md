@@ -82,7 +82,7 @@ requirements. The lock still goes stale, so the change still reaches review.
 
 ## Evidence
 
-The owner, T3 Code chat `5309f491-ab8b-4c0d-ba57-064cd046d58d`, 2026-11-23, on the pilot:
+The owner, in a private chat (its ID is kept in the private project notes), 2026-11-23, on the pilot:
 *"I was hoping you'd have done this by now, so your report would be 'yes, this is good' or
 'no, this has too many issues with the abstraction'."* On the reviews: *"Verify this stuff
 with Gemini Neon as you go. I wanna see what it thinks too along with other agents."*

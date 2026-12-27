@@ -32,7 +32,7 @@ fetches data or introduces a database dependency.
 
 ## Evidence
 
-Owner, thread `0007f1ae-5e8c-47fb-8c68-4d914148bbcb`:
+Owner, in a private chat (its ID is kept in the private project notes):
 
 > "TanStack looks like the way to go. Ours is good too as a fallback, but it's lacking a lot of interactivity features."
 

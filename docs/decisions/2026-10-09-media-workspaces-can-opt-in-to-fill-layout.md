@@ -31,5 +31,5 @@ reach into a component’s descendant styles.
 
 The owner approved the proposed six-model/three-printer layout: “Use this layout”.
 They then requested a screen-by-screen comparison: “make sure we have each screen
-side-by-side and see what we can do to improve it”. T3 Code thread environment
-20d953d7-543b-42c4-8bc3-077531e7f2bc, October 9, 2026.
+side-by-side and see what we can do to improve it”. Source: a private
+chat (its ID is kept in the private project notes), October 9, 2026.

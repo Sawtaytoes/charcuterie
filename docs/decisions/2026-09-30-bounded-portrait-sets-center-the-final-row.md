@@ -22,4 +22,4 @@ Centering the remaining entries preserves balance without stretching a single po
 
 Owner: “Center whoever ends up at the bottom like the Admin.”
 
-Chat: t3code-a38681a0. The `CenteredLastRow` story and browser geometry test cover wrapping and resizing.
+Source: a private chat (its ID is kept in the private project notes). The `CenteredLastRow` story and browser geometry test cover wrapping and resizing.

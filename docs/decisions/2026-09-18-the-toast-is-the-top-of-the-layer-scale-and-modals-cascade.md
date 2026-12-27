@@ -37,7 +37,7 @@ The owner read `ToastRegion`'s container class and commented on the `z-50` in it
 > Next, modals etc should be progressively going on top of each other wiht a cascade if we
 > have multiple. Toast should be on top of those for sure.
 
-(chat `d4a6f221-758c-4bc4-ba02-6e0eb1bb0b62`)
+(a private chat; its ID is kept in the private project notes)
 
 He had arrived there from a Mail Sifter bug: an Undo toast raised from the read-email
 screen did not appear. Three defects sat behind the comment, and all three were real in

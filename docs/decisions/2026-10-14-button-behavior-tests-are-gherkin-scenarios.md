@@ -37,8 +37,8 @@ their current conventions until converted.
 
 > What tests do we have on the Button? Can we convert them all to Gherkin for the test?
 
-User request, 2026-10-14. Conversation reference: T3 Code worktree
-`t3code-642df6b7` (the full chat ID is not exposed in this session).
+User request, 2026-10-14. Source: a private chat (its
+worktree ID is kept in the private project notes).
 
 The former `Button.test.tsx` at commit `ae251cd` contains five tests. The
 [coverage mapping](../gherkin-requirements.md#button-coverage) records each assertion's

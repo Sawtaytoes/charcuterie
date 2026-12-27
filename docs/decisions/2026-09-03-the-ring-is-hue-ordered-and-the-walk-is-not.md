@@ -71,7 +71,7 @@ nothing.
 
 ## Evidence
 
-The owner's report is quoted above, chat `f8d04598`. The before and after were rendered
+The owner's report is quoted above, from a private chat (its ID is kept in the private project notes). The before and after were rendered
 from the real `AutoHues` story in both schemes and served for review before the change
 landed.
 

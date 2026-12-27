@@ -36,7 +36,7 @@ Correct build restoration and unchanged security/test gates are prerequisites fo
 ## Evidence
 
 The owner approved the migration: “OMG, let's get this transition done!” and accepted the
-Turbo trial: “Fine.” Conversation b060b3db-e4bd-4636-894b-98e8f108849d, 2026-10-06.
+Turbo trial: “Fine.” Source: a private chat (its ID is kept in the private project notes), 2026-10-06.
 The controlled October 5 benchmark exercised both package managers and both task runners
 with repeated trials and matching output hashes. Migration checks also exercise the
 actual installed security patches in both independent workspaces.

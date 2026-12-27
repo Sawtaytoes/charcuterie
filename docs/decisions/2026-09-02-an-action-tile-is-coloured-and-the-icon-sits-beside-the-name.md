@@ -232,7 +232,7 @@ shadow and the coloured border stay, so the hover is still legible without it.
 
 ## Evidence
 
-- The owner's two replies, quoted in full above (chat `t3code/fff82c6b`, 2026-09-01).
+- The owner's two replies, quoted in full above (a private chat, 2026-09-01; its ID is kept in the private project notes).
 - Round 1 and round 2 mock-ups, served from `__screenshots__/tile-mockup/` — `round-1.html`
   holds all five paints, `index.html` the four rows. Both read the real generated
   `variables.css`, so every colour in them is the colour that shipped.
