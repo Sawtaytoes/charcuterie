@@ -171,16 +171,23 @@ Measured against 40 random files from a real library: 39 opened, the 40th was G-
 
 The container runtime starts `model-viewer daemon` once as the normal agent user. It owns a
 private Unix socket (`$MODEL_VIEWER_SOCKET`, default `$MODEL_VIEWER_ROOT/service.sock`).
-The default root is `/tmp/model-viewer-<uid>`, created mode 0700; the socket is mode 0600.
+When `MODEL_VIEWER_ROOT` is unset, the default root prefers a writable persistent directory
+(`/config/model-viewer` or `/data/plain/model-viewer`) and falls back to
+`/tmp/model-viewer-<uid>`, created mode 0700; the socket is mode 0600.
 Only directories below that root can be registered. Each preview gets a separate child
-process and loopback port. `devshare rm` may stop that child without stopping siblings or
-the supervisor. File serving refuses traversal, symlink escapes, writes and directory
-listings. The daemon never reads a host credential.
+process and loopback port, and registers with `devshare` using `--cwd <dir> --health / --`
+and the worker start command (`node <pkg>/src/worker.js <dir> <port>`), so `dev-proxy`
+persists the share and restarts the worker on first view after a `devshare stop` or a
+container restart. `devshare rm` stops the worker without stopping siblings or the
+supervisor. File serving refuses traversal, symlink escapes, writes and directory listings.
+The daemon never reads a host credential.
 
 The service must be started by the container runtime, not by `nohup` or a detached child
-of an agent command. The runtime also stops it on shutdown. Preview processes and temporary
-staging do not survive a container recreation. Existing devshare session/TTL cleanup remains
-responsible for removing share URLs; shared previews otherwise remain until explicitly stopped.
+of an agent command. The runtime also stops it on shutdown. When staged under a persistent
+root (such as `/config/model-viewer` backed by `/data/plain/model-viewer`), both the staged
+assets and the registered `devshare` routes survive container recreation and start on demand
+on the next request. Existing devshare session/TTL cleanup remains responsible for retiring
+or removing share URLs; shared previews otherwise remain until explicitly stopped.
 
 `node build.js` produces `dist/`: the compiled core, standalone page, pinned Three.js,
 its license, and `version.json`. Distribution snapshots are self-contained and record their

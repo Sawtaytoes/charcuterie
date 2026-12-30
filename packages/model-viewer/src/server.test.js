@@ -7,11 +7,100 @@ import {
 } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { staticServer } from "./server.js"
+import {
+  devshareArgs,
+  resolvePreviewRoot,
+  staticServer,
+} from "./server.js"
 import { parseSpec } from "./stage.js"
 
 describe("preview files", () => {
+  it("resolves a persistent preview root when available and falls back to tmpdir", async () => {
+    const scratch = await mkdtemp(
+      path.join(os.tmpdir(), "viewer-root-test-"),
+    )
+    try {
+      const explicit = path.join(scratch, "explicit")
+      expect(
+        resolvePreviewRoot({ MODEL_VIEWER_ROOT: explicit }),
+      ).toBe(explicit)
+
+      const existing = path.join(scratch, "existing")
+      await mkdir(existing)
+      expect(resolvePreviewRoot({}, [existing])).toBe(
+        existing,
+      )
+
+      const linked = path.join(scratch, "linked")
+      await symlink(existing, linked)
+      expect(resolvePreviewRoot({}, [linked])).toBe(linked)
+
+      const parentOnly = path.join(scratch, "will-create")
+      expect(resolvePreviewRoot({}, [parentOnly])).toBe(
+        parentOnly,
+      )
+
+      const fileBlocker = path.join(scratch, "not-a-dir")
+      await writeFile(fileBlocker, "x")
+      const dangling = path.join(scratch, "dangling")
+      await symlink(
+        path.join(scratch, "missing-target"),
+        dangling,
+      )
+      const fallbackCandidate = path.join(
+        scratch,
+        "second-choice",
+      )
+      expect(
+        resolvePreviewRoot({}, [
+          fileBlocker,
+          dangling,
+          fallbackCandidate,
+        ]),
+      ).toBe(fallbackCandidate)
+
+      expect(
+        resolvePreviewRoot({}, [
+          path.join(scratch, "missing-parent", "child"),
+        ]),
+      ).toBe(
+        path.join(
+          os.tmpdir(),
+          `model-viewer-${process.getuid?.() ?? "user"}`,
+        ),
+      )
+    } finally {
+      await rm(scratch, { recursive: true, force: true })
+    }
+  })
+
+  it("builds persistent devshare registration arguments with cwd, health check, and worker command", () => {
+    const worker = fileURLToPath(
+      new URL("./worker.js", import.meta.url),
+    )
+    expect(
+      devshareArgs(
+        "/data/plain/model-viewer/preview-abc",
+        41234,
+        "housing-review",
+      ),
+    ).toEqual([
+      "41234",
+      "housing-review",
+      "--cwd",
+      "/data/plain/model-viewer/preview-abc",
+      "--health",
+      "/",
+      "--",
+      process.execPath,
+      worker,
+      "/data/plain/model-viewer/preview-abc",
+      "41234",
+    ])
+  })
+
   it("serves only the staged directory and refuses symlink escapes and writes", async () => {
     const root = await mkdtemp(
       path.join(os.tmpdir(), "viewer-test-"),

@@ -122,7 +122,11 @@ afterAll(async () => {
 
 describe("replay staging", () => {
   it("analyses every plate once and writes only what the page needs", async () => {
-    const directory = await stagePreview(manifest(), source)
+    const directory = await stagePreview(
+      manifest(),
+      source,
+      source,
+    )
     staged.push(directory)
     const replay = JSON.parse(
       await readFile(
@@ -175,20 +179,24 @@ describe("replay staging", () => {
       parts: parts("#ffffff"),
     }
     await expect(
-      stagePreview(wrong, source),
+      stagePreview(wrong, source, source),
     ).rejects.toThrow(
       "the G-code prints no object with label id 7",
     )
     const duplicate = manifest()
     duplicate.replay.plates[1].key = "split"
     await expect(
-      stagePreview(duplicate, source),
+      stagePreview(duplicate, source, source),
     ).rejects.toThrow("Duplicate plate key: split")
   })
 })
 
 it("replays the staged plates with the head model, checks and plate switching", async () => {
-  const directory = await stagePreview(manifest(), source)
+  const directory = await stagePreview(
+    manifest(),
+    source,
+    source,
+  )
   staged.push(directory)
   const server = await staticServer(directory)
   const browser = await chromium.launch({

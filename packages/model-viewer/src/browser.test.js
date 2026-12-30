@@ -64,7 +64,11 @@ it("renders the built standalone page with arrangements, artwork, stable visibil
       },
     },
   }
-  const directory = await stagePreview(manifest, source)
+  const directory = await stagePreview(
+    manifest,
+    source,
+    source,
+  )
   const server = await staticServer(directory)
   const browser = await chromium.launch({
     args: [
