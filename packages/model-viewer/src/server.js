@@ -41,7 +41,8 @@ export function resolvePreviewRoot(
   env = process.env,
   candidates = persistentRoots,
 ) {
-  if (env.MODEL_VIEWER_ROOT) return env.MODEL_VIEWER_ROOT
+  if (env.MODEL_VIEWER_ROOT)
+    return path.resolve(env.MODEL_VIEWER_ROOT)
   for (const candidate of candidates) {
     if (isWritableDirectory(candidate)) return candidate
     let hasEntry = false
@@ -106,7 +107,7 @@ export function devshareArgs(
   if (env.MODEL_VIEWER_ROOT) {
     args.push(
       "--env",
-      `MODEL_VIEWER_ROOT=${env.MODEL_VIEWER_ROOT}`,
+      `MODEL_VIEWER_ROOT=${path.resolve(env.MODEL_VIEWER_ROOT)}`,
     )
   }
   args.push(
@@ -228,20 +229,32 @@ export function serviceRequest(body) {
   })
 }
 async function listReservedRoutes() {
+  let stdout
   try {
-    const { stdout } = await run("devshare", ["list"], {
+    ;({ stdout } = await run("devshare", ["list"], {
       timeout: 5000,
-      maxBuffer: 1048576,
-    })
-    const parsed = JSON.parse(stdout)
-    return Array.isArray(parsed?.routes)
-      ? parsed.routes
-      : []
-  } catch {
-    return []
+      maxBuffer: 16 * 1024 * 1024,
+    }))
+  } catch (error) {
+    throw new Error(
+      `Could not read existing devshare routes: ${error.message}`,
+    )
   }
+  let parsed
+  try {
+    parsed = JSON.parse(stdout)
+  } catch {
+    throw new Error(
+      "Could not parse existing devshare routes",
+    )
+  }
+  if (!Array.isArray(parsed?.routes))
+    throw new Error(
+      "Unexpected response from devshare list",
+    )
+  return parsed.routes
 }
-async function pickFreePort(reservedPorts) {
+async function pickFreePort(reservedPorts, inFlightPorts) {
   const held = []
   try {
     for (let attempt = 0; attempt < 32; attempt++) {
@@ -251,7 +264,11 @@ async function pickFreePort(reservedPorts) {
         probe.listen(0, "127.0.0.1", resolve)
       })
       const { port } = probe.address()
-      if (!reservedPorts.has(port)) {
+      if (
+        !reservedPorts.has(port) &&
+        !inFlightPorts.has(port)
+      ) {
+        inFlightPorts.add(port)
         await new Promise((resolve) => probe.close(resolve))
         return port
       }
@@ -270,11 +287,15 @@ async function pickFreePort(reservedPorts) {
   }
 }
 async function startWorker(directory, port, onExit) {
+  const workerEnv = process.env.MODEL_VIEWER_ROOT
+    ? { ...process.env, MODEL_VIEWER_ROOT: previewRoot }
+    : process.env
   const child = fork(
     workerPath,
     [directory, String(port || 0)],
     {
       cwd: directory,
+      env: workerEnv,
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     },
   )
@@ -387,10 +408,9 @@ export async function daemon() {
                 `Port ${requestedPort} is already held by share ${conflict.id || "another preview"}`,
               )
           }
-          const reservedPorts = new Set([
-            ...inFlightPorts,
-            ...routes.map((route) => route.port),
-          ])
+          const reservedPorts = new Set(
+            routes.map((route) => route.port),
+          )
           for (const current of active.values())
             reservedPorts.add(current.port)
           let url
@@ -402,13 +422,23 @@ export async function daemon() {
             let claimedPort = null
             try {
               if (!entry) {
-                const targetPort =
-                  requestedPort === 0
-                    ? await pickFreePort(reservedPorts)
-                    : requestedPort
-                claimedPort = targetPort
+                let targetPort
+                if (requestedPort === 0) {
+                  targetPort = await pickFreePort(
+                    reservedPorts,
+                    inFlightPorts,
+                  )
+                  claimedPort = targetPort
+                } else {
+                  if (inFlightPorts.has(requestedPort))
+                    throw new Error(
+                      `Port ${requestedPort} is already being registered`,
+                    )
+                  targetPort = requestedPort
+                  inFlightPorts.add(targetPort)
+                  claimedPort = targetPort
+                }
                 reservedPorts.add(targetPort)
-                inFlightPorts.add(targetPort)
                 entry = await startWorker(
                   directory,
                   targetPort,

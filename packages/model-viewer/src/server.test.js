@@ -28,6 +28,11 @@ describe("preview files", () => {
       expect(
         resolvePreviewRoot({ MODEL_VIEWER_ROOT: explicit }),
       ).toBe(explicit)
+      expect(
+        resolvePreviewRoot({
+          MODEL_VIEWER_ROOT: "relative/model-viewer",
+        }),
+      ).toBe(path.resolve("relative/model-viewer"))
 
       const existing = path.join(scratch, "existing")
       await mkdir(existing)
@@ -149,7 +154,7 @@ describe("preview files", () => {
         "/tmp/custom/preview-abc",
         41234,
         "--no-supervise",
-        { MODEL_VIEWER_ROOT: "/tmp/custom" },
+        { MODEL_VIEWER_ROOT: "relative/custom" },
       ),
     ).toEqual([
       "41234",
@@ -159,7 +164,7 @@ describe("preview files", () => {
       "--health",
       "/",
       "--env",
-      "MODEL_VIEWER_ROOT=/tmp/custom",
+      `MODEL_VIEWER_ROOT=${path.resolve("relative/custom")}`,
       "--",
       process.execPath,
       worker,
