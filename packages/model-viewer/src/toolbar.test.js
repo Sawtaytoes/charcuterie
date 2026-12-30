@@ -41,6 +41,7 @@ it("keeps long titles, many views and expanded controls usable in all four windo
       ),
     },
     source,
+    source,
   )
   const server = await staticServer(directory)
   const browser = await chromium.launch({
