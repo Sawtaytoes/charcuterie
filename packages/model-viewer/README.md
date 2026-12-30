@@ -170,15 +170,16 @@ Measured against 40 random files from a real library: 39 opened, the 40th was G-
 ## Local service and installation
 
 The container runtime starts `model-viewer daemon` once as the normal agent user. It owns a
-private Unix socket (`$MODEL_VIEWER_SOCKET`, default `$MODEL_VIEWER_ROOT/service.sock`).
-When `MODEL_VIEWER_ROOT` is unset, the default root prefers a writable persistent directory
-(`/config/model-viewer` or `/data/plain/model-viewer`) and falls back to
+private Unix socket (`$MODEL_VIEWER_SOCKET`, default `/tmp/model-viewer-<uid>/service.sock`,
+or `$MODEL_VIEWER_ROOT/service.sock` when `MODEL_VIEWER_ROOT` is set).
+When `MODEL_VIEWER_ROOT` is unset, the default preview root prefers a writable persistent
+directory (`/config/model-viewer` or `/data/plain/model-viewer`) and falls back to
 `/tmp/model-viewer-<uid>`, created mode 0700; the socket is mode 0600.
-Only directories below that root can be registered. Each preview gets a separate child
-process and loopback port, and registers with `devshare` using `--cwd <dir> --health / --`
-and the worker start command (`node <pkg>/src/worker.js <dir> <port>`), so `dev-proxy`
-persists the share and restarts the worker on first view after a `devshare stop` or a
-container restart. `devshare rm` stops the worker without stopping siblings or the
+Only directories below that root can be registered or served on revival. Each preview gets a
+separate child process and loopback port, and registers with `devshare` using
+`--cwd <dir> --health / --` and the worker start command (`node <pkg>/src/worker.js <dir> <port>`),
+so `dev-proxy` persists the share and restarts the worker on first view after a `devshare stop`
+or a container restart. `devshare rm` stops the worker without stopping siblings or the
 supervisor. File serving refuses traversal, symlink escapes, writes and directory listings.
 The daemon never reads a host credential.
 

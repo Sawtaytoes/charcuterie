@@ -14,6 +14,7 @@ import {
   unlink,
 } from "node:fs/promises"
 import http from "node:http"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -61,28 +62,61 @@ export function resolvePreviewRoot(
     `model-viewer-${process.getuid?.() ?? "user"}`,
   )
 }
+export function resolveSocketPath(
+  env = process.env,
+  root = previewRoot,
+) {
+  if (env.MODEL_VIEWER_SOCKET)
+    return env.MODEL_VIEWER_SOCKET
+  if (env.MODEL_VIEWER_ROOT)
+    return path.join(root, "service.sock")
+  return path.join(
+    os.tmpdir(),
+    `model-viewer-${process.getuid?.() ?? "user"}`,
+    "service.sock",
+  )
+}
 export const previewRoot = resolvePreviewRoot()
-export const socketPath =
-  process.env.MODEL_VIEWER_SOCKET ||
-  path.join(previewRoot, "service.sock")
+export const socketPath = resolveSocketPath(
+  process.env,
+  previewRoot,
+)
+export function sanitizeShareName(name) {
+  const cleaned = String(name ?? "")
+    .trim()
+    .replace(/[\r\n\0]+/g, " ")
+    .replace(/^[^a-zA-Z0-9]+/, "")
+    .trim()
+  return cleaned || "model-preview"
+}
 export function devshareArgs(
   directory,
   port,
   name = "model-preview",
+  env = process.env,
 ) {
-  return [
+  const args = [
     String(port),
-    String(name || "model-preview"),
+    sanitizeShareName(name),
     "--cwd",
     directory,
     "--health",
     "/",
+  ]
+  if (env.MODEL_VIEWER_ROOT) {
+    args.push(
+      "--env",
+      `MODEL_VIEWER_ROOT=${env.MODEL_VIEWER_ROOT}`,
+    )
+  }
+  args.push(
     "--",
     process.execPath,
     workerPath,
     directory,
     String(port),
-  ]
+  )
+  return args
 }
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -193,6 +227,48 @@ export function serviceRequest(body) {
     request.end(JSON.stringify(body))
   })
 }
+async function listReservedRoutes() {
+  try {
+    const { stdout } = await run("devshare", ["list"], {
+      timeout: 5000,
+      maxBuffer: 1048576,
+    })
+    const parsed = JSON.parse(stdout)
+    return Array.isArray(parsed?.routes)
+      ? parsed.routes
+      : []
+  } catch {
+    return []
+  }
+}
+async function pickFreePort(reservedPorts) {
+  const held = []
+  try {
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const probe = net.createServer()
+      await new Promise((resolve, reject) => {
+        probe.once("error", reject)
+        probe.listen(0, "127.0.0.1", resolve)
+      })
+      const { port } = probe.address()
+      if (!reservedPorts.has(port)) {
+        await new Promise((resolve) => probe.close(resolve))
+        return port
+      }
+      held.push(probe)
+    }
+    throw new Error(
+      "Could not find an unregistered loopback port",
+    )
+  } finally {
+    await Promise.all(
+      held.map(
+        (probe) =>
+          new Promise((resolve) => probe.close(resolve)),
+      ),
+    )
+  }
+}
 async function startWorker(directory, port, onExit) {
   const child = fork(
     workerPath,
@@ -225,6 +301,10 @@ async function startWorker(directory, port, onExit) {
 }
 export async function daemon() {
   await mkdir(previewRoot, { recursive: true, mode: 0o700 })
+  await mkdir(path.dirname(socketPath), {
+    recursive: true,
+    mode: 0o700,
+  })
   // Refuse a second daemon; unlink only a socket which no process answers.
   try {
     await serviceRequest({ probe: true })
@@ -237,6 +317,8 @@ export async function daemon() {
     })
   }
   const active = new Map()
+  const pending = new Map()
+  const inFlightPorts = new Set()
   const service = http.createServer(
     async (request, response) => {
       const send = (status, body) => {
@@ -279,31 +361,66 @@ export async function daemon() {
           body.port > 65535
         )
           throw new Error("Invalid port")
-        const requestedPort = body.port || 0
-        const maxAttempts = requestedPort === 0 ? 5 : 1
-        const discarded = []
-        let entry = active.get(directory)
-        const isExisting = Boolean(entry)
+        const previous =
+          pending.get(directory) ?? Promise.resolve()
+        let release
+        const gate = new Promise((resolve) => {
+          release = resolve
+        })
+        const tail = previous.then(() => gate)
+        pending.set(directory, tail)
+        await previous
         try {
+          const requestedPort = body.port || 0
+          const maxAttempts = requestedPort === 0 ? 5 : 1
+          let entry = active.get(directory)
+          const isExisting = Boolean(entry)
+          const routes = await listReservedRoutes()
+          if (requestedPort > 0) {
+            const conflict = routes.find(
+              (route) =>
+                route.port === requestedPort &&
+                route.cwd !== directory,
+            )
+            if (conflict)
+              throw new Error(
+                `Port ${requestedPort} is already held by share ${conflict.id || "another preview"}`,
+              )
+          }
+          const reservedPorts = new Set([
+            ...inFlightPorts,
+            ...routes.map((route) => route.port),
+          ])
+          for (const current of active.values())
+            reservedPorts.add(current.port)
           let url
           for (
             let attempt = 0;
             attempt < maxAttempts;
             attempt++
           ) {
-            if (!entry) {
-              entry = await startWorker(
-                directory,
-                requestedPort,
-                (exited) => {
-                  if (
-                    active.get(directory)?.child === exited
-                  )
-                    active.delete(directory)
-                },
-              )
-            }
+            let claimedPort = null
             try {
+              if (!entry) {
+                const targetPort =
+                  requestedPort === 0
+                    ? await pickFreePort(reservedPorts)
+                    : requestedPort
+                claimedPort = targetPort
+                reservedPorts.add(targetPort)
+                inFlightPorts.add(targetPort)
+                entry = await startWorker(
+                  directory,
+                  targetPort,
+                  (exited) => {
+                    if (
+                      active.get(directory)?.child ===
+                      exited
+                    )
+                      active.delete(directory)
+                  },
+                )
+              }
               const { stdout } = await run(
                 "devshare",
                 devshareArgs(
@@ -333,23 +450,24 @@ export async function daemon() {
                 active.set(directory, entry)
               break
             } catch (error) {
-              const detail = `${error.stderr || ""}\n${error.message || ""}`
-              const isPortConflict =
-                requestedPort === 0 &&
-                !isExisting &&
-                attempt + 1 < maxAttempts &&
-                /already held by share/i.test(detail)
-              if (isPortConflict) {
-                discarded.push(entry.child)
-                entry = null
-                continue
-              }
               if (!isExisting && entry) {
                 entry.child.kill()
                 if (active.get(directory) === entry)
                   active.delete(directory)
+                entry = null
               }
+              const detail = `${error.stderr || ""}\n${error.message || ""}`
+              const isRetryable =
+                requestedPort === 0 &&
+                !isExisting &&
+                attempt + 1 < maxAttempts &&
+                (/already held by share/i.test(detail) ||
+                  /Preview worker exited/i.test(detail))
+              if (isRetryable) continue
               throw error
+            } finally {
+              if (claimedPort !== null)
+                inFlightPorts.delete(claimedPort)
             }
           }
           send(200, {
@@ -359,7 +477,9 @@ export async function daemon() {
             version: metadata.version,
           })
         } finally {
-          for (const child of discarded) child.kill()
+          release()
+          if (pending.get(directory) === tail)
+            pending.delete(directory)
         }
       } catch (error) {
         send(400, { error: error.message })

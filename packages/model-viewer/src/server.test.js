@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest"
 import {
   devshareArgs,
   resolvePreviewRoot,
+  resolveSocketPath,
+  sanitizeShareName,
   staticServer,
 } from "./server.js"
 import { parseSpec } from "./stage.js"
@@ -76,6 +78,48 @@ describe("preview files", () => {
     }
   })
 
+  it("keeps the default runtime socket in tmpdir unless overridden", () => {
+    expect(
+      resolveSocketPath({}, "/config/model-viewer"),
+    ).toBe(
+      path.join(
+        os.tmpdir(),
+        `model-viewer-${process.getuid?.() ?? "user"}`,
+        "service.sock",
+      ),
+    )
+    expect(
+      resolveSocketPath(
+        { MODEL_VIEWER_ROOT: "/custom/root" },
+        "/custom/root",
+      ),
+    ).toBe("/custom/root/service.sock")
+    expect(
+      resolveSocketPath(
+        {
+          MODEL_VIEWER_ROOT: "/custom/root",
+          MODEL_VIEWER_SOCKET: "/run/viewer.sock",
+        },
+        "/custom/root",
+      ),
+    ).toBe("/run/viewer.sock")
+  })
+
+  it("sanitizes preview names so they cannot inject devshare CLI options", () => {
+    expect(sanitizeShareName("-draft")).toBe("draft")
+    expect(sanitizeShareName("--no-supervise")).toBe(
+      "no-supervise",
+    )
+    expect(sanitizeShareName("--ttl=60")).toBe("ttl=60")
+    expect(sanitizeShareName("--")).toBe("model-preview")
+    expect(
+      sanitizeShareName("--env=REVIEW_LABEL=abc"),
+    ).toBe("env=REVIEW_LABEL=abc")
+    expect(sanitizeShareName("Housing review")).toBe(
+      "Housing review",
+    )
+  })
+
   it("builds persistent devshare registration arguments with cwd, health check, and worker command", () => {
     const worker = fileURLToPath(
       new URL("./worker.js", import.meta.url),
@@ -85,6 +129,7 @@ describe("preview files", () => {
         "/data/plain/model-viewer/preview-abc",
         41234,
         "housing-review",
+        {},
       ),
     ).toEqual([
       "41234",
@@ -97,6 +142,28 @@ describe("preview files", () => {
       process.execPath,
       worker,
       "/data/plain/model-viewer/preview-abc",
+      "41234",
+    ])
+    expect(
+      devshareArgs(
+        "/tmp/custom/preview-abc",
+        41234,
+        "--no-supervise",
+        { MODEL_VIEWER_ROOT: "/tmp/custom" },
+      ),
+    ).toEqual([
+      "41234",
+      "no-supervise",
+      "--cwd",
+      "/tmp/custom/preview-abc",
+      "--health",
+      "/",
+      "--env",
+      "MODEL_VIEWER_ROOT=/tmp/custom",
+      "--",
+      process.execPath,
+      worker,
+      "/tmp/custom/preview-abc",
       "41234",
     ])
   })

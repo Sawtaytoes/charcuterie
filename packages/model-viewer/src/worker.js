@@ -1,4 +1,9 @@
-import { staticServer } from "./server.js"
+import { realpath } from "node:fs/promises"
+import {
+  isWithin,
+  previewRoot,
+  staticServer,
+} from "./server.js"
 
 const directory = process.argv[2]
 const port = Number(process.argv[3])
@@ -12,7 +17,16 @@ if (
   process.exit(1)
 }
 
-const server = await staticServer(directory, port)
+const root = await realpath(previewRoot)
+const target = await realpath(directory)
+if (target === root || !isWithin(root, target)) {
+  console.error(
+    "Only staged preview directories can be served",
+  )
+  process.exit(1)
+}
+
+const server = await staticServer(target, port)
 process.send?.({ port: server.address().port })
 const stop = () => {
   server.closeAllConnections()

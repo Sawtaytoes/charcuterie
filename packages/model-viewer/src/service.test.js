@@ -49,6 +49,10 @@ it("keeps two previews alive, registers a restartable worker command, and isolat
     path.join(bin, "devshare"),
     `#!/usr/bin/env node
 import { appendFileSync } from "node:fs"
+if (process.argv[2] === "list") {
+  console.log(JSON.stringify({ routes: [] }))
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(process.argv.slice(2)) + "\\n")
 console.log("http://127.0.0.1:" + process.argv[2])
 `,
@@ -185,11 +189,21 @@ console.log("http://127.0.0.1:" + process.argv[2])
       const firstArgs = calls[0]
       const firstCwd =
         firstArgs[firstArgs.indexOf("--cwd") + 1]
+      const envIndex = firstArgs.indexOf("--env")
+      const revivedEnv = { ...process.env }
+      if (envIndex !== -1) {
+        const pair = firstArgs[envIndex + 1]
+        const equals = pair.indexOf("=")
+        revivedEnv[pair.slice(0, equals)] = pair.slice(
+          equals + 1,
+        )
+      }
       const [command, ...commandArgs] = firstArgs.slice(
         firstArgs.indexOf("--") + 1,
       )
       revived = spawn(command, commandArgs, {
         cwd: firstCwd,
+        env: revivedEnv,
         stdio: "ignore",
       })
       const response = await waitForListening(
@@ -234,6 +248,10 @@ it("retries on a different ephemeral port when devshare reports a port conflict"
     path.join(bin, "devshare"),
     `#!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
+if (process.argv[2] === "list") {
+  console.log(JSON.stringify({ routes: [] }))
+  process.exit(0)
+}
 const statePath = ${JSON.stringify(stateFile)}
 const ports = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : []
 const port = process.argv[2]
@@ -304,5 +322,133 @@ console.log("http://127.0.0.1:" + port)
     child.kill("SIGTERM")
     await stopped
     await rm(root, { recursive: true, force: true })
+  }
+}, 15000)
+
+it("serializes concurrent /serve requests, refuses overwriting another preview's port, and enforces worker root boundaries", async () => {
+  const root = await mkdtemp(
+    path.join(os.tmpdir(), "viewer-concurrency-test-"),
+  )
+  const outside = await mkdtemp(
+    path.join(os.tmpdir(), "viewer-outside-"),
+  )
+  const bin = path.join(root, "bin")
+  await mkdir(bin)
+  const reservedPort = 45678
+  await writeFile(
+    path.join(bin, "devshare"),
+    `#!/usr/bin/env node
+if (process.argv[2] === "list") {
+  console.log(JSON.stringify({
+    routes: [{ id: "stopped-preview-1111", port: ${reservedPort}, label: "model-preview", cwd: ${JSON.stringify(path.join(root, "preview-other"))} }]
+  }))
+  process.exit(0)
+}
+setTimeout(() => {
+  console.log("http://127.0.0.1:" + process.argv[2])
+}, 100)
+`,
+    { mode: 0o755 },
+  )
+  const env = {
+    ...process.env,
+    MODEL_VIEWER_ROOT: root,
+    PATH: `${bin}:${process.env.PATH}`,
+  }
+  const cli = new URL("./cli.js", import.meta.url)
+  const child = spawn(
+    process.execPath,
+    [cli.pathname, "daemon"],
+    { env, stdio: ["ignore", "pipe", "pipe"] },
+  )
+  const request = (body) =>
+    new Promise((resolve, reject) => {
+      const socket = http.request(
+        {
+          socketPath: path.join(root, "service.sock"),
+          path: "/serve",
+          method: "POST",
+        },
+        (response) => {
+          let text = ""
+          response.on("data", (data) => {
+            text += data
+          })
+          response.on("end", () =>
+            resolve({
+              status: response.statusCode,
+              ...JSON.parse(text),
+            }),
+          )
+        },
+      )
+      socket.on("error", reject)
+      socket.end(JSON.stringify(body))
+    })
+  try {
+    await new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve)
+      child.once("error", reject)
+      child.once("exit", (code) =>
+        reject(new Error(`Service exited: ${code}`)),
+      )
+    })
+    const staged = path.join(root, "preview-concurrent")
+    await mkdir(staged)
+    await writeFile(path.join(staged, "index.html"), "ok")
+
+    const [first, second] = await Promise.all([
+      request({ directory: staged, name: "model-preview" }),
+      request({ directory: staged, name: "model-preview" }),
+    ])
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(first.port).toBe(second.port)
+    expect(first.url).toBe(second.url)
+    if (process.platform === "linux") {
+      const children = (
+        await readFile(
+          `/proc/${child.pid}/task/${child.pid}/children`,
+          "utf8",
+        )
+      )
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+      expect(children).toHaveLength(1)
+    }
+
+    const overwrite = await request({
+      directory: staged,
+      port: reservedPort,
+      name: "model-preview",
+    })
+    expect(overwrite.status).toBe(400)
+    expect(overwrite.error).toContain(
+      "stopped-preview-1111",
+    )
+
+    // Worker revival must refuse directories outside MODEL_VIEWER_ROOT.
+    await writeFile(
+      path.join(outside, "secret.txt"),
+      "secret",
+    )
+    const escaped = await new Promise((resolve) => {
+      const proc = spawn(
+        process.execPath,
+        [workerPath, outside, "0"],
+        { env, stdio: "ignore" },
+      )
+      proc.once("exit", (code) => resolve(code))
+    })
+    expect(escaped).toBe(1)
+  } finally {
+    const stopped = new Promise((resolve) =>
+      child.once("exit", resolve),
+    )
+    child.kill("SIGTERM")
+    await stopped
+    await rm(root, { recursive: true, force: true })
+    await rm(outside, { recursive: true, force: true })
   }
 }, 15000)
