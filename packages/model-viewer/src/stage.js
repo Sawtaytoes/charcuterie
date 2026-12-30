@@ -17,6 +17,7 @@ const distribution = fileURLToPath(
 export async function stagePreview(
   manifest,
   sourceDirectory = process.cwd(),
+  root = previewRoot,
 ) {
   if (
     manifest.schemaVersion !== undefined &&
@@ -24,7 +25,7 @@ export async function stagePreview(
   )
     throw new Error("Unsupported manifest version")
   if (manifest.replay)
-    return stageReplay(manifest, sourceDirectory)
+    return stageReplay(manifest, sourceDirectory, root)
   if (
     !Array.isArray(manifest.models) ||
     !manifest.models.length
@@ -50,9 +51,9 @@ export async function stagePreview(
         throw new Error(`Invalid ${key} for ${id}`)
     }
   }
-  await mkdir(previewRoot, { recursive: true, mode: 0o700 })
+  await mkdir(root, { recursive: true, mode: 0o700 })
   const directory = await mkdtemp(
-    path.join(previewRoot, "preview-"),
+    path.join(root, "preview-"),
   )
   await cp(distribution, directory, { recursive: true })
   const output = structuredClone(manifest)
@@ -96,7 +97,11 @@ export async function stagePreview(
  * A replay manifest analyses each plate's G-code here, once, so the page loads
  * a few hundred kilobytes of samples rather than a 25 MB file.
  */
-async function stageReplay(manifest, sourceDirectory) {
+async function stageReplay(
+  manifest,
+  sourceDirectory,
+  root = previewRoot,
+) {
   const { plates, printer = {} } = manifest.replay
   if (!Array.isArray(plates) || !plates.length)
     throw new Error("A replay needs at least one plate")
@@ -139,9 +144,9 @@ async function stageReplay(manifest, sourceDirectory) {
     )
   )
     throw new Error("Invalid printer dimensions")
-  await mkdir(previewRoot, { recursive: true, mode: 0o700 })
+  await mkdir(root, { recursive: true, mode: 0o700 })
   const directory = await mkdtemp(
-    path.join(previewRoot, "replay-"),
+    path.join(root, "replay-"),
   )
   await cp(distribution, directory, { recursive: true })
   await cp(
