@@ -124,10 +124,10 @@ for (const [name, require, regSuitRequire] of [
       .version.split(".")
       .map(Number)
     assert.ok(
-      globMajor > 14 ||
-        (globMajor === 14 &&
-          (globMinor > 0 || globPatch >= 6)),
-      "glob must be 14.0.6 or later",
+      globMajor > 15 ||
+        (globMajor === 15 &&
+          (globMinor > 0 || globPatch >= 14)),
+      "glob must be 15.0.14 or later",
     )
     const [minimatchMajor, minimatchMinor, minimatchPatch] =
       createRequire(globRequire.resolve("glob"))(
@@ -138,8 +138,8 @@ for (const [name, require, regSuitRequire] of [
     assert.ok(
       minimatchMajor > 11 ||
         (minimatchMajor === 11 &&
-          (minimatchMinor > 0 || minimatchPatch >= 8)),
-      "minimatch must be 11.0.8 or later",
+          (minimatchMinor > 0 || minimatchPatch >= 25)),
+      "minimatch must be 11.0.25 or later",
     )
 
     const root = mkdtempSync(
@@ -188,9 +188,9 @@ for (const [name, require, regSuitRequire] of [
         .version.split(".")
         .map(Number)
       assert.ok(
-        major > 14 ||
-          (major === 14 && (minor > 0 || patch >= 6)),
-        "glob must be 14.0.6 or later",
+        major > 15 ||
+          (major === 15 && (minor > 0 || patch >= 14)),
+        "glob must be 15.0.14 or later",
       )
     }
 

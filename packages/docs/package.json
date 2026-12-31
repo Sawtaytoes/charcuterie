@@ -58,7 +58,7 @@
     "@vitest/browser-playwright": "^4.1.12",
     "axe-core": "^4.12.1",
     "expect-type": "^1.4.0",
-    "parse5": "^8.0.1",
+    "parse5": "^8.1.1",
     "playwright": "^1.61.1",
     "quickpickle": "^1.12.0",
     "react-router": "^8.5.3",
@@ -72,7 +72,7 @@
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.3.0",
     "typescript": "^6.0.3",
-    "vite": "^8.1.6",
+    "vite": "^8.3.7",
     "vitest": "^4.1.12"
   }
 }
