@@ -548,6 +548,10 @@ export const MarkdownEditorCodeMirror = ({
             ...(mountRef.current.id
               ? { id: mountRef.current.id }
               : {}),
+            // CodeMirror is built for code, so it writes `"false"`
+            // here. This surface holds prose, and the `<textarea>`
+            // sibling is checked.
+            spellcheck: "true",
           }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {

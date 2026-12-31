@@ -224,6 +224,18 @@ const openImageButton = async (
   return body.getByRole("button", { name: "Image" })
 }
 
+/**
+ * CodeMirror turns the browser's spellcheck off, so a misspelled
+ * word in a comment or an email was never underlined.
+ */
+test("the browser checks spelling, as it does in a textarea", async () => {
+  const { canvas } = await mountStory(Playground)
+
+  await expect(
+    canvas.getByRole("textbox", { name: "Description" }),
+  ).toHaveAttribute("spellcheck", "true")
+})
+
 test("the toolbar offers Image when uploads are wired", async () => {
   const { body, canvas } = await mountStory(Uploading)
 
