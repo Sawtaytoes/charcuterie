@@ -17,7 +17,7 @@ index baddbac051069305b7b715840ae4fd87eeea1031..b28b2b4268098615e805e4a93e39c243
 -                resolve(list);
 -            });
 -        }).then(files => {
-+        return (0, glob_1.glob)(this.getLocalGlobPattern() || DEFAULT_PATTERN, {
++        return (glob_1.glob || glob_1.default.glob)(this.getLocalGlobPattern() || DEFAULT_PATTERN, {
 +            cwd: this.getWorkingDirs().base,
 +            nodir: true,
 +        }).then(list => list.sort((a, b) => a.localeCompare(b, "en"))).then(files => {

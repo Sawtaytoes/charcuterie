@@ -14,17 +14,23 @@ allowBuilds:
 enableGlobalVirtualStore: false
 verifyDepsBeforeRun: false
 overrides:
-  "ws@>=8.0.0 <8.23.0": ^8.23.0
+  "ws@>=8.0.0 <8.23.4": ^8.23.4
   "react-router@>=8.0.0 <8.5.1": ^8.5.1
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   http-cache-semantics@^4.0.0: 4.3.0
   external-editor>tmp: 0.2.7
   reg-publish-s3-plugin>uuid: 11.1.1
   "@cucumber/messages>uuid": 11.1.1
-  "glob@>=9.0.0 <14.0.6": ^14.0.6
-  reg-cli>glob: ^14.0.6
-  reg-suit-util>glob: ^14.0.6
-  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
+  "glob@>=9.0.0 <15.0.14": ^15.0.14
+  reg-cli>glob: ^15.0.14
+  reg-suit-util>glob: ^15.0.14
+  "minimatch@>=7.0.0 <11.0.25": ^11.0.25
+  "semver@<5.7.3": ^5.7.3
+  "semver@>=6.0.0 <6.3.2": ^6.3.2
+  "semver@>=7.0.0 <7.8.6": ^7.8.6
+  "js-yaml@>=3.0.0 <3.15.3": ^3.15.3
+  "js-yaml@>=4.0.0 <4.3.3": ^4.3.3
+  "vite@>=8.3.0 <8.3.7": ^8.3.7
   "undici@>=8.0.0 <8.12.2": ^8.12.2
   "source-map-js@<1.2.2": ^1.2.2
   "ip-address@<10.7.4": ^10.7.4

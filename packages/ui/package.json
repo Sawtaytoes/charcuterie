@@ -163,7 +163,7 @@
     "@tiptap/starter-kit": "^3.31.4",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "parse5": "^8.0.1",
+    "parse5": "^8.1.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^8.3.0",
