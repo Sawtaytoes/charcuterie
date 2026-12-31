@@ -1,5 +1,11 @@
 # @charcuterie/ui
 
+## 5.7.1
+
+### Patch Changes
+
+- 836accf: `MarkdownEditorCodeMirror` lets the browser check spelling. CodeMirror turns spellcheck off by default, so misspelled words were never underlined.
+
 ## 5.7.0
 
 ### Minor Changes
