@@ -92,6 +92,7 @@ const composesOnly: readonly string[] = [
   "ColorSchemeToggle/ColorSchemeToggle.tsx",
   "CommandPalette/CommandPalette.tsx",
   "DataTable/DataTable.tsx",
+  "DisplayMap/DisplayMap.tsx",
   "GroupedList/GroupedList.tsx",
   "GroupedList/GroupedListRows.tsx",
   "LaneTimeline/LaneTimeline.tsx",
@@ -135,6 +136,11 @@ const exemptions: Readonly<Record<string, Exemption>> = {
   "ColorPalette/ColorPaletteOption.tsx": {
     note: "A swatch radio option. ColorPalette tracks its element through the `trackElement` callback it passes down, for its one entry.",
     of: "ColorPalette/ColorPalette.tsx",
+    reason: "part",
+  },
+  "DisplayMap/DisplayMapOption.tsx": {
+    note: "A monitor's radio option. DisplayMapPicker tracks its element through the `trackElement` callback it passes down, for its one entry.",
+    of: "DisplayMap/DisplayMapPicker.tsx",
     reason: "part",
   },
   "Accordion/AccordionSection.tsx": {
@@ -483,6 +489,7 @@ test("the rule reads the whole package, and finds the entries phase 5 registered
     "CatalogPicker/CatalogPicker.tsx",
     "Checkbox/Checkbox.tsx",
     "ColorPalette/ColorPalette.tsx",
+    "DisplayMap/DisplayMapPicker.tsx",
     "IconButton/IconButton.tsx",
     "Nav/NavLink.tsx",
     "Picker/Picker.tsx",

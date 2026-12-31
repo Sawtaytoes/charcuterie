@@ -248,6 +248,11 @@ export type {
 } from "./Dialog/Dialog.tsx"
 export { Dialog } from "./Dialog/Dialog.tsx"
 export type {
+  DisplayMapItem,
+  DisplayMapProps,
+} from "./DisplayMap/DisplayMap.tsx"
+export { DisplayMap } from "./DisplayMap/DisplayMap.tsx"
+export type {
   DropRailProps,
   DropRailTarget,
 } from "./DropRail/DropRail.tsx"

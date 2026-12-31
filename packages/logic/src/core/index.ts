@@ -137,6 +137,12 @@ export {
   selectVisibleKey,
 } from "./createVisibilityGroup.ts"
 export type {
+  ArrangedDisplay,
+  DisplayBounds,
+  DisplayPosition,
+} from "./nameDisplayPositions.ts"
+export { nameDisplayPositions } from "./nameDisplayPositions.ts"
+export type {
   SelectionAnchor,
   SelectionClick,
   SelectionResult,

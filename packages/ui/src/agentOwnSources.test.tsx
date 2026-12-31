@@ -25,6 +25,7 @@ import { CatalogPicker } from "./CatalogPicker/CatalogPicker.tsx"
 import { Checkbox } from "./Checkbox/Checkbox.tsx"
 import { ColorPalette } from "./ColorPalette/ColorPalette.tsx"
 import { readChromiumText } from "./chromiumName.testHelpers.ts"
+import { DisplayMap } from "./DisplayMap/DisplayMap.tsx"
 import { Field } from "./Field/Field.tsx"
 import { IconButton } from "./IconButton/IconButton.tsx"
 import { Picker } from "./Picker/Picker.tsx"
@@ -160,6 +161,34 @@ test("every stock component names itself, its choices, and its places from its o
         ]}
         value="#2563EB"
       />
+      <DisplayMap
+        displays={[
+          {
+            bounds: {
+              height: 1080,
+              width: 1920,
+              x: 0,
+              y: 0,
+            },
+            id: "one",
+            isPrimary: true,
+            name: "Office 24",
+          },
+          {
+            bounds: {
+              height: 1080,
+              width: 1920,
+              x: 1920,
+              y: 0,
+            },
+            id: "two",
+            name: "Office 24",
+          },
+        ]}
+        label="Monitor"
+        onChoose={() => undefined}
+        selectedId="two"
+      />
     </>,
   )
 
@@ -201,6 +230,7 @@ test("every stock component names itself, its choices, and its places from its o
     ["Picker", "Region"],
     ["CatalogPicker", "Model"],
     ["ColorPalette", "Ink"],
+    ["DisplayMap", "Monitor"],
   ])
 
   const choicesOf = (label: string) =>

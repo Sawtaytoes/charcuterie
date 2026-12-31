@@ -1,0 +1,77 @@
+import { Canvas, Controls, Meta } from "@storybook/addon-docs/blocks";
+
+import * as DisplayMapStories from "./DisplayMap.stories";
+
+<Meta of={DisplayMapStories} />
+
+# DisplayMap
+
+The computer's monitors, drawn where they stand, each named by its place: **Left**,
+**Center**, **Bottom right**.
+
+A list of model names cannot answer "which one is that?" when two monitors are the same
+model, and a number has to be looked up. A person already knows where each monitor is.
+
+<Canvas of={DisplayMapStories.Playground} />
+
+```tsx
+import { DisplayMap } from "@charcuterie/ui"
+import { useState } from "react"
+
+const SIZE = { height: 1080, width: 1920, y: 0 }
+const DISPLAYS = [
+  { bounds: { ...SIZE, x: 0 }, id: "1", name: "Office 24" },
+  { bounds: { ...SIZE, x: 1920 }, id: "2", name: "Office 24" },
+]
+
+export const DisplayChoice = () => {
+  const [displayId, setDisplayId] = useState("1")
+
+  return (
+    <DisplayMap
+      displays={DISPLAYS}
+      label="Open new windows on"
+      onChoose={setDisplayId}
+      selectedId={displayId}
+    />
+  )
+}
+```
+
+## Props
+
+<Controls />
+
+`bounds` are the operating system's own coordinates, such as Electron's `Display.bounds`.
+`selectedId` is the caller's: update it in `onChoose`.
+
+## Choices, or a picture
+
+With `onChoose` the map is a `radiogroup`. `Tab` enters it once, and the arrow keys, Home,
+and End move and choose in reading order: the top row, the main row, then the bottom row.
+Without `onChoose` it is a list, and nothing in it can be pressed.
+
+<Canvas of={DisplayMapStories.AllVariants} />
+
+## The same words in a menu
+
+The names come from `nameDisplayPositions` in `@charcuterie/logic`, which has no React. Use
+it for a native menu or a log line, so that they say what the map says. Every name is unique
+in its arrangement.
+
+<Canvas of={DisplayMapStories.AllStates} />
+
+## A small monitor keeps its details
+
+A small monitor has room for its place only. Its model, `detail`, and `status` stay in its
+accessible name and in its tooltip. A monitor too small for any words is drawn blank, and
+keeps its accessible name and its tooltip. Give six monitors about 30rem.
+
+<Canvas of={DisplayMapStories.Responsive} />
+
+## Point at the real monitor
+
+`onPoint` reports the monitor under the pointer, and `null` when the pointer leaves. An
+Electron app can frame that monitor while the person decides.
+
+<Canvas of={DisplayMapStories.Interactive} />

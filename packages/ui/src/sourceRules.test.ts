@@ -235,6 +235,9 @@ test("a container-query component is never storied in a shrink-to-fit cell", () 
     // the case a media query cannot express at all, and the case the
     // owner is in whenever he browses zoomed in.
     "DatePicker",
+    // Each monitor in `DisplayMap` is its own container: a small one
+    // draws its place only, and a large one also its model and state.
+    "DisplayMap",
     "EmptyState",
     // `LaneTimeline` declares one and **never queries it**, which is
     // the `Main` case rather than a mistake: it wants the
@@ -639,7 +642,10 @@ test("the barrel is the only place components are re-exported", async () => {
   // ColorPalette adds an always-visible interactive swatch grid with
   // roving focus and an optional custom-color popover;
   // `ColorPaletteOption.tsx` is its member.
-  expect(componentNames.length).toBe(82)
+  // DisplayMap draws a computer's monitors where they stand, named by
+  // `nameDisplayPositions`; `DisplayMapPicker.tsx`, `DisplayMapOption.tsx`,
+  // `DisplayMapFace.tsx` and `displayMapGeometry.ts` are its members.
+  expect(componentNames.length).toBe(83)
 
   for (const name of componentNames) {
     expect(barrel).toContain(`export { ${name} }`)
