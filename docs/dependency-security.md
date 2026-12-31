@@ -65,9 +65,10 @@ reg-suit-util in both installs, and runs each patched glob caller;
 `pnpm lint:eslint` exercises ESLint's matching. Remove each override when its parents declare
 the patched major.
 
-Scoped `semver` overrides (`<5.7.3`, `>=6.0.0 <6.3.2`, and `>=7.0.0 <7.8.6`), `js-yaml`
-overrides (`>=3.0.0 <3.15.3` and `>=4.0.0 <4.3.3`), and a `vite` override (`>=8.3.0 <8.3.7`)
-keep transitive copies on their patched releases in both lockfiles.
+Scoped `semver` overrides (`<5.7.3`, `>=6.0.0 <6.3.2`, and `>=7.0.0 <7.8.6`) and the
+`js-yaml` 4.x override (`>=4.0.0 <4.3.3`) apply in both lockfiles; the `js-yaml` 3.x
+override (`>=3.0.0 <3.15.3`) and `vite` override (`>=8.3.0 <8.3.7`) apply in the root
+workspace lockfile only (neither package exists in the standalone VRT lockfile).
 
 Callers of `shared-vrt.yml@workflows-v1` install the VRT tools from the tag's checkout, so a
 VRT lockfile fix reaches them only after `workflows-v1` moves to a commit that contains it.
