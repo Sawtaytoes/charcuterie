@@ -178,8 +178,10 @@ test("with nothing chosen the first monitor takes Tab, and a disabled map takes 
 })
 
 test("words never spill out of their monitor, at any map width", async () => {
-  const expectWordsToFit = (canvas: Canvas) => {
-    getMonitors(canvas).forEach((option) => {
+  const expectWordsToFit = (
+    monitors: readonly HTMLElement[],
+  ) => {
+    monitors.forEach((option) => {
       expect(option.scrollWidth).toBeLessThanOrEqual(
         option.clientWidth,
       )
@@ -207,9 +209,38 @@ test("words never spill out of their monitor, at any map width", async () => {
     })
   }
 
-  expectWordsToFit((await mountStory(Playground)).canvas)
-  expectWordsToFit((await mountStory(AllStates)).canvas)
-  expectWordsToFit((await mountStory(Responsive)).canvas)
+  expectWordsToFit(
+    getMonitors((await mountStory(Playground)).canvas),
+  )
+  expectWordsToFit(
+    getMonitors((await mountStory(Responsive)).canvas),
+  )
+
+  const { canvas, canvasElement } =
+    await mountStory(AllStates)
+  const maps: readonly HTMLElement[] =
+    canvas.getAllByRole("radiogroup")
+  const wrappers = maps.flatMap(
+    (map) => map.parentElement?.parentElement ?? [],
+  )
+  // Found once: a search by role at every width takes most of a minute.
+  const monitors = getMonitors(canvas)
+
+  expectWordsToFit(monitors)
+  // The words follow the density's text size, so their limits must too.
+  ;["comfortable", "kiosk"].forEach((density) => {
+    canvasElement.dataset.density = density
+    Array.from(
+      { length: 45 },
+      (_, index) => 100 + index * 14,
+    ).forEach((width) => {
+      wrappers.forEach((wrapper) => {
+        wrapper.style.maxWidth = "none"
+        wrapper.style.width = `${width}px`
+      })
+      expectWordsToFit(monitors)
+    })
+  })
 })
 
 test("the map fits every container width", async () => {

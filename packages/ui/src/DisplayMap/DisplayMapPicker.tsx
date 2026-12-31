@@ -1,6 +1,6 @@
 import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { CSSProperties, ReactNode } from "react"
-import { useRef, useState } from "react"
+import { useRef } from "react"
 
 import {
   readRenderedName,
@@ -48,16 +48,10 @@ export const DisplayMapPicker = ({
   )
     ? selectedId
     : null
-  // Focus follows the choice, so the monitor `Tab` reaches is derived
-  // from the tiles there are now: monitors are plugged in, unplugged,
-  // and rearranged while the map is on screen.
-  const [lastChosenId, setLastChosenId] = useState<
-    string | null
-  >(null)
-  const tabbableId =
-    checkedId ??
-    tiles.find(({ id }) => id === lastChosenId)?.id ??
-    tiles[0]?.id
+  // Derived, not remembered: monitors are plugged in, unplugged, and
+  // rearranged while the map is on screen, and a caller may refuse a
+  // choice.
+  const tabbableId = checkedId ?? tiles[0]?.id
 
   useBuiltAgentEntry(() => ({
     component: "DisplayMap",
@@ -81,16 +75,11 @@ export const DisplayMapPicker = ({
       toRenderedValue(optionElements.current, checkedId),
   }))
 
-  const choose = (displayId: string) => {
-    setLastChosenId(displayId)
-    onChoose(displayId)
-  }
-
   const moveTo = (index: number) => {
     const tile = tiles.at(index % tiles.length)
 
     if (tile !== undefined) {
-      choose(tile.id)
+      onChoose(tile.id)
       optionElements.current.get(tile.id)?.focus()
     }
   }
@@ -139,7 +128,7 @@ export const DisplayMapPicker = ({
           isChecked={checkedId === tile.id}
           isDisabled={isDisabled}
           key={tile.id}
-          onChoose={choose}
+          onChoose={onChoose}
           style={tile.style}
           tabIndex={tabbableId === tile.id ? 0 : -1}
           title={tile.title}

@@ -3,7 +3,7 @@ import {
   nameDisplayPositions,
 } from "@charcuterie/logic"
 import type { ReactNode } from "react"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import { toClassName } from "../toClassName.ts"
 import { DisplayMapFace } from "./DisplayMapFace.tsx"
@@ -51,7 +51,7 @@ export type DisplayMapProps = {
 // `@container` marks the tile as a container for the source rules;
 // `[container-type:size]` is what lets the face ask for its height too.
 const TILE_CLASS =
-  "@container [container-type:size] absolute flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border bg-surface-raised bg-clip-padding p-0.5 text-center"
+  "@container [container-type:size] absolute flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border bg-surface-raised bg-clip-padding p-0.5 text-center text-xs"
 
 /**
  * The computer's monitors, drawn where they stand, each named by its
@@ -136,6 +136,16 @@ export const DisplayMap = ({
       onPoint?.(displayId)
     }
   }
+
+  // An unplugged monitor sends no pointer event as it goes.
+  useEffect(() => {
+    if (
+      pointedId.current !== null &&
+      !tiles.some(({ id }) => id === pointedId.current)
+    ) {
+      pointAt(null)
+    }
+  })
 
   if (tiles.length === 0) {
     return null

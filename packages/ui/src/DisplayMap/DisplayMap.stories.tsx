@@ -176,6 +176,45 @@ const HARD_TO_FIT: readonly {
     label: "Long states",
     widthClass: "max-w-64",
   },
+  {
+    displays: Array.from({ length: 6 }, (_, index) => ({
+      bounds: {
+        height: 1920,
+        width: 1080,
+        x: index * 1080,
+        y: 0,
+      },
+      id: `portrait-${index}`,
+      isPrimary: index === 0,
+      name: "Portrait 24",
+    })),
+    label: "Portraits in a row",
+    widthClass: "max-w-80",
+  },
+  {
+    displays: [
+      {
+        bounds: { height: 1728, width: 4096, x: 0, y: 0 },
+        id: "main",
+        isPrimary: true,
+        name: "Main 57",
+        status: "HDR on",
+      },
+      ...Array.from({ length: 4 }, (_, index) => ({
+        bounds: {
+          height: 768,
+          width: 1024,
+          x: index * 1024,
+          y: 1728,
+        },
+        id: `panel-${index}`,
+        name: "Panel 10",
+        status: "HDR off",
+      })),
+    ],
+    label: "Four small panels",
+    widthClass: "max-w-56",
+  },
 ]
 
 const meta = {

@@ -9,7 +9,7 @@ export type DisplayMapFaceProps = {
 
 // Shown only where the monitor is large enough for all three lines.
 const EXTRA_LINE_CLASS =
-  "sr-only [@container_(min-width:7rem)_and_(min-height:4rem)]:not-sr-only [@container_(min-width:7rem)_and_(min-height:4rem)]:max-w-full [@container_(min-width:7rem)_and_(min-height:4rem)]:truncate shrink-0 text-content-secondary text-xs"
+  "sr-only [@container_(min-width:8em)_and_(min-height:4.25em)]:not-sr-only [@container_(min-width:8em)_and_(min-height:4.25em)]:max-w-full [@container_(min-width:8em)_and_(min-height:4.25em)]:truncate shrink-0 text-content-secondary text-xs"
 
 /**
  * What one monitor says. A small monitor has room for its position
@@ -18,9 +18,12 @@ const EXTRA_LINE_CLASS =
  * ultrawide monitor is wide long before it is tall.
  *
  * A monitor too small for any words is drawn blank: too narrow for
- * one word, too short for one line, or too narrow for its words on
- * one line and too short for two. The tile's `title` shows everything
- * to a pointer.
+ * one word, or too short for the lines its words wrap to at that
+ * width. The tile's `title` shows everything to a pointer.
+ *
+ * The limits are in `em`, which a container query reads from the tile.
+ * The tile has the words' own size (`text-xs`), so the limits follow
+ * the text when a larger density makes it larger.
  */
 export const DisplayMapFace = ({
   detail,
@@ -29,7 +32,7 @@ export const DisplayMapFace = ({
   status,
 }: DisplayMapFaceProps): ReactNode => (
   <>
-    <span className="[@container_(max-width:3rem)_or_(max-height:1.25rem)_or_((max-width:6.5rem)_and_(max-height:2.25rem))]:sr-only max-w-full shrink-0 font-semibold text-content-primary text-xs leading-none text-balance">
+    <span className="[@container_(max-width:4em)_or_(max-height:1.25em)_or_((max-width:8em)_and_(max-height:2.25em))_or_((max-width:5em)_and_(max-height:3.25em))]:sr-only max-w-full shrink-0 font-semibold text-content-primary text-xs leading-none text-balance">
       {position}
     </span>
     <span className={EXTRA_LINE_CLASS}>{name}</span>

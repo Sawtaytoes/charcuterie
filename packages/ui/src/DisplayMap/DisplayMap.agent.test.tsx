@@ -185,3 +185,53 @@ test("the tooltip says everything, and no monitors draw nothing", async () => {
   expect(page.container.firstElementChild).toBeNull()
   await page.unmount()
 })
+
+test("a monitor that was unplugged under the pointer is reported again when it returns", async () => {
+  const onPoint = vi.fn()
+  const createMap = (...ids: readonly string[]) => (
+    <DisplayMap
+      displays={createRow(...ids)}
+      label="Monitors"
+      onChoose={() => {}}
+      onPoint={onPoint}
+    />
+  )
+  const page = await renderForAgent(createMap("one"))
+  const pointAtMonitor = () => {
+    page.container
+      .querySelector("[role=radio]")
+      ?.dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true }),
+      )
+  }
+
+  pointAtMonitor()
+  await page.rerender(createMap())
+  await page.rerender(createMap("one"))
+  pointAtMonitor()
+  expect(onPoint.mock.calls).toEqual([
+    ["one"],
+    [null],
+    ["one"],
+  ])
+  await page.unmount()
+})
+
+test("Tab never enters a choice the caller refused", async () => {
+  const createMap = (selectedId: string | null) => (
+    <DisplayMap
+      displays={createRow("one", "two", "three")}
+      label="Monitors"
+      onChoose={() => {}}
+      selectedId={selectedId}
+    />
+  )
+  const page = await renderForAgent(createMap("one"))
+
+  await userEvent.tab()
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  expect(readTabStops(page.container)).toEqual(["one"])
+  await page.rerender(createMap(null))
+  expect(readTabStops(page.container)).toEqual(["one"])
+  await page.unmount()
+})
