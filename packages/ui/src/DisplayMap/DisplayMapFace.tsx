@@ -117,8 +117,11 @@ export const DisplayMapFace = ({
       <span
         className={toClassName(
           "max-w-full shrink-0 font-semibold text-content-primary text-xs leading-none text-balance",
-          // Still laid out, so it can be measured again.
-          room === "nothing" ? "opacity-0" : undefined,
+          // Still laid out, so it can be measured again, and clipped,
+          // so it never makes the map or its page scroll.
+          room === "nothing"
+            ? "overflow-x-clip text-ellipsis opacity-0"
+            : undefined,
         )}
         ref={lineRef}
       >

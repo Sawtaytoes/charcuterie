@@ -12,7 +12,9 @@ Superseded by: None
    `onChoose` it is a `role="radiogroup"` with roving focus in reading order. Without it, it is a
    list that nobody can press.
 2. **Each monitor is named by its place**: "Left", "Center", "Top", "Bottom right". The primary
-   monitor sets the main row. Every name is unique in its arrangement.
+   monitor sets the main row. Every name is unique in its arrangement. In one row, a name follows
+   the order in the row, not the side of the primary monitor: with the primary at the far left of
+   four, the one beside it is "Left".
 3. **The names come from `nameDisplayPositions` in `@charcuterie/logic/core`**, which has no React,
    so a native menu, a server, or a log line says the same words as the map.
 4. **The place is drawn first.** The model and the state are drawn when the monitor has room. All

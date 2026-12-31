@@ -314,6 +314,16 @@ test("a monitor is blank only when its own position does not fit", async () => {
   await waitFor(() => {
     expect(readLineCounts()).toEqual([1, 0])
   })
+  // The words that are not drawn take no room either.
+  setWidth(40)
+  await waitFor(() => {
+    expect(readLineCounts()).toEqual([0, 0])
+  })
+  monitors.forEach((monitor) => {
+    expect(monitor.scrollWidth).toBeLessThanOrEqual(
+      monitor.clientWidth,
+    )
+  })
 })
 
 test("the map fits every container width", async () => {
