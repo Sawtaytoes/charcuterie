@@ -1,4 +1,5 @@
 import type { DisplayBounds } from "@charcuterie/logic"
+import { act } from "react"
 import { userEvent } from "storybook/test"
 import { expect, test, vi } from "vitest"
 
@@ -311,4 +312,60 @@ test("a monitor that got another position is measured again", async () => {
     position: "Bottom left",
   })
   await page.unmount()
+})
+
+test("a font that loads late is measured, until the map is gone", async () => {
+  const page = await renderForAgent(
+    <div style={{ width: 120 }}>
+      <DisplayMap
+        displays={createRow("one", "two")}
+        label="Monitors"
+        onChoose={() => undefined}
+      />
+    </div>,
+  )
+  const line = page.container.querySelector<HTMLElement>(
+    "[role=radio] span",
+  )
+  const readOpacity = () =>
+    line === null ? null : getComputedStyle(line).opacity
+  const scrollWidth = vi.fn(() => 1000)
+
+  expect(readOpacity()).toBe("1")
+  // A wider font in a line of the same size, which no observer reports.
+  Object.defineProperty(line, "scrollWidth", {
+    get: scrollWidth,
+  })
+  await act(async () => {
+    document.fonts.dispatchEvent(new Event("loadingdone"))
+  })
+  expect(readOpacity()).toBe("0")
+
+  await page.unmount()
+  scrollWidth.mockClear()
+  document.fonts.dispatchEvent(new Event("loadingdone"))
+  expect(scrollWidth).not.toHaveBeenCalled()
+})
+
+test("the map draws where the document has no fonts", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: undefined,
+  })
+
+  try {
+    const page = await renderForAgent(
+      <DisplayMap
+        displays={createRow("one")}
+        label="Monitors"
+        onChoose={() => undefined}
+      />,
+    )
+    expect(
+      page.container.querySelectorAll("[role=radio]"),
+    ).toHaveLength(1)
+    await page.unmount()
+  } finally {
+    Reflect.deleteProperty(document, "fonts")
+  }
 })

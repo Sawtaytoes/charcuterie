@@ -117,11 +117,15 @@ export const DisplayMapFace = ({
 
     observer.observe(tile)
     observer.observe(line)
-    document.fonts.addEventListener("loadingdone", measure)
+    // Some test environments have no fonts, or only `ready`.
+    document.fonts?.addEventListener?.(
+      "loadingdone",
+      measure,
+    )
 
     return () => {
       observer.disconnect()
-      document.fonts.removeEventListener(
+      document.fonts?.removeEventListener?.(
         "loadingdone",
         measure,
       )
