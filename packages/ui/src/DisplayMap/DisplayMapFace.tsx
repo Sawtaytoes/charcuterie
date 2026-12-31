@@ -1,5 +1,10 @@
 import type { ReactNode } from "react"
-import { useLayoutEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
 import { toClassName } from "../toClassName.ts"
 
@@ -85,6 +90,19 @@ export const DisplayMapFace = ({
   const [room, setRoom] = useState<Room>("position")
   const extraLineCount = status ? 2 : 1
 
+  const measure = useCallback(() => {
+    const line = lineRef.current
+    const tile = line?.parentElement
+
+    if (line && tile) {
+      setRoom(measureRoom({ extraLineCount, line, tile }))
+    }
+  }, [extraLineCount])
+
+  // After every render: other words can need other room in a line of the
+  // same size, and no observer reports that.
+  useLayoutEffect(measure)
+
   useLayoutEffect(() => {
     const line = lineRef.current
     const tile = line?.parentElement
@@ -93,21 +111,22 @@ export const DisplayMapFace = ({
       return undefined
     }
 
-    const measure = () => {
-      setRoom(measureRoom({ extraLineCount, line, tile }))
-    }
     // The line changes size without the tile when the font or the
     // density does.
     const observer = new ResizeObserver(measure)
 
-    measure()
     observer.observe(tile)
     observer.observe(line)
+    document.fonts.addEventListener("loadingdone", measure)
 
     return () => {
       observer.disconnect()
+      document.fonts.removeEventListener(
+        "loadingdone",
+        measure,
+      )
     }
-  }, [extraLineCount])
+  }, [measure])
 
   const extraLineClass =
     room === "everything" ? EXTRA_LINE_CLASS : "sr-only"

@@ -267,3 +267,48 @@ test("Tab leaves the map from a choice the caller refused, and never enters one"
   expect(readTabStops(page.container)).toEqual(["one"])
   await page.unmount()
 })
+
+test("a monitor that got another position is measured again", async () => {
+  const createMap = (mainTop: number) => (
+    <div style={{ width: 88 }}>
+      <DisplayMap
+        displays={[
+          createDisplay("main", [0, mainTop, 2000, 1000], {
+            isPrimary: true,
+          }),
+          createDisplay("panel", [0, 1000, 1000, 1000]),
+          createDisplay("other", [1000, 1000, 1000, 1000]),
+        ]}
+        label="Monitors"
+        onChoose={() => undefined}
+      />
+    </div>
+  )
+  const page = await renderForAgent(createMap(0))
+  const line = page.container.querySelector(
+    "[data-display-map-id=panel] span",
+  )
+  const readLine = () => ({
+    isBlank:
+      line !== null &&
+      getComputedStyle(line).opacity === "0",
+    position: line?.textContent,
+  })
+
+  // The same monitor, the same size, and another word.
+  expect(readLine()).toEqual({
+    isBlank: true,
+    position: "Bottom left",
+  })
+  await page.rerender(createMap(2000))
+  expect(readLine()).toEqual({
+    isBlank: false,
+    position: "Top left",
+  })
+  await page.rerender(createMap(0))
+  expect(readLine()).toEqual({
+    isBlank: true,
+    position: "Bottom left",
+  })
+  await page.unmount()
+})
