@@ -8,10 +8,14 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   tmp: 0.2.7
   uuid: 11.1.1
-  "glob@>=9.0.0 <14.0.6": ^14.0.6
-  reg-cli>glob: ^14.0.6
-  reg-suit-util>glob: ^14.0.6
-  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
+  "glob@>=9.0.0 <15.0.14": ^15.0.14
+  reg-cli>glob: ^15.0.14
+  reg-suit-util>glob: ^15.0.14
+  "minimatch@>=7.0.0 <11.0.25": ^11.0.25
+  "semver@<5.7.3": ^5.7.3
+  "semver@>=6.0.0 <6.3.2": ^6.3.2
+  "semver@>=7.0.0 <7.8.6": ^7.8.6
+  "js-yaml@>=4.0.0 <4.3.3": ^4.3.3
 patchedDependencies:
   braces@3.0.3: ../../../../patches/braces-npm-3.0.3-582c14023c.patch
   reg-cli@0.18.16: ../../../../patches/reg-cli@0.18.16.patch
