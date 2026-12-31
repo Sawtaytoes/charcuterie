@@ -3,6 +3,7 @@ import {
   nameDisplayPositions,
 } from "@charcuterie/logic"
 import type { ReactNode } from "react"
+import { useRef } from "react"
 
 import { toClassName } from "../toClassName.ts"
 import { DisplayMapFace } from "./DisplayMapFace.tsx"
@@ -18,12 +19,13 @@ export type DisplayMapItem = {
   bounds: DisplayBounds
   /** Such as "3840 x 1600". Read aloud and shown on hover, never drawn. */
   detail?: string
+  /** Different for every monitor; a repeated one is left out. */
   id: string
   isPrimary?: boolean
   /** The monitor's model, such as "U2723QE". */
   name: string
   /** A short state, such as "HDR on". Drawn when the monitor has room. */
-  status?: ReactNode
+  status?: string
 }
 
 export type DisplayMapProps = {
@@ -46,10 +48,10 @@ export type DisplayMapProps = {
   selectedId?: string | null
 }
 
+// `@container` marks the tile as a container for the source rules;
+// `[container-type:size]` is what lets the face ask for its height too.
 const TILE_CLASS =
   "@container [container-type:size] absolute flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border bg-surface-raised bg-clip-padding p-0.5 text-center"
-
-const POINTED_DISPLAY_ATTRIBUTE = "data-display-map-id"
 
 /**
  * The computer's monitors, drawn where they stand, each named by its
@@ -57,8 +59,8 @@ const POINTED_DISPLAY_ATTRIBUTE = "data-display-map-id"
  *
  * It answers "which one is that?", which a list of model names cannot
  * when two monitors are the same model. The names come from
- * `nameDisplayPositions` in `@charcuterie/logic`, so an app's menus
- * can say the same words as its map.
+ * `nameDisplayPositions` in `@charcuterie/logic/core`, so an app's
+ * menus can say the same words as its map.
  *
  * With `onChoose` it is a radio group: `Tab` enters it once, and the
  * arrow keys move and choose in reading order. Without it, it is a
@@ -66,7 +68,7 @@ const POINTED_DISPLAY_ATTRIBUTE = "data-display-map-id"
  *
  * It fills its container's width and takes its height from the
  * arrangement. Six monitors want about 30rem before the smallest
- * holds its name.
+ * holds its name. With no monitors it draws nothing.
  */
 export const DisplayMap = ({
   className,
@@ -77,73 +79,83 @@ export const DisplayMap = ({
   onPoint,
   selectedId = null,
 }: DisplayMapProps): ReactNode => {
-  const arrangement = getArrangementBounds(
-    displays.map(({ bounds }) => bounds),
+  const pointedId = useRef<string | null>(null)
+  // The first of any two with the same `id`.
+  const uniqueDisplays = displays.filter(
+    ({ id }, index) =>
+      displays.findIndex((display) => display.id === id) ===
+      index,
   )
   const displayById = new Map(
-    displays.map((display) => [display.id, display]),
+    uniqueDisplays.map((display) => [display.id, display]),
   )
-  const tiles = nameDisplayPositions(displays).flatMap(
-    ({ id, position }): DisplayMapTile[] => {
-      const display = displayById.get(id)
+  const arrangement = getArrangementBounds(
+    uniqueDisplays.map(({ bounds }) => bounds),
+  )
+  const tiles = nameDisplayPositions(
+    uniqueDisplays,
+  ).flatMap(({ id, position }): DisplayMapTile[] => {
+    const display = displayById.get(id)
 
-      return display === undefined
-        ? []
-        : [
-            {
-              className: TILE_CLASS,
-              face: (
-                <span
-                  className="contents"
-                  {...{ [POINTED_DISPLAY_ATTRIBUTE]: id }}
-                >
-                  <DisplayMapFace
-                    detail={display.detail}
-                    name={display.name}
-                    position={position}
-                    status={display.status}
-                  />
-                </span>
-              ),
-              id,
-              style: getDisplayStyle({
-                arrangement,
-                bounds: display.bounds,
-              }),
-              title: [
-                `${position}: ${display.name}`,
-                display.detail,
-              ]
-                .filter((part) => part !== undefined)
-                .join(", "),
-            },
-          ]
-    },
-  )
+    return display === undefined
+      ? []
+      : [
+          {
+            className: TILE_CLASS,
+            face: (
+              <DisplayMapFace
+                detail={display.detail}
+                name={display.name}
+                position={position}
+                status={display.status}
+              />
+            ),
+            id,
+            style: getDisplayStyle({
+              arrangement,
+              bounds: display.bounds,
+            }),
+            title: [
+              `${position}: ${display.name}`,
+              display.detail,
+              display.status,
+            ]
+              .filter(Boolean)
+              .join(", "),
+          },
+        ]
+  })
   const mapClassName = "relative w-full"
   const mapStyle = {
     aspectRatio: `${arrangement.width} / ${arrangement.height}`,
+  }
+
+  const pointAt = (displayId: string | null) => {
+    if (pointedId.current !== displayId) {
+      pointedId.current = displayId
+      onPoint?.(displayId)
+    }
+  }
+
+  if (tiles.length === 0) {
+    return null
   }
 
   return (
     <div
       className={toClassName("w-full", className)}
       onPointerLeave={() => {
-        onPoint?.(null)
+        pointAt(null)
       }}
       onPointerOver={(pointerEvent) => {
         const { target } = pointerEvent
-        const tile =
+        pointAt(
           target instanceof Element
-            ? target.closest("li, [role=radio]")
-            : null
-        onPoint?.(
-          tile
-            ?.querySelector(
-              `[${POINTED_DISPLAY_ATTRIBUTE}]`,
-            )
-            ?.getAttribute(POINTED_DISPLAY_ATTRIBUTE) ??
-            null,
+            ? (target
+                .closest("[data-display-map-id]")
+                ?.getAttribute("data-display-map-id") ??
+                null)
+            : null,
         )
       }}
     >
@@ -172,6 +184,7 @@ export const DisplayMap = ({
                 tile.className,
                 "border-border-default",
               )}
+              data-display-map-id={tile.id}
               key={tile.id}
               style={tile.style}
               title={tile.title}

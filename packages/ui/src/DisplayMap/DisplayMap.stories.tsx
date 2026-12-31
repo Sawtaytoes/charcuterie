@@ -87,6 +87,97 @@ const LAPTOP: readonly DisplayMapItem[] = [
   },
 ]
 
+/** Narrow portraits, short strips, and words too long for their monitor. */
+const HARD_TO_FIT: readonly {
+  displays: readonly DisplayMapItem[]
+  label: string
+  widthClass: string
+}[] = [
+  {
+    displays: [
+      {
+        bounds: { height: 3840, width: 5120, x: 0, y: 0 },
+        id: "main",
+        isPrimary: true,
+        name: "Main 57",
+      },
+      {
+        bounds: {
+          height: 1920,
+          width: 1080,
+          x: -1080,
+          y: 0,
+        },
+        id: "upper",
+        name: "Portrait 22",
+      },
+      {
+        bounds: {
+          height: 1920,
+          width: 1080,
+          x: -1080,
+          y: 1920,
+        },
+        id: "lower",
+        name: "Portrait 22",
+      },
+    ],
+    label: "Stacked portraits",
+    widthClass: "max-w-60",
+  },
+  {
+    displays: [
+      {
+        bounds: { height: 2160, width: 3840, x: 0, y: 0 },
+        id: "main",
+        isPrimary: true,
+        name: "Main 32",
+      },
+      {
+        bounds: { height: 200, width: 1920, x: 0, y: 2160 },
+        id: "strip-left",
+        name: "Strip",
+      },
+      {
+        bounds: {
+          height: 200,
+          width: 1920,
+          x: 1920,
+          y: 2160,
+        },
+        id: "strip-right",
+        name: "Strip",
+      },
+    ],
+    label: "Short strips",
+    widthClass: "max-w-56",
+  },
+  {
+    displays: [
+      {
+        bounds: { height: 1080, width: 1920, x: 0, y: 0 },
+        id: "first",
+        isPrimary: true,
+        name: "Office 24",
+        status: "Disconnected (no signal)",
+      },
+      {
+        bounds: {
+          height: 1080,
+          width: 1920,
+          x: 1920,
+          y: 0,
+        },
+        id: "second",
+        name: "Office 24",
+        status: "1920x1080@144Hz-HDR",
+      },
+    ],
+    label: "Long states",
+    widthClass: "max-w-64",
+  },
+]
+
 const meta = {
   title: "Components/Controls/DisplayMap",
   component: DisplayMap,
@@ -163,6 +254,19 @@ export const AllStates: Story = {
           selectedId="first"
         />
       </StorySection>
+      {HARD_TO_FIT.map(
+        ({ displays, label, widthClass }) => (
+          <StorySection key={label} title={label}>
+            <div className={widthClass}>
+              <DisplayMap
+                displays={displays}
+                label={label}
+                onChoose={() => {}}
+              />
+            </div>
+          </StorySection>
+        ),
+      )}
     </div>
   ),
 }

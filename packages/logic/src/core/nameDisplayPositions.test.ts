@@ -109,6 +109,64 @@ describe("nameDisplayPositions", () => {
     })
   })
 
+  test("three stacked beside a tall main display stay on its side", () => {
+    expect(
+      readNames([
+        display("a", [-1920, 0, 1920, 1080]),
+        display("b", [-1920, 1080, 1920, 1080]),
+        display("c", [-1920, 2160, 1920, 1080]),
+        display("main", [0, 0, 3840, 3240], true),
+      ]),
+    ).toEqual({
+      a: "Upper left",
+      b: "Middle left",
+      c: "Lower left",
+      main: "Right",
+    })
+  })
+
+  test("a column is named from the top down, whichever is primary", () => {
+    const createColumn = (
+      count: number,
+      primaryIndex: number,
+    ) =>
+      Array.from({ length: count }, (_, index) =>
+        display(
+          `${index}`,
+          [0, index * 1080, 1920, 1080],
+          index === primaryIndex,
+        ),
+      )
+
+    ;[0, 1, 2].forEach((primaryIndex) => {
+      expect(
+        readNames(createColumn(3, primaryIndex)),
+      ).toEqual({ 0: "Top", 1: "Center", 2: "Bottom" })
+    })
+    expect(readNames(createColumn(4, 0))).toEqual({
+      0: "Top",
+      1: "Upper center",
+      2: "Lower center",
+      3: "Bottom",
+    })
+  })
+
+  test("two stacked below a main row are near and far, not left and right", () => {
+    expect(
+      readNames([
+        display("main", [0, 0, 1920, 1080], true),
+        display("beside", [1920, 0, 1920, 1080]),
+        display("near", [0, 1080, 1920, 1080]),
+        display("far", [0, 2160, 1920, 1080]),
+      ]),
+    ).toEqual({
+      beside: "Right",
+      far: "Far bottom",
+      main: "Left",
+      near: "Bottom",
+    })
+  })
+
   test("a monitor above a laptop is top and bottom", () => {
     expect(
       readNames([

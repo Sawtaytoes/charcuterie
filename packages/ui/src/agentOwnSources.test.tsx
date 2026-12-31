@@ -253,6 +253,11 @@ test("every stock component names itself, its choices, and its places from its o
 
   expect(choicesOf("View")).toEqual(["List", "Board"])
 
+  expect(choicesOf("Monitor")).toEqual([
+    "Left Office 24",
+    "Right Office 24",
+  ])
+
   // A closed picker's one choice is the chosen one, named by its own
   // trigger's text; the trigger's own name says it, so never names it.
   expect(choicesOf("Region")).toEqual(["South"])

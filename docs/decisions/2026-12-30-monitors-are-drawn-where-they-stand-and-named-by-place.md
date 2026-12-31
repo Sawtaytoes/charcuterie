@@ -13,8 +13,8 @@ Superseded by: None
    list that nobody can press.
 2. **Each monitor is named by its place**: "Left", "Center", "Top", "Bottom right". The primary
    monitor sets the main row. Every name is unique in its arrangement.
-3. **The names come from `nameDisplayPositions` in `@charcuterie/logic`**, which has no React, so a
-   native menu, a server, or a log line says the same words as the map.
+3. **The names come from `nameDisplayPositions` in `@charcuterie/logic/core`**, which has no React,
+   so a native menu, a server, or a log line says the same words as the map.
 4. **The place is drawn first.** The model and the state are drawn when the monitor has room. All
    three are always in the accessible name and the tooltip, even for a monitor too small for words.
 5. **Positions are physical.** The map uses `left` and `top`, and "left" means the person's left in

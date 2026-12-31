@@ -1,10 +1,6 @@
-import {
-  selectTabIndex,
-  useRovingFocus,
-} from "@charcuterie/logic"
 import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { CSSProperties, ReactNode } from "react"
-import { useEffect, useRef } from "react"
+import { useRef, useState } from "react"
 
 import {
   readRenderedName,
@@ -52,16 +48,16 @@ export const DisplayMapPicker = ({
   )
     ? selectedId
     : null
-  const focus = useRovingFocus<string>({
-    activeValue: checkedId ?? tiles[0]?.id ?? null,
-  })
-  const { activeValue, setActiveValue } = focus
-
-  useEffect(() => {
-    if (checkedId !== null) {
-      setActiveValue(checkedId)
-    }
-  }, [checkedId, setActiveValue])
+  // Focus follows the choice, so the monitor `Tab` reaches is derived
+  // from the tiles there are now: monitors are plugged in, unplugged,
+  // and rearranged while the map is on screen.
+  const [lastChosenId, setLastChosenId] = useState<
+    string | null
+  >(null)
+  const tabbableId =
+    checkedId ??
+    tiles.find(({ id }) => id === lastChosenId)?.id ??
+    tiles[0]?.id
 
   useBuiltAgentEntry(() => ({
     component: "DisplayMap",
@@ -77,6 +73,7 @@ export const DisplayMapPicker = ({
         }),
       ),
     getElement: () => groupRef.current,
+    getIsDisabled: () => isDisabled,
     kind: "singlePicker",
     label,
     ownership: "component",
@@ -85,7 +82,7 @@ export const DisplayMapPicker = ({
   }))
 
   const choose = (displayId: string) => {
-    setActiveValue(displayId)
+    setLastChosenId(displayId)
     onChoose(displayId)
   }
 
@@ -110,7 +107,11 @@ export const DisplayMapPicker = ({
 
         const index = Math.max(
           0,
-          tiles.findIndex(({ id }) => id === activeValue),
+          tiles.findIndex(
+            ({ id }) =>
+              optionElements.current.get(id) ===
+              keyEvent.target,
+          ),
         )
         const commands: Record<string, () => void> = {
           ArrowDown: () => moveTo(index + 1),
@@ -139,9 +140,8 @@ export const DisplayMapPicker = ({
           isDisabled={isDisabled}
           key={tile.id}
           onChoose={choose}
-          registerFocus={focus.register}
           style={tile.style}
-          tabIndex={selectTabIndex(focus, tile.id)}
+          tabIndex={tabbableId === tile.id ? 0 : -1}
           title={tile.title}
           trackElement={(displayId, element) => {
             if (element) {

@@ -27,6 +27,26 @@ const ROW_NAMES: Record<number, readonly string[]> = {
   5: ["far left", "left", "center", "right", "far right"],
 }
 
+/** Every display is in one column, from the top down. */
+const COLUMN_NAMES: Record<number, readonly string[]> = {
+  2: ["Top", "Bottom"],
+  3: ["Top", "Center", "Bottom"],
+  4: ["Top", "Upper center", "Lower center", "Bottom"],
+  5: [
+    "Top",
+    "Upper center",
+    "Center",
+    "Lower center",
+    "Bottom",
+  ],
+}
+
+/** A column of displays on one side of the main one, from the top down. */
+const STACK_NAMES: Record<number, readonly string[]> = {
+  2: ["upper", "lower"],
+  3: ["upper", "middle", "lower"],
+}
+
 const getCenterX = ({ width, x }: DisplayBounds) =>
   x + width / 2
 
@@ -90,32 +110,99 @@ const sortLeftToRight = <DisplayId>(
       getCenterY(first.bounds) - getCenterY(second.bounds),
   )
 
+const sortTopToBottom = <DisplayId>(
+  displays: readonly ArrangedDisplay<DisplayId>[],
+) =>
+  [...displays].sort(
+    (first, second) =>
+      getCenterY(first.bounds) -
+        getCenterY(second.bounds) ||
+      getCenterX(first.bounds) - getCenterX(second.bounds),
+  )
+
+/** One is above the other. */
+const getIsPairStacked = <DisplayId>(
+  first: ArrangedDisplay<DisplayId>,
+  second: ArrangedDisplay<DisplayId>,
+) =>
+  getIsSameColumn(first.bounds, second.bounds) &&
+  !getIsSameRow(first.bounds, second.bounds)
+
+/** Two or more, each one below the one before it. */
+const getIsStack = <DisplayId>(
+  displays: readonly ArrangedDisplay<DisplayId>[],
+) =>
+  displays.length > 1 &&
+  sortTopToBottom(displays).every(
+    (display, index, sorted) => {
+      const previous = sorted[index - 1]
+
+      return (
+        previous === undefined ||
+        getIsPairStacked(previous, display)
+      )
+    },
+  )
+
+/** Any two are one above the other, so left and right cannot name them. */
+const getHasStackedPair = <DisplayId>(
+  displays: readonly ArrangedDisplay<DisplayId>[],
+) =>
+  displays.some((first, index) =>
+    displays
+      .slice(index + 1)
+      .some((second) => getIsPairStacked(first, second)),
+  )
+
+const nameInOrder = <DisplayId>({
+  displays,
+  getName,
+}: {
+  displays: readonly ArrangedDisplay<DisplayId>[]
+  getName: (index: number) => string
+}): DisplayPosition<DisplayId>[] =>
+  displays.map(({ id }, index) => ({
+    id,
+    position: toSentenceCase(getName(index)),
+  }))
+
 const nameRow = <DisplayId>({
   displays,
   rowName,
 }: {
   displays: readonly ArrangedDisplay<DisplayId>[]
   rowName: string
-}): DisplayPosition<DisplayId>[] =>
-  sortLeftToRight(displays).map(({ id }, index) => ({
-    id,
-    position: toSentenceCase(
+}) =>
+  nameInOrder({
+    displays: sortLeftToRight(displays),
+    getName: (index) =>
       `${rowName} ${ROW_NAMES[displays.length]?.[index] ?? index + 1}`.trim(),
-    ),
-  }))
+  })
 
-const getIsStacked = <DisplayId>(
-  displays: readonly ArrangedDisplay<DisplayId>[],
-) => {
-  const [first, second] = displays
+/** The displays above or below the main row. */
+const nameOutside = <DisplayId>({
+  displays,
+  rowName,
+}: {
+  displays: readonly ArrangedDisplay<DisplayId>[]
+  rowName: "bottom" | "top"
+}) => {
+  if (!getHasStackedPair(displays)) {
+    return nameRow({ displays, rowName })
+  }
 
-  return (
-    displays.length === 2 &&
-    first !== undefined &&
-    second !== undefined &&
-    getIsSameColumn(first.bounds, second.bounds) &&
-    !getIsSameRow(first.bounds, second.bounds)
-  )
+  const names =
+    displays.length !== 2
+      ? undefined
+      : rowName === "top"
+        ? ["far top", "top"]
+        : ["bottom", "far bottom"]
+
+  return nameInOrder({
+    displays: sortTopToBottom(displays),
+    getName: (index) =>
+      names?.[index] ?? `${rowName} ${index + 1}`,
+  })
 }
 
 /** The displays on one side of the main display. */
@@ -125,18 +212,18 @@ const nameSide = <DisplayId>({
 }: {
   displays: readonly ArrangedDisplay<DisplayId>[]
   side: "left" | "right"
-}): DisplayPosition<DisplayId>[] => {
-  if (getIsStacked(displays)) {
-    return [...displays]
-      .sort(
-        (first, second) =>
-          getCenterY(first.bounds) -
-          getCenterY(second.bounds),
-      )
-      .map(({ id }, index) => ({
-        id,
-        position: `${index === 0 ? "Upper" : "Lower"} ${side}`,
-      }))
+}) => {
+  if (getIsStack(displays)) {
+    return nameInOrder({
+      displays: sortTopToBottom(displays),
+      getName: (index) => {
+        const name = STACK_NAMES[displays.length]?.[index]
+
+        return name === undefined
+          ? `${side} ${index + 1}`
+          : `${name} ${side}`
+      },
+    })
   }
 
   const names: readonly string[] | undefined =
@@ -148,12 +235,11 @@ const nameSide = <DisplayId>({
           : ["right", "far right"]
         : undefined
 
-  return sortLeftToRight(displays).map(({ id }, index) => ({
-    id,
-    position: toSentenceCase(
+  return nameInOrder({
+    displays: sortLeftToRight(displays),
+    getName: (index) =>
       names?.[index] ?? `${side} ${index + 1}`,
-    ),
-  }))
+  })
 }
 
 const nameMainDisplay = ({
@@ -186,24 +272,38 @@ const nameMainDisplay = ({
  * by side, and monitors above and below it are "Top" and "Bottom",
  * with a side when there are several. Every name is unique, so it is
  * safe as a label. The result is in reading order: the top row, the
- * main row, then the bottom row, each from left to right.
+ * main row, then the bottom row, each from left to right. Displays in
+ * a column go from the top down.
  *
  * Coordinates are physical, so "left" is the person's left in a
  * right-to-left interface too.
+ *
+ * Every `id` must be different.
  */
 export const nameDisplayPositions = <DisplayId>(
   displays: readonly ArrangedDisplay<DisplayId>[],
 ): DisplayPosition<DisplayId>[] => {
-  const main =
-    displays.find(({ isPrimary }) => isPrimary) ??
-    displays[0]
+  const mainIndex = Math.max(
+    0,
+    displays.findIndex(({ isPrimary }) => isPrimary),
+  )
+  const main = displays[mainIndex]
 
   if (main === undefined) {
     return []
   }
 
+  if (getIsStack(displays)) {
+    return nameInOrder({
+      displays: sortTopToBottom(displays),
+      getName: (index) =>
+        COLUMN_NAMES[displays.length]?.[index] ??
+        `display ${index + 1}`,
+    })
+  }
+
   const others = displays.filter(
-    (display) => display !== main,
+    (_, index) => index !== mainIndex,
   )
   const beside = others.filter(({ bounds }) =>
     getIsSameRow(bounds, main.bounds),
@@ -227,8 +327,8 @@ export const nameDisplayPositions = <DisplayId>(
   )
   const isNamedBySide =
     (before.length > 0 && after.length > 0) ||
-    getIsStacked(before) ||
-    getIsStacked(after)
+    getHasStackedPair(before) ||
+    getHasStackedPair(after)
 
   const mainRow =
     beside.length === 0
@@ -261,8 +361,11 @@ export const nameDisplayPositions = <DisplayId>(
           })
 
   return [
-    ...nameRow({ displays: above, rowName: "top" }),
+    ...nameOutside({ displays: above, rowName: "top" }),
     ...mainRow,
-    ...nameRow({ displays: below, rowName: "bottom" }),
+    ...nameOutside({
+      displays: below,
+      rowName: "bottom",
+    }),
   ]
 }

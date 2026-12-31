@@ -186,6 +186,24 @@ test("words never spill out of their monitor, at any map width", async () => {
       expect(option.scrollHeight).toBeLessThanOrEqual(
         option.clientHeight,
       )
+      // A cut line that shrank would show half of its words.
+      Array.from(option.children)
+        .filter((line) => {
+          const { overflowY, position } =
+            getComputedStyle(line)
+
+          return (
+            overflowY === "hidden" &&
+            position !== "absolute"
+          )
+        })
+        .forEach((line) => {
+          expect(line.clientHeight).toBeGreaterThanOrEqual(
+            Number.parseFloat(
+              getComputedStyle(line).fontSize,
+            ),
+          )
+        })
     })
   }
 
