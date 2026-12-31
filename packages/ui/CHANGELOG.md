@@ -1,5 +1,16 @@
 # @charcuterie/ui
 
+## 5.7.0
+
+### Minor Changes
+
+- a09a99a: Add `DisplayMap`, which draws a computer's monitors where they stand and names each one by its place, such as "Left" or "Bottom right". It is a radio group with `onChoose`, and a list without it. `nameDisplayPositions` in `@charcuterie/logic/core` gives a menu or a server the same names.
+
+### Patch Changes
+
+- Updated dependencies [a09a99a]
+  - @charcuterie/logic@3.2.0
+
 ## 5.6.2
 
 ### Patch Changes
