@@ -217,21 +217,53 @@ test("a monitor that was unplugged under the pointer is reported again when it r
   await page.unmount()
 })
 
-test("Tab never enters a choice the caller refused", async () => {
-  const createMap = (selectedId: string | null) => (
+test("a map that closes under the pointer points at nothing", async () => {
+  const onPoint = vi.fn()
+  const page = await renderForAgent(
     <DisplayMap
-      displays={createRow("one", "two", "three")}
+      displays={createRow("one", "two")}
       label="Monitors"
-      onChoose={() => {}}
-      selectedId={selectedId}
-    />
+      onPoint={onPoint}
+    />,
   )
-  const page = await renderForAgent(createMap("one"))
+
+  point(
+    page.container.querySelector("[data-display-map-id]"),
+  )
+  await page.unmount()
+  expect(onPoint.mock.calls).toEqual([["one"], [null]])
+})
+
+test("Tab leaves the map from a choice the caller refused, and never enters one", async () => {
+  const createPage = (selectedId: string | null) => (
+    <>
+      <button type="button">Before</button>
+      <DisplayMap
+        displays={createRow("one", "two", "three")}
+        label="Monitors"
+        onChoose={() => {}}
+        selectedId={selectedId}
+      />
+      <button type="button">After</button>
+    </>
+  )
+  const page = await renderForAgent(createPage("one"))
+  const readFocus = () =>
+    document.activeElement?.textContent
 
   await userEvent.tab()
+  await userEvent.tab()
   await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  await userEvent.tab()
+  expect(readFocus()).toBe("After")
   expect(readTabStops(page.container)).toEqual(["one"])
-  await page.rerender(createMap(null))
+
+  await userEvent.tab({ shift: true })
+  await userEvent.keyboard("{ArrowRight}")
+  await userEvent.tab({ shift: true })
+  expect(readFocus()).toBe("Before")
+
+  await page.rerender(createPage(null))
   expect(readTabStops(page.container)).toEqual(["one"])
   await page.unmount()
 })

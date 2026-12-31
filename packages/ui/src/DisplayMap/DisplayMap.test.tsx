@@ -177,43 +177,70 @@ test("with nothing chosen the first monitor takes Tab, and a disabled map takes 
   })
 })
 
-test("words never spill out of their monitor, at any map width", async () => {
-  const expectWordsToFit = (
+const getVisibleLines = (monitor: HTMLElement) =>
+  Array.from(monitor.children).filter((line) => {
+    const { opacity, position } = getComputedStyle(line)
+
+    return opacity !== "0" && position !== "absolute"
+  })
+
+/** The monitors measure their words after the layout, then draw again. */
+const waitForMeasuring = () =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => setTimeout(resolve))
+    })
+  })
+
+test("words never spill out of their monitor, at any map width or density", async () => {
+  // One check for a whole map: a check for each line at each width is
+  // thousands of them, which takes CI longer than a test may run.
+  const expectWordsToFit = async (
     monitors: readonly HTMLElement[],
+    situation: string,
   ) => {
-    monitors.forEach((option) => {
-      expect(option.scrollWidth).toBeLessThanOrEqual(
-        option.clientWidth,
-      )
-      expect(option.scrollHeight).toBeLessThanOrEqual(
-        option.clientHeight,
-      )
-      // A cut line that shrank would show half of its words.
-      Array.from(option.children)
-        .filter((line) => {
-          const { overflowY, position } =
+    await waitForMeasuring()
+
+    const spills = monitors
+      .filter((monitor) => {
+        const tile = monitor.getBoundingClientRect()
+
+        return getVisibleLines(monitor).some((line) => {
+          const { bottom, left, right, top } =
+            line.getBoundingClientRect()
+          const { fontSize, overflowX } =
             getComputedStyle(line)
 
           return (
-            overflowY === "hidden" &&
-            position !== "absolute"
+            top < tile.top ||
+            bottom > tile.bottom ||
+            left < tile.left ||
+            right > tile.right ||
+            // A cut line that shrank would show half of its words.
+            line.clientHeight <
+              Number.parseFloat(fontSize) - 1 ||
+            (overflowX !== "hidden" &&
+              line.scrollWidth > line.clientWidth)
           )
         })
-        .forEach((line) => {
-          expect(line.clientHeight).toBeGreaterThanOrEqual(
-            Number.parseFloat(
-              getComputedStyle(line).fontSize,
-            ),
-          )
-        })
-    })
+      })
+      .map(({ clientHeight, clientWidth, title }) => ({
+        clientHeight,
+        clientWidth,
+        situation,
+        title,
+      }))
+
+    expect(spills).toEqual([])
   }
 
-  expectWordsToFit(
+  await expectWordsToFit(
     getMonitors((await mountStory(Playground)).canvas),
+    "Playground",
   )
-  expectWordsToFit(
+  await expectWordsToFit(
     getMonitors((await mountStory(Responsive)).canvas),
+    "Responsive",
   )
 
   const { canvas, canvasElement } =
@@ -226,20 +253,66 @@ test("words never spill out of their monitor, at any map width", async () => {
   // Found once: a search by role at every width takes most of a minute.
   const monitors = getMonitors(canvas)
 
-  expectWordsToFit(monitors)
-  // The words follow the density's text size, so their limits must too.
-  ;["comfortable", "kiosk"].forEach((density) => {
-    canvasElement.dataset.density = density
-    Array.from(
-      { length: 45 },
-      (_, index) => 100 + index * 14,
-    ).forEach((width) => {
+  await expectWordsToFit(monitors, "AllStates")
+  await Array.from(
+    { length: 24 },
+    (_, index) => 100 + index * 27,
+  )
+    // The density changes the words without resizing the monitors.
+    .flatMap((width) =>
+      ["comfortable", "kiosk"].map((density) => ({
+        density,
+        width,
+      })),
+    )
+    .reduce(async (previous, { density, width }) => {
+      await previous
+      canvasElement.dataset.density = density
       wrappers.forEach((wrapper) => {
         wrapper.style.maxWidth = "none"
         wrapper.style.width = `${width}px`
       })
-      expectWordsToFit(monitors)
-    })
+      await expectWordsToFit(
+        monitors,
+        `${density} at ${width}px`,
+      )
+    }, Promise.resolve())
+})
+
+test("a monitor is blank only when its own position does not fit", async () => {
+  const { canvas, canvasElement } =
+    await mountStory(AllStates)
+  const wrapper = canvas.getByRole("radiogroup", {
+    name: "Two monitors",
+  }).parentElement?.parentElement
+  const monitors = getMonitors(canvas, "Two monitors")
+  const readLineCounts = () =>
+    monitors.map(
+      (monitor) => getVisibleLines(monitor).length,
+    )
+  const setWidth = (width: number) => {
+    if (wrapper) {
+      wrapper.style.maxWidth = "none"
+      wrapper.style.width = `${width}px`
+    }
+  }
+
+  setWidth(600)
+  await waitFor(() => {
+    expect(readLineCounts()).toEqual([2, 2])
+  })
+  setWidth(120)
+  await waitFor(() => {
+    expect(readLineCounts()).toEqual([1, 1])
+  })
+  // Larger words, in monitors of the same size.
+  setWidth(84)
+  await waitFor(() => {
+    expect(readLineCounts()).toEqual([1, 1])
+  })
+  canvasElement.dataset.density = "kiosk"
+  await waitFor(() => {
+    expect(readLineCounts()).toEqual([1, 0])
   })
 })
 

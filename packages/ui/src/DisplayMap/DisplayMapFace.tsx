@@ -1,4 +1,7 @@
 import type { ReactNode } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
+
+import { toClassName } from "../toClassName.ts"
 
 export type DisplayMapFaceProps = {
   detail?: string
@@ -7,40 +10,127 @@ export type DisplayMapFaceProps = {
   status?: string
 }
 
-// Shown only where the monitor is large enough for all three lines.
+/** What a monitor has room for: nothing, its position, or every line. */
+type Room = "everything" | "nothing" | "position"
+
+// A name is cut short, so it needs a width worth reading, not its own.
+const EXTRA_LINE_MIN_EMS = 6
+
 const EXTRA_LINE_CLASS =
-  "sr-only [@container_(min-width:8em)_and_(min-height:4.25em)]:not-sr-only [@container_(min-width:8em)_and_(min-height:4.25em)]:max-w-full [@container_(min-width:8em)_and_(min-height:4.25em)]:truncate shrink-0 text-content-secondary text-xs"
+  "max-w-full shrink-0 truncate text-content-secondary text-xs"
+
+const toPixels = (value: string) =>
+  Number.parseFloat(value) || 0
+
+const measureRoom = ({
+  extraLineCount,
+  line,
+  tile,
+}: {
+  extraLineCount: number
+  line: HTMLElement
+  tile: HTMLElement
+}): Room => {
+  const tileStyle = getComputedStyle(tile)
+  const lineStyle = getComputedStyle(line)
+  const width =
+    tile.clientWidth -
+    toPixels(tileStyle.paddingLeft) -
+    toPixels(tileStyle.paddingRight)
+  const height =
+    tile.clientHeight -
+    toPixels(tileStyle.paddingTop) -
+    toPixels(tileStyle.paddingBottom)
+
+  // The line wraps at the tile's width, so it is wider than itself only
+  // when one of its words is.
+  if (
+    line.scrollWidth > line.clientWidth ||
+    line.offsetHeight > height
+  ) {
+    return "nothing"
+  }
+
+  // `normal` has no pixels.
+  const extraLineHeight =
+    (toPixels(tileStyle.lineHeight) ||
+      1.5 * toPixels(tileStyle.fontSize)) +
+    toPixels(tileStyle.rowGap)
+
+  return width >=
+    EXTRA_LINE_MIN_EMS * toPixels(lineStyle.fontSize) &&
+    height >=
+      line.offsetHeight + extraLineCount * extraLineHeight
+    ? "everything"
+    : "position"
+}
 
 /**
  * What one monitor says. A small monitor has room for its position
  * only, so its name and status leave the picture there and stay in
- * its accessible name. That needs the height as well as the width: an
- * ultrawide monitor is wide long before it is tall.
+ * its accessible name. One too small for its position is drawn blank.
+ * The tile's `title` shows everything to a pointer.
  *
- * A monitor too small for any words is drawn blank: too narrow for
- * one word, or too short for the lines its words wrap to at that
- * width. The tile's `title` shows everything to a pointer.
- *
- * The limits are in `em`, which a container query reads from the tile.
- * The tile has the words' own size (`text-xs`), so the limits follow
- * the text when a larger density makes it larger.
+ * It measures the words instead of comparing the tile with a fixed
+ * size: "Left" fits where "Bottom right" does not, and the text's size
+ * follows the density and the font.
  */
 export const DisplayMapFace = ({
   detail,
   name,
   position,
   status,
-}: DisplayMapFaceProps): ReactNode => (
-  <>
-    <span className="[@container_(max-width:4em)_or_(max-height:1.25em)_or_((max-width:8em)_and_(max-height:2.25em))_or_((max-width:5em)_and_(max-height:3.25em))]:sr-only max-w-full shrink-0 font-semibold text-content-primary text-xs leading-none text-balance">
-      {position}
-    </span>
-    <span className={EXTRA_LINE_CLASS}>{name}</span>
-    {detail ? (
-      <span className="sr-only">{detail}</span>
-    ) : null}
-    {status ? (
-      <span className={EXTRA_LINE_CLASS}>{status}</span>
-    ) : null}
-  </>
-)
+}: DisplayMapFaceProps): ReactNode => {
+  const lineRef = useRef<HTMLSpanElement>(null)
+  const [room, setRoom] = useState<Room>("position")
+  const extraLineCount = status ? 2 : 1
+
+  useLayoutEffect(() => {
+    const line = lineRef.current
+    const tile = line?.parentElement
+
+    if (!line || !tile) {
+      return undefined
+    }
+
+    const measure = () => {
+      setRoom(measureRoom({ extraLineCount, line, tile }))
+    }
+    // The line changes size without the tile when the font or the
+    // density does.
+    const observer = new ResizeObserver(measure)
+
+    measure()
+    observer.observe(tile)
+    observer.observe(line)
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [extraLineCount])
+
+  const extraLineClass =
+    room === "everything" ? EXTRA_LINE_CLASS : "sr-only"
+
+  return (
+    <>
+      <span
+        className={toClassName(
+          "max-w-full shrink-0 font-semibold text-content-primary text-xs leading-none text-balance",
+          // Still laid out, so it can be measured again.
+          room === "nothing" ? "opacity-0" : undefined,
+        )}
+        ref={lineRef}
+      >
+        {position}
+      </span>
+      <span className={extraLineClass}>{name}</span>
+      {detail ? (
+        <span className="sr-only">{detail}</span>
+      ) : null}
+      {status ? (
+        <span className={extraLineClass}>{status}</span>
+      ) : null}
+    </>
+  )
+}

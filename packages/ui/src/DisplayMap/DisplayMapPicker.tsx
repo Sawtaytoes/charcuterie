@@ -1,6 +1,6 @@
 import { useBuiltAgentEntry } from "@charcuterie/logic/agent/react"
 import type { CSSProperties, ReactNode } from "react"
-import { useRef } from "react"
+import { useRef, useState } from "react"
 
 import {
   readRenderedName,
@@ -48,10 +48,23 @@ export const DisplayMapPicker = ({
   )
     ? selectedId
     : null
-  // Derived, not remembered: monitors are plugged in, unplugged, and
-  // rearranged while the map is on screen, and a caller may refuse a
-  // choice.
-  const tabbableId = checkedId ?? tiles[0]?.id
+  // `Tab` enters the checked monitor, or the first one. The focused one
+  // is the only stop until focus leaves, so `Tab` leaves the map even
+  // from a choice the caller refused.
+  const [focusedId, setFocusedId] = useState<string | null>(
+    null,
+  )
+
+  // Neither one is sure to send a blur event.
+  if (
+    focusedId !== null &&
+    (isDisabled ||
+      !tiles.some(({ id }) => id === focusedId))
+  ) {
+    setFocusedId(null)
+  }
+
+  const tabbableId = focusedId ?? checkedId ?? tiles[0]?.id
 
   useBuiltAgentEntry(() => ({
     component: "DisplayMap",
@@ -89,6 +102,18 @@ export const DisplayMapPicker = ({
       aria-disabled={isDisabled || undefined}
       aria-label={label}
       className={className}
+      onBlur={() => {
+        setFocusedId(null)
+      }}
+      onFocus={(focusEvent) => {
+        setFocusedId(
+          tiles.find(
+            ({ id }) =>
+              optionElements.current.get(id) ===
+              (focusEvent.target as EventTarget),
+          )?.id ?? null,
+        )
+      }}
       onKeyDown={(keyEvent) => {
         if (isDisabled) {
           return

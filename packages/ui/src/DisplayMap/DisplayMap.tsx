@@ -48,10 +48,8 @@ export type DisplayMapProps = {
   selectedId?: string | null
 }
 
-// `@container` marks the tile as a container for the source rules;
-// `[container-type:size]` is what lets the face ask for its height too.
 const TILE_CLASS =
-  "@container [container-type:size] absolute flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border bg-surface-raised bg-clip-padding p-0.5 text-center text-xs"
+  "absolute flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border bg-surface-raised bg-clip-padding p-0.5 text-center text-xs"
 
 /**
  * The computer's monitors, drawn where they stand, each named by its
@@ -130,22 +128,37 @@ export const DisplayMap = ({
     aspectRatio: `${arrangement.width} / ${arrangement.height}`,
   }
 
+  const onPointRef = useRef(onPoint)
+  onPointRef.current = onPoint
+
   const pointAt = (displayId: string | null) => {
     if (pointedId.current !== displayId) {
       pointedId.current = displayId
-      onPoint?.(displayId)
+      onPointRef.current?.(displayId)
     }
   }
 
-  // An unplugged monitor sends no pointer event as it goes.
+  // Nothing leaves a monitor that is unplugged under the pointer, or a
+  // map that is closed under it, so neither sends a pointer event.
   useEffect(() => {
     if (
       pointedId.current !== null &&
-      !tiles.some(({ id }) => id === pointedId.current)
+      !displays.some(({ id }) => id === pointedId.current)
     ) {
-      pointAt(null)
+      pointedId.current = null
+      onPointRef.current?.(null)
     }
-  })
+  }, [displays])
+
+  useEffect(
+    () => () => {
+      if (pointedId.current !== null) {
+        pointedId.current = null
+        onPointRef.current?.(null)
+      }
+    },
+    [],
+  )
 
   if (tiles.length === 0) {
     return null
