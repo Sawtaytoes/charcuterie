@@ -189,7 +189,8 @@
     "trackAgentElement",
     "trackAgentControlPart",
     "attachAgentElement",
-    "findAgentElement"
+    "findAgentElement",
+    "nameDisplayPositions"
   ],
   "@charcuterie/tokens": [
     "CATEGORICAL_ADJACENT_PAIRS",

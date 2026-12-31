@@ -639,7 +639,10 @@ test("the barrel is the only place components are re-exported", async () => {
   // ColorPalette adds an always-visible interactive swatch grid with
   // roving focus and an optional custom-color popover;
   // `ColorPaletteOption.tsx` is its member.
-  expect(componentNames.length).toBe(82)
+  // DisplayMap draws a computer's monitors where they stand, named by
+  // `nameDisplayPositions`; `DisplayMapPicker.tsx`, `DisplayMapOption.tsx`,
+  // `DisplayMapFace.tsx` and `displayMapGeometry.ts` are its members.
+  expect(componentNames.length).toBe(83)
 
   for (const name of componentNames) {
     expect(barrel).toContain(`export { ${name} }`)
