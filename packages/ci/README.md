@@ -321,6 +321,14 @@ the 400 ms.
 - It needs Storybook 10. A Storybook that never reports `finished` waits out the 30 s on every
   shot (`src/vrt/storyRenderPhase.js`).
 
+The capture waits for a page inside the story, too. A story that draws in an `<iframe>`
+(CastKit shows each view at the real size of its panel that way) has another document in there,
+with its own story and its own fonts, and the outer page knows about neither. The capture waits
+until the inner story is over, and then for its fonts.
+
+- An inner page that is not ready after 30 s is shot as it is, with a warning that names it. A
+  lazy `<iframe>` that has not begun to load is not waited for.
+
 ### Running it locally
 
 Newer revisions of a pull request cancel superseded shared VRT runs. Main and

@@ -21,7 +21,8 @@
  * Determinism is the whole game for VRT flake: fixed viewport and scale,
  * reduced motion, animations, transitions and the caret frozen, the story's
  * play function finished, the network idle and `document.fonts.ready`
- * awaited so the real face is painted.
+ * awaited so the real face is painted, also in the pages inside an
+ * <iframe>.
  *
  * That last one bounds the PAINT, not its consequences. A face loaded with
  * `font-display: swap` lets a component lay out in the fallback, measure
@@ -69,6 +70,10 @@ import {
 } from "./captureOptions.js"
 import { FREEZE_MOTION_CSS } from "./freezeMotion.js"
 import {
+  describeInnerPages,
+  waitForInnerPages,
+} from "./innerPages.js"
+import {
   chooseSharedMemory,
   readAvailableSharedMemory,
 } from "./sharedMemory.js"
@@ -77,6 +82,8 @@ import {
   describeStoryRender,
   waitForStoryRender,
 } from "./storyRenderPhase.js"
+
+const INNER_PAGE_RECHECK_MS = 5_000
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -386,6 +393,18 @@ export const captureStorybooks = async (argv, env) => {
 
     await page.evaluate(() => document.fonts.ready)
 
+    // A story that draws in an <iframe> has a page of its own in there, with
+    // its own render and its own fonts. See `innerPages.js`.
+    const unsettledUrls = await waitForInnerPages({ page })
+
+    describeInnerPages({
+      env,
+      fileName: shot.fileName,
+      unsettledUrls,
+    }).forEach((line) => {
+      console.warn(line)
+    })
+
     // Let post-mount effects settle. `storybook-addon-pseudo-states`
     // applies its forced :hover/:focus classes a tick AFTER render, so a
     // shot taken the instant the root has children catches the forced
@@ -397,6 +416,12 @@ export const captureStorybooks = async (argv, env) => {
     ])
 
     await page.evaluate(() => document.fonts.ready)
+    // Once more, for what the settle loaded. The wait above has reported
+    // a page that never settles, so this one is short.
+    await waitForInnerPages({
+      page,
+      timeout: INNER_PAGE_RECHECK_MS,
+    })
 
     const path = join(actualDir, shot.fileName)
 
