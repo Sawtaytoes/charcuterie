@@ -310,6 +310,13 @@ still runs. Without this wait, a play that waits for data a mock answers inside 
 shot partway through: the network wait cannot see an in-page mock, and a busy runner outlasts
 the 400 ms.
 
+The same holds for a page inside the story. A story that draws in an `<iframe>` (CastKit shows
+each view at the real size of its panel that way) has another document in there, with its own
+story and its own fonts, and the outer page knows about neither. The capture waits until the
+inner story is over, and then for its fonts.
+
+- An inner page that is not ready after 30 s is shot as it is, with a warning that names it. A
+  lazy `<iframe>` that has not begun to load is not waited for.
 - `finished` comes after Storybook's own `completing` step, so every shot waits at least about
   100 ms more than before, and up to 5 s while a script-started animation (`element.animate`)
   runs; the freeze CSS stops only CSS animations and transitions.
